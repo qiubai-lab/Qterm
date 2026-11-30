@@ -7,6 +7,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
     let (_dir, state, token) = fixture();
     for (path, input) in [
         ("appearance", json!({"theme":"light","terminalFontSize":22})),
+        ("appearance", json!({"theme":"light","gitFontSize":17})),
         (
             "appearance",
             json!({"theme":"light","fileBrowserFontSize":15}),
@@ -52,6 +53,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
         ("terminalFontSize", json!(12.5)),
         ("terminalFontSize", json!("large")),
         ("fileBrowserFontSize", json!(21)),
+        ("gitFontSize", json!(21)),
     ] {
         let (status, _) = call(
             state.clone(),
@@ -73,7 +75,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
     .await;
     assert_eq!(
         snapshot["appearance"],
-        json!({"theme":"cyberpunk","terminalFontSize":22,"fileBrowserFontSize":15})
+        json!({"theme":"cyberpunk","terminalFontSize":22,"fileBrowserFontSize":15,"gitFontSize":17})
     );
     assert_eq!(snapshot["security"]["credentialAutoLockAfterSeconds"], 300);
     let reloaded = crate::settings::ServerSettings::new(&state.config.data);

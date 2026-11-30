@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { EditorView } from "@codemirror/view";
 
 import { Button, StatusBadge } from "../components/Button";
@@ -8,6 +8,7 @@ import { Icon } from "../components/Icon";
 import { editorLanguageForFileName } from "../editor/editorLanguage";
 import { gitError, type GitChange, type GitConflictDetail, type GitConflictResolution, type GitConflictVersion, type GitSnapshot } from "@qterm/services/git";
 import { findGitConflictBlocks, gitConflictEditorExtension, goToGitConflict } from "./editor/gitConflictEditorExtension";
+import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 
 const CodeEditor = lazy(() => import("../files/CodeEditor").then((module) => ({ default: module.CodeEditor })));
 const GitConflictInputComparison = lazy(() => import("./editor/GitConflictInputComparison").then((module) => ({ default: module.GitConflictInputComparison })));
@@ -31,6 +32,7 @@ export function GitConflictResolver({
   onClose: () => void;
 }) {
   const [selectedPath, setSelectedPath] = useState(initialPath);
+  const fontSize = useSyncExternalStore(subscribeGitFontSize, currentGitFontSize);
   const [detail, setDetail] = useState<GitConflictDetail | null>(null);
   const [draft, setDraft] = useState("");
   const [baseVisible, setBaseVisible] = useState(false);
@@ -205,7 +207,7 @@ export function GitConflictResolver({
           <div className="git-conflict-input-stage" data-base-visible={baseVisible || undefined}>
             {baseVisible && <section id="git-conflict-base-panel" className="git-conflict-base-panel" aria-label="Base 版本">
               <header><strong>Base</strong><span>共同基线 · {versionState(detail?.base)}</span></header>
-              <div>{detail?.base.kind === "text" ? <Suspense fallback={<div className="git-conflict-state">正在加载 Base…</div>}><CodeEditor key={`${activePath}:base`} value={detail.base.content ?? ""} language={language} ariaLabel="Base 版本" readOnly onChange={() => undefined} onSave={() => undefined}/></Suspense> : detail?.base ? <VersionEmpty version={detail.base}/> : null}</div>
+              <div>{detail?.base.kind === "text" ? <Suspense fallback={<div className="git-conflict-state">正在加载 Base…</div>}><CodeEditor key={`${activePath}:base`} value={detail.base.content ?? ""} language={language} ariaLabel="Base 版本" fontSize={fontSize} readOnly onChange={() => undefined} onSave={() => undefined}/></Suspense> : detail?.base ? <VersionEmpty version={detail.base}/> : null}</div>
             </section>}
             <div className="git-conflict-inputs">
               <div className="git-conflict-input-header" role="group" aria-label="传入版本操作">
@@ -227,7 +229,7 @@ export function GitConflictResolver({
             {detail?.editable && <div className="git-conflict-result-nav" aria-label="冲突标记导航"><button type="button" className="git-conflict-nav-button" aria-label="上一处冲突" title="上一处冲突 · Shift+F7" disabled={conflictBlocks.length === 0} onClick={() => resultViewRef.current && goToGitConflict(resultViewRef.current, -1)}><Icon name="back" size={11}/></button><button type="button" className="git-conflict-nav-button" aria-label="下一处冲突" title="下一处冲突 · F7" disabled={conflictBlocks.length === 0} onClick={() => resultViewRef.current && goToGitConflict(resultViewRef.current, 1)}><Icon name="forward" size={11}/></button></div>}
           </div>
           <div className="git-conflict-result">
-            {!loading && detail?.editable && <Suspense fallback={<div className="git-conflict-state">正在加载编辑器…</div>}><CodeEditor key={`${activePath}:result:${detail.result.revision}`} value={draft} language={language} ariaLabel="冲突结果编辑器" extensions={resultConflictExtension} onViewReady={(view) => {
+            {!loading && detail?.editable && <Suspense fallback={<div className="git-conflict-state">正在加载编辑器…</div>}><CodeEditor key={`${activePath}:result:${detail.result.revision}`} value={draft} language={language} ariaLabel="冲突结果编辑器" fontSize={fontSize} extensions={resultConflictExtension} onViewReady={(view) => {
               resultViewRef.current = view;
               if (view && focusNextResult.current) {
                 focusNextResult.current = false;

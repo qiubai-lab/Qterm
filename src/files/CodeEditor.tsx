@@ -9,6 +9,7 @@ import { readText as readClipboardText, writeText as writeClipboardText } from "
 import { parseDocument } from "yaml";
 
 import { plainTextLanguageSupport, type EditorLanguage } from "../editor/editorLanguage";
+import { editorFontTheme } from "../editor/editorFontTheme";
 import { useEditorLanguage } from "../editor/useEditorLanguage";
 import { FileTextContextMenu } from "./FileTextContextMenu";
 import { fileTextShortcutLabels } from "./fileTextContextMenuModel";
@@ -23,16 +24,6 @@ const SUCCESS_OPERATION_MESSAGE_MS = 1_800;
 const ERROR_OPERATION_MESSAGE_MS = 4_200;
 const EMPTY_EXTENSIONS: Extension = [];
 const EMPTY_SEARCH_MATCHES: FileSearchMatch[] = [];
-const fontThemes = new Map<number, Extension>();
-
-function editorFontTheme(size: number): Extension {
-  let theme = fontThemes.get(size);
-  if (!theme) {
-    theme = EditorView.theme({ ".cm-scroller": { fontSize: `${size}px` } });
-    fontThemes.set(size, theme);
-  }
-  return theme;
-}
 
 export function CodeEditor({ value, language, readOnly = false, ariaLabel, fontSize, extensions = EMPTY_EXTENSIONS, searchMatches = EMPTY_SEARCH_MATCHES, activeSearchIndex = -1, onViewReady, onChange, onSave }: {
   value: string;

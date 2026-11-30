@@ -273,7 +273,7 @@
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
-  font-size: 10px;
+  font-size: calc(var(--git-font-size, 11px) - 1px);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -283,7 +283,7 @@
 .git-branch-kind {
   flex: 0 0 auto;
   color: var(--dim);
-  font-size: 8.5px;
+  font-size: calc(var(--git-font-size, 11px) - 2.5px);
 }
 
 .git-branch-kind {
@@ -296,7 +296,7 @@
   padding-left: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--muted) 72%, var(--dim));
-  font: 8.5px/1.2 SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 2.5px)/1.2 SFMono-Regular, Consolas, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -516,7 +516,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--menu-text);
-  font-size: 9px;
+  font-size: calc(var(--git-font-size, 11px) - 2px);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -524,7 +524,7 @@
 
 .git-commit-context-heading code {
   color: var(--menu-secondary-text);
-  font: 8px/1 SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 3px)/1 SFMono-Regular, Consolas, monospace;
 }
 
 .git-commit-context-menu .git-repository-action-item {
@@ -624,7 +624,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 9px;
+  font-size: calc(var(--git-font-size, 11px) - 2px);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -632,7 +632,7 @@
 
 .git-commit-branch-source code {
   color: var(--dim);
-  font: 8px/1 SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 3px)/1 SFMono-Regular, Consolas, monospace;
 }
 
 .git-branch-management-danger {

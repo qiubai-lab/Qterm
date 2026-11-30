@@ -1,8 +1,9 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import { Icon } from "../components/Icon";
 import type { GitCommit, GitCommitFile, GitSnapshot } from "../lib/tauri/git";
 import type { GitGraphRow } from "./gitGraph";
+import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 import { formatRelativeCommitTime, type GitCommitFilesState } from "./gitPaneTypes";
 import { GitSection } from "./GitPaneSections";
 import { presentGitFileStatus } from "./gitStatus";
@@ -49,6 +50,8 @@ export function GitCommitGraph({
   onRetryCommit,
   onPreviewFile,
 }: GitCommitGraphProps) {
+  const fontSize = useSyncExternalStore(subscribeGitFontSize, currentGitFontSize);
+  const rowHeight = Math.max(36, Math.ceil(fontSize * 2.6 + 7));
   return <GitSection className="git-graph-section" title="图表" collapsed={collapsed} onToggle={onToggle}>
     <div className="git-graph-scroll" role="list" aria-label="提交图表">
       {snapshot?.commits.map((commit, index) => {
@@ -84,7 +87,7 @@ export function GitCommitGraph({
             }}
             onClick={() => onToggleCommit(commit)}
           >
-            <GitGraph row={graphRow}/>
+            <GitGraph row={graphRow} height={rowHeight}/>
             <span className="git-commit-card">
               <span className="git-commit-content"><span className="git-commit-summary"><span className="git-commit-expander"><Icon name="chevronDown" size={9}/></span><span className="git-commit-subject">{commit.subject}</span>{commit.decorations.length > 0 && <span className="git-decorations">{commit.decorations.slice(0, 3).map((decoration) => <span data-kind={gitDecorationKind(decoration)} key={decoration}><Icon name={decoration.includes("origin/") ? "network" : "git"} size={9}/><span className="git-decoration-label">{formatGitDecoration(decoration)}</span></span>)}</span>}</span><span className="git-commit-meta"><span>{commit.author}</span><span>{formatRelativeCommitTime(commit.timestamp)}</span><span>{commit.oid.slice(0, 7)}</span></span></span>
             </span>
@@ -130,14 +133,14 @@ export function GitCommitTooltip({ commit, fileCount, tooltipId, tooltipRef }: {
   </div>;
 }
 
-function GitGraph({ row }: { row: GitGraphRow }) {
-  const centerY = 18;
+function GitGraph({ row, height }: { row: GitGraphRow; height: number }) {
+  const centerY = height / 2;
   const width = gitGraphRailWidth(row.laneCount);
-  return <span className="git-graph-rail"><svg className="git-graph-lanes" aria-hidden="true" width={width} height="36" viewBox={`0 0 ${width} 36`}>
+  return <span className="git-graph-rail"><svg className="git-graph-lanes" aria-hidden="true" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
     {row.incoming && <path data-color={row.currentColor} d={`M ${gitGraphLaneX(row.currentLane)} 0 L ${gitGraphLaneX(row.currentLane)} ${centerY}`}/>}
     {row.segments.map((segment, index) => <path key={`${segment.kind}:${segment.from}:${segment.to}:${index}`} data-kind={segment.kind} data-color={segment.colorIndex} d={segment.kind === "through"
-      ? `M ${gitGraphLaneX(segment.from)} 0 L ${gitGraphLaneX(segment.to)} 36`
-      : `M ${gitGraphLaneX(segment.from)} ${centerY} C ${gitGraphLaneX(segment.from)} 25, ${gitGraphLaneX(segment.to)} 29, ${gitGraphLaneX(segment.to)} 36`}/>) }
+      ? `M ${gitGraphLaneX(segment.from)} 0 L ${gitGraphLaneX(segment.to)} ${height}`
+      : `M ${gitGraphLaneX(segment.from)} ${centerY} C ${gitGraphLaneX(segment.from)} ${centerY + 7}, ${gitGraphLaneX(segment.to)} ${height - 7}, ${gitGraphLaneX(segment.to)} ${height}`}/>) }
     <circle data-color={row.currentColor} cx={gitGraphLaneX(row.currentLane)} cy={centerY} r="4"/>
   </svg></span>;
 }

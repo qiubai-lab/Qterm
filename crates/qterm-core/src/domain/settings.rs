@@ -16,7 +16,16 @@ pub enum AppTheme {
 pub struct AppearanceSettings {
     pub theme: AppTheme,
     pub terminal_font_size: TerminalFontSize,
-    pub file_browser_font_size: FileBrowserFontSize,
+    pub file_browser_font_size: PanelFontSize,
+    pub git_font_size: PanelFontSize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AppearanceSettingsPatch {
+    pub theme: AppTheme,
+    pub terminal_font_size: Option<TerminalFontSize>,
+    pub file_browser_font_size: Option<PanelFontSize>,
+    pub git_font_size: Option<PanelFontSize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -43,21 +52,21 @@ impl Default for TerminalFontSize {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(try_from = "u8")]
-pub struct FileBrowserFontSize(u8);
+pub struct PanelFontSize(u8);
 
-impl TryFrom<u8> for FileBrowserFontSize {
+impl TryFrom<u8> for PanelFontSize {
     type Error = &'static str;
 
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         if (10..=20).contains(&value) {
             Ok(Self(value))
         } else {
-            Err("file browser font size must be between 10 and 20 pixels")
+            Err("panel font size must be between 10 and 20 pixels")
         }
     }
 }
 
-impl Default for FileBrowserFontSize {
+impl Default for PanelFontSize {
     fn default() -> Self {
         Self(11)
     }

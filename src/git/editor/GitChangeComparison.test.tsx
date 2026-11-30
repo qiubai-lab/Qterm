@@ -1,18 +1,32 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { syntaxTree } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
 import { GitChangeComparison } from "./GitChangeComparison";
+import { commitGitFontSize } from "../gitFontSize";
 import {
   buildOverviewMarkers,
   overviewScrollTopForKey,
   overviewScrollTopForPointer,
 } from "./gitDiffOverviewModel";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); commitGitFontSize(undefined); });
 
 describe("GitChangeComparison", () => {
+  it("applies the saved Git size to both panes without replacing either side on resize", async () => {
+    commitGitFontSize(15);
+    const { container } = render(<GitChangeComparison before="before" after="after" beforeLabel="HEAD" afterLabel="工作区" language="text"/>);
+    await waitFor(() => expect(container.querySelectorAll(".cm-scroller")).toHaveLength(2));
+    const scrollers = [...container.querySelectorAll(".cm-scroller")];
+    for (const element of scrollers) expect(getComputedStyle(element).fontSize).toBe("15px");
+    act(() => commitGitFontSize(20));
+    for (const element of scrollers) {
+      expect(element).toBeInTheDocument();
+      expect(getComputedStyle(element).fontSize).toBe("20px");
+    }
+  });
+
   it("renders two read-only, line-wrapped diff panes without editable active-line or cursor decorations", async () => {
     const view = render(<GitChangeComparison
       before={"before\n"}

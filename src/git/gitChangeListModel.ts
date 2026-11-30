@@ -15,19 +15,20 @@ export function gitChangeVirtualFallbackRange(count: number): GitChangeVirtualRa
   };
 }
 
-export function gitChangeVirtualRange({ count, listTop, viewportTop, viewportHeight }: {
+export function gitChangeVirtualRange({ count, listTop, viewportTop, viewportHeight, rowHeight = GIT_CHANGE_ROW_HEIGHT }: {
   count: number;
   listTop: number;
   viewportTop: number;
   viewportHeight: number;
+  rowHeight?: number;
 }): GitChangeVirtualRange {
   if (count <= 0 || viewportHeight <= 0) return { start: 0, end: 0 };
-  const totalHeight = count * GIT_CHANGE_ROW_HEIGHT;
+  const totalHeight = count * rowHeight;
   const visibleTop = viewportTop - listTop;
   const visibleBottom = visibleTop + viewportHeight;
   if (visibleBottom <= 0 || visibleTop >= totalHeight) return { start: 0, end: 0 };
-  const firstVisible = Math.floor(Math.max(0, visibleTop) / GIT_CHANGE_ROW_HEIGHT);
-  const afterLastVisible = Math.ceil(Math.min(totalHeight, visibleBottom) / GIT_CHANGE_ROW_HEIGHT);
+  const firstVisible = Math.floor(Math.max(0, visibleTop) / rowHeight);
+  const afterLastVisible = Math.ceil(Math.min(totalHeight, visibleBottom) / rowHeight);
   return {
     start: Math.max(0, firstVisible - GIT_CHANGE_VIRTUAL_OVERSCAN),
     end: Math.min(count, afterLastVisible + GIT_CHANGE_VIRTUAL_OVERSCAN),

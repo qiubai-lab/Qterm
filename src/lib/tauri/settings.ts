@@ -11,6 +11,7 @@ export interface AppearanceSettings {
   theme: AppTheme;
   terminalFontSize?: number;
   fileBrowserFontSize?: number;
+  gitFontSize?: number;
 }
 
 export interface UpdateSettings {

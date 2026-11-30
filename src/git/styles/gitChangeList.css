@@ -3,6 +3,12 @@
   overflow: hidden;
 }
 
+.git-change-preview-trigger > svg,
+.git-change-row > svg {
+  width: calc(var(--git-font-size, 11px) + 2px);
+  height: calc(var(--git-font-size, 11px) + 2px);
+}
+
 .git-change-list.virtualized .git-change-row {
   position: absolute;
   inset: 0 0 auto;

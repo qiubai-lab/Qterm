@@ -284,7 +284,7 @@
 .git-commit-subject {
   flex: 1 1 auto;
   color: var(--text);
-  font-size: 10px;
+  font-size: calc(var(--git-font-size, 11px) - 1px);
   font-weight: 560;
 }
 
@@ -293,7 +293,7 @@
   align-items: center;
   gap: 4px;
   color: var(--dim);
-  font-size: 8.5px;
+  font-size: calc(var(--git-font-size, 11px) - 2.5px);
 }
 
 .git-commit-meta span + span::before {
@@ -360,18 +360,18 @@
 
 .git-commit-tooltip-author strong {
   color: var(--accent);
-  font-size: 10px;
+  font-size: calc(var(--git-font-size, 11px) - 1px);
   font-weight: 700;
 }
 
 .git-commit-tooltip-author time {
   color: var(--dim);
-  font-size: 8.5px;
+  font-size: calc(var(--git-font-size, 11px) - 2.5px);
 }
 
 .git-commit-tooltip-subject {
   color: var(--text-strong);
-  font-size: 10px;
+  font-size: calc(var(--git-font-size, 11px) - 1px);
   font-weight: 650;
   line-height: 1.4;
 }
@@ -380,7 +380,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--muted);
-  font-size: 9px;
+  font-size: calc(var(--git-font-size, 11px) - 2px);
   line-height: 1.55;
   white-space: pre-wrap;
   -webkit-box-orient: vertical;
@@ -402,7 +402,7 @@
   border-radius: 999px;
   color: var(--muted);
   background: color-mix(in srgb, var(--raised) 76%, transparent);
-  font-size: 8px;
+  font-size: calc(var(--git-font-size, 11px) - 3px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -419,7 +419,7 @@
 
 .git-commit-tooltip-footer code {
   color: inherit;
-  font: 8.5px SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 2.5px) SFMono-Regular, Consolas, monospace;
 }
 
 .git-decorations {
@@ -445,7 +445,7 @@
   border-radius: 8px;
   color: var(--accent);
   background: var(--accent-bg);
-  font-size: 8px;
+  font-size: calc(var(--git-font-size, 11px) - 3px);
   white-space: nowrap;
 }
 
@@ -539,7 +539,7 @@
   align-items: baseline;
   gap: 5px;
   overflow: hidden;
-  font: 9.5px/1.2 SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 1.5px)/1.2 SFMono-Regular, Consolas, monospace;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -557,7 +557,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--dim);
-  font-size: 8.5px;
+  font-size: calc(var(--git-font-size, 11px) - 2.5px);
   font-weight: 450;
   text-overflow: ellipsis;
 }
@@ -570,7 +570,7 @@
 .git-commit-file-status {
   flex: none;
   color: var(--accent);
-  font-size: 9px;
+  font-size: calc(var(--git-font-size, 11px) - 2px);
   font-weight: 750;
   white-space: nowrap;
 }
@@ -582,7 +582,7 @@
   gap: 7px;
   padding: 8px 10px;
   color: var(--dim);
-  font-size: 9px;
+  font-size: calc(var(--git-font-size, 11px) - 2px);
   text-align: center;
 }
 

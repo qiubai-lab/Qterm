@@ -4,8 +4,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 import { getSettings, type AppTheme } from "@qterm/services/settings";
 import { setNativeWindowTheme } from "../../lib/tauri/window";
-import { commitTerminalFontSize } from "../../terminal/terminalFontSize";
-import { commitFileBrowserFontSize } from "../../files/fileBrowserFontSize";
+import { applySavedFontSizes } from "./appearanceFonts";
 import { refreshTerminalThemes } from "../../terminal/terminalTheme";
 import { resolveAppTheme } from "./themePreset";
 
@@ -34,8 +33,7 @@ export async function bootstrapAppTheme(): Promise<AppTheme> {
     ? await getSettings().then(snapshot => snapshot.appearance).catch(() => undefined)
     : undefined;
   const theme = resolveAppTheme(appearance?.theme);
-  commitTerminalFontSize(appearance?.terminalFontSize);
-  commitFileBrowserFontSize(appearance?.fileBrowserFontSize);
+  applySavedFontSizes(appearance);
   applyAppTheme(theme);
   return theme;
 }

@@ -2,8 +2,8 @@ use std::path::Path;
 
 use crate::{
     domain::settings::{
-        AppTheme, AppearanceSettings, ConfigurationDirectory, FileBrowserFontSize,
-        SecuritySettings, SettingsError, TerminalFontSize, TerminalSettings, UpdateSettings,
+        AppearanceSettings, AppearanceSettingsPatch, ConfigurationDirectory, SecuritySettings,
+        SettingsError, TerminalSettings, UpdateSettings,
     },
     ports::settings_repository::{
         AppearanceSettingsRepository, ConfigurationDirectoryRepository, SettingsRepository,
@@ -140,12 +140,9 @@ impl<
 
     pub fn update_appearance(
         &self,
-        theme: AppTheme,
-        terminal_font_size: Option<TerminalFontSize>,
-        file_browser_font_size: Option<FileBrowserFontSize>,
+        patch: AppearanceSettingsPatch,
     ) -> Result<SettingsSnapshot, SettingsError> {
-        self.appearance_repository
-            .save(theme, terminal_font_size, file_browser_font_size)?;
+        self.appearance_repository.save(patch)?;
         Ok(self.snapshot())
     }
 

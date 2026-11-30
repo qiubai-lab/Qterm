@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsDialog } from "./SettingsDialog";
 import { currentTerminalFontSize } from "../../terminal/terminalFontSize";
 import { currentFileBrowserFontSize } from "../../files/fileBrowserFontSize";
+import { currentGitFontSize } from "../../git/gitFontSize";
 import { AppThemeProvider } from "../../app/theme/AppThemeProvider";
 
 const mocks = vi.hoisted(() => ({
@@ -288,16 +289,20 @@ describe("SettingsDialog", () => {
     expect(currentTerminalFontSize()).toBe(32);
   });
 
-  it.each([["终端", "10–32 px"], ["文件管理", "10–20 px"]])("labels the %s controls between the tabs and the preview", async (name, range) => {
+  it.each([
+    ["终端", "终端字号", "终端预览", "10–32 px"],
+    ["文件管理", "文件管理字号", "文件管理预览", "10–20 px"],
+    ["Git", "Git 字号", "Git 差异预览", "10–20 px"],
+  ])("labels the %s controls between the tabs and the preview", async (name, caption, previewName, range) => {
     const user = userEvent.setup();
     renderSettings();
     await user.click(await screen.findByRole("button", { name: /外观/ }));
     const tabs = screen.getByRole("tablist");
     await user.click(within(tabs).getByRole("tab", { name }));
     const panel = screen.getByRole("tabpanel", { name });
-    const label = within(panel).getByText(`${name}字号`, { selector: "label" });
-    const input = within(panel).getByRole("spinbutton", { name: `${name}字号` });
-    const preview = within(panel).getByRole("figure", { name: `${name}预览` });
+    const label = within(panel).getByText(caption, { selector: "label" });
+    const input = within(panel).getByRole("spinbutton", { name: caption });
+    const preview = within(panel).getByRole("figure", { name: previewName });
 
     expect(label).toBeVisible();
     expect(label).toHaveAttribute("for", input.id);
@@ -310,7 +315,7 @@ describe("SettingsDialog", () => {
     expect(preview).not.toContainElement(label);
   });
 
-  it("switches preview tabs by keyboard, keeps both drafts, and resets each size independently", async () => {
+  it("switches preview tabs by keyboard, keeps three drafts, and resets each size independently", async () => {
     const user = userEvent.setup();
     renderSettings();
     await user.click(await screen.findByRole("button", { name: /外观/ }));
@@ -333,6 +338,14 @@ describe("SettingsDialog", () => {
     expect(input("终端字号")).toHaveValue(18);
     expect(save).toBeDisabled();
     await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
+    expect(input("Git 字号")).toHaveValue(11);
+    fireEvent.change(input("Git 字号"), { target: { value: "18" } });
+    expect(screen.getByText("retries = 3").closest(".settings-preview-diff")).toHaveStyle({ fontSize: "18px" });
+    expect(currentGitFontSize()).toBe(11);
+    await user.keyboard("{ArrowRight}");
+    expect(terminalTab).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
     expect(input("文件管理字号")).toHaveValue(21);
     fireEvent.change(input("文件管理字号"), { target: { value: "20" } });
     const preview = within(screen.getByRole("tabpanel", { name: "文件管理" })).getByRole("figure", { name: "文件管理预览" });
@@ -344,7 +357,14 @@ describe("SettingsDialog", () => {
     expect(currentFileBrowserFontSize()).toBe(11);
     await user.click(save);
     await waitFor(() => expect(currentFileBrowserFontSize()).toBe(20));
-    expect(mocks.updateAppearanceSettings).toHaveBeenCalledWith({ theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 20 });
+    expect(mocks.updateAppearanceSettings).toHaveBeenCalledWith({ theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 20, gitFontSize: 18 });
+    expect(currentGitFontSize()).toBe(18);
+    await user.click(screen.getByRole("tab", { name: "Git" }));
+    await user.click(screen.getByRole("button", { name: "恢复默认Git 字号" }));
+    expect(input("Git 字号")).toHaveValue(11);
+    await user.click(screen.getByRole("tab", { name: "Git" }));
+    await user.keyboard("{ArrowLeft}");
+    expect(filesTab).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "恢复默认文件管理字号" }));
     expect(input("文件管理字号")).toHaveValue(11);
     await user.click(terminalTab);
@@ -352,6 +372,7 @@ describe("SettingsDialog", () => {
     await user.click(screen.getByRole("button", { name: "关闭" }));
     expect(currentFileBrowserFontSize()).toBe(20);
     expect(currentTerminalFontSize()).toBe(18);
+    expect(currentGitFontSize()).toBe(18);
   });
 
   it("persists the previewed preset and keeps it after closing", async () => {

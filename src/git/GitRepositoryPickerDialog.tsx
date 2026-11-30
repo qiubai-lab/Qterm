@@ -1,5 +1,5 @@
 import { isServer } from "../lib/runtime/environment";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
@@ -11,8 +11,8 @@ import { listRemoteGitDirectory, type GitDirectoryEntry, type GitDirectoryListin
 import { listLocalDirectory, listLocalRoots } from "@qterm/services/files";
 import { fileErrorMessage, formatPermissions } from "../files/fileBrowserModel";
 import { displayLocalPath, parentPath } from "../files/path";
+import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 
-const pickerRowHeight = 30;
 const pickerVirtualThreshold = 160;
 const pickerOverscan = 7;
 const pickerFallbackRows = 18;
@@ -58,6 +58,8 @@ export function GitRepositoryPickerDialog(props: GitRepositoryPickerDialogProps)
   const { closing, closeWithTransition } = useDialogCloseTransition();
 
   const entries = listing?.entries ?? [];
+  const fontSize = useSyncExternalStore(subscribeGitFontSize, currentGitFontSize);
+  const rowHeight = Math.max(30, fontSize + 19);
   const virtualized = entries.length > pickerVirtualThreshold;
   const visibleStart = virtualized ? Math.min(range.start, entries.length) : 0;
   const visibleEnd = virtualized ? Math.min(Math.max(range.end, visibleStart), entries.length) : entries.length;
@@ -72,9 +74,9 @@ export function GitRepositoryPickerDialog(props: GitRepositoryPickerDialogProps)
   const canNavigateUp = !showLocalRoots && Boolean(parent || (local && path !== "/"));
 
   const updateRange = useCallback((container: HTMLElement, count: number) => {
-    const next = pickerRange(container.scrollTop, container.clientHeight, count);
+    const next = pickerRange(container.scrollTop, container.clientHeight, count, rowHeight);
     setRange((current) => current.start === next.start && current.end === next.end ? current : next);
-  }, []);
+  }, [rowHeight]);
 
   const load = useCallback(async (nextPath: string, mode: LoadMode): Promise<boolean> => {
     const trimmedPath = nextPath.trim();
@@ -258,7 +260,7 @@ export function GitRepositoryPickerDialog(props: GitRepositoryPickerDialogProps)
             role="list"
             aria-label={showLocalRoots ? "本机根目录" : `${local ? "本机" : "远程"}目录 ${local ? displayLocalPath(listing.path) : listing.path}`}
             aria-setsize={entries.length}
-            style={virtualized ? { height: entries.length * pickerRowHeight } : undefined}
+            style={{ "--git-picker-row-height": `${rowHeight}px`, height: virtualized ? entries.length * rowHeight : undefined } as CSSProperties}
           >
             {visibleEntries.map((entry, visibleIndex) => {
               const index = visibleStart + visibleIndex;
@@ -310,7 +312,7 @@ function DirectoryRow({ entry, index, count, virtualized, selected, disabled, lo
 }) {
   return <div
     className="git-repository-picker-row-shell"
-    style={virtualized ? { transform: `translateY(${index * pickerRowHeight}px)` } : undefined}
+    style={virtualized ? { transform: `translateY(calc(${index} * var(--git-picker-row-height)))` } : undefined}
   >
     <button
       type="button"
@@ -346,10 +348,10 @@ function formatModifiedAt(value: number | null): string {
   return value === null ? "—" : new Date(value * 1000).toLocaleString();
 }
 
-function pickerRange(scrollTop: number, clientHeight: number, count: number): PickerRange {
+function pickerRange(scrollTop: number, clientHeight: number, count: number, rowHeight: number): PickerRange {
   if (count <= pickerVirtualThreshold) return { start: 0, end: count };
-  const visibleStart = Math.min(count - 1, Math.max(0, Math.floor(scrollTop / pickerRowHeight)));
-  const viewportRows = clientHeight > 0 ? Math.ceil(clientHeight / pickerRowHeight) : pickerFallbackRows;
+  const visibleStart = Math.min(count - 1, Math.max(0, Math.floor(scrollTop / rowHeight)));
+  const viewportRows = clientHeight > 0 ? Math.ceil(clientHeight / rowHeight) : pickerFallbackRows;
   return {
     start: Math.max(0, visibleStart - pickerOverscan),
     end: Math.min(count, visibleStart + viewportRows + pickerOverscan + 1),

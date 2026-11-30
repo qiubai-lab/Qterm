@@ -137,7 +137,7 @@ const conflictTheme = EditorView.baseTheme({
   },
   ".cm-git-conflict-gutter-marker": {
     color: "var(--warning)",
-    fontSize: "9px",
+    fontSize: "calc(1em - 2px)",
     fontWeight: "800",
   },
 });

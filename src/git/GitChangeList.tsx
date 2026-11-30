@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
 
@@ -11,6 +11,7 @@ import {
   gitChangeVirtualRange,
 } from "./gitChangeListModel";
 import { presentGitFileStatus } from "./gitStatus";
+import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 
 export interface GitChangeListProps {
   scrollContainerRef: RefObject<HTMLDivElement | null>;
@@ -28,6 +29,9 @@ export interface GitChangeListProps {
 
 export function GitChangeList({ scrollContainerRef, title, changes, actionLabel, actionIcon, showActionText = false, onAction, onPreview, selectedPaths, onSelect, onOpenContextMenu }: GitChangeListProps) {
   const virtualized = changes.length > GIT_CHANGE_VIRTUAL_THRESHOLD;
+  const fontSize = useSyncExternalStore(subscribeGitFontSize, currentGitFontSize);
+  const rowHeight = Math.max(GIT_CHANGE_ROW_HEIGHT, fontSize + 16);
+  const lastViewport = useRef<{ offset: number; rowHeight: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(() => gitChangeVirtualFallbackRange(changes.length));
   const [localSelectedPath, setLocalSelectedPath] = useState<string | null>(null);
@@ -39,15 +43,23 @@ export function GitChangeList({ scrollContainerRef, title, changes, actionLabel,
   const updateRange = useCallback(() => {
     if (!virtualized || !scrollContainerRef.current || !listRef.current) return;
     const viewportBounds = scrollContainerRef.current.getBoundingClientRect();
-    const listBounds = listRef.current.getBoundingClientRect();
+    let offset = viewportBounds.top - listRef.current.getBoundingClientRect().top;
+    const previous = lastViewport.current;
+    if (previous && previous.rowHeight !== rowHeight && previous.offset >= 0 && previous.offset < changes.length * previous.rowHeight) {
+      // Only the group at the top of the shared scrollport restores its first visible file.
+      scrollContainerRef.current.scrollTop += previous.offset * rowHeight / previous.rowHeight - offset;
+      offset = viewportBounds.top - listRef.current.getBoundingClientRect().top;
+    }
+    lastViewport.current = { offset, rowHeight };
     const next = gitChangeVirtualRange({
       count: changes.length,
-      listTop: listBounds.top,
+      listTop: viewportBounds.top - offset,
       viewportTop: viewportBounds.top,
       viewportHeight: scrollContainerRef.current.clientHeight || viewportBounds.height,
+      rowHeight,
     });
     setRange((current) => current.start === next.start && current.end === next.end ? current : next);
-  }, [changes.length, scrollContainerRef, virtualized]);
+  }, [changes.length, rowHeight, scrollContainerRef, virtualized]);
 
   useLayoutEffect(() => {
     if (virtualized) updateRange();
@@ -102,7 +114,7 @@ export function GitChangeList({ scrollContainerRef, title, changes, actionLabel,
   const visibleStart = virtualized ? Math.min(range.start, changes.length) : 0;
   const visibleEnd = virtualized ? Math.min(Math.max(range.end, visibleStart), changes.length) : changes.length;
   const visibleChanges = changes.slice(visibleStart, visibleEnd);
-  const listStyle = virtualized ? { height: changes.length * GIT_CHANGE_ROW_HEIGHT } as CSSProperties : undefined;
+  const listStyle = { "--git-change-row-height": `${rowHeight}px`, height: virtualized ? changes.length * rowHeight : undefined } as CSSProperties;
 
   return <section className="git-change-group" aria-label={title}>
     <div className="git-change-group-title">{title}<span>{changes.length}</span></div>
@@ -158,7 +170,7 @@ function GitChangeRow({ change, index, count, virtualized, selected, actionLabel
     ? [change.submodule.commitChanged ? "引用变化" : null, change.submodule.trackedModified ? "内部修改" : null, change.submodule.untrackedContent ? "内部未跟踪" : null].filter(Boolean).join(" · ")
     : null;
   const actionDisabled = Boolean(!change.staged && change.submodule && !change.submodule.commitChanged);
-  const style = virtualized ? { transform: `translateY(${index * GIT_CHANGE_ROW_HEIGHT}px)` } : undefined;
+  const style = virtualized ? { transform: `translateY(calc(${index} * var(--git-change-row-height)))` } : undefined;
   return <div className={`git-change-row${previewable ? " previewable" : ""}`} role="listitem" aria-posinset={virtualized ? index + 1 : undefined} aria-setsize={virtualized ? count : undefined} data-selected={selected || undefined} data-status-tone={status.tone} style={style} title={change.originalPath ? `${change.originalPath} → ${change.path}` : change.path} onContextMenu={onOpenContextMenu ? (event) => onOpenContextMenu(change, index, event) : undefined}>
     {previewable ? <button type="button" className="git-change-preview-trigger" aria-label={`预览${change.staged ? "已暂存" : "工作区"}更改 ${change.path}`} aria-pressed={selected} aria-describedby={selectionHintId} onClick={(event) => {
       const modifiedSelection = event.ctrlKey || event.metaKey || event.shiftKey;

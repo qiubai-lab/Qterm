@@ -85,7 +85,6 @@ export function GitPane({ blockId, target, runtime, visible, onTargetChange, onR
   const busyRef = useRef("");
   const backgroundRequestRef = useRef<number | null>(null);
   const snapshotRef = useRef<GitSnapshot | null>(null);
-  const messageRef = useRef<HTMLTextAreaElement>(null);
   const onTargetChangeRef = useRef(onTargetChange);
   const onRepositoryOpenedRef = useRef(onRepositoryOpened);
   const reportedRepositoryKeyRef = useRef<string | null>(null);
@@ -247,20 +246,6 @@ export function GitPane({ blockId, target, runtime, visible, onTargetChange, onR
   }, [remote]);
   useGitSnapshotRefresh({ path: activeRepositoryPath, remote, sessionId: remoteSessionId, profileId: remoteProfileId,
     enabled: visible && Boolean(available) && remoteReady, busy: Boolean(busy) || backgroundRefreshing, refresh: refreshSnapshot });
-  useLayoutEffect(() => {
-    const textarea = messageRef.current;
-    if (!textarea) return;
-    const styles = window.getComputedStyle(textarea);
-    const lineHeight = Number.parseFloat(styles.lineHeight) || 16;
-    const chrome = [styles.paddingTop, styles.paddingBottom, styles.borderTopWidth, styles.borderBottomWidth]
-      .reduce((total, value) => total + (Number.parseFloat(value) || 0), 0);
-    const minimumHeight = Math.max(28, Math.ceil(lineHeight + chrome));
-    const maximumHeight = Math.min(92, Math.ceil(lineHeight * 5 + chrome));
-    textarea.style.height = "auto";
-    const contentHeight = Math.max(textarea.scrollHeight, minimumHeight);
-    textarea.style.height = `${Math.min(contentHeight, maximumHeight)}px`;
-    textarea.style.overflowY = contentHeight > maximumHeight ? "auto" : "hidden";
-  }, [message]);
 
   async function mutate(label: string, operation: () => Promise<GitSnapshot>, clearMessage = false): Promise<boolean> {
     if (busyRef.current) return false;
@@ -927,7 +912,6 @@ export function GitPane({ blockId, target, runtime, visible, onTargetChange, onR
       staged={staged}
       unstaged={unstaged}
       conflicts={conflicts}
-      messageRef={messageRef}
       mergeAbortButtonRef={mergeAbortButtonRef}
       primaryAction={primaryAction}
       onToggle={() => toggleExclusiveSection("changes")}

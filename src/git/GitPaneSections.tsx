@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 
 import { ExactTextArea } from "../components/ExactTextInput";
@@ -7,6 +7,7 @@ import { OverlayScrollArea } from "../components/scrollbars/OverlayScrollArea";
 import { isElementOverflowing, useThemedTooltip } from "../components/useThemedTooltip";
 import type { GitChange, GitSnapshot } from "../lib/tauri/git";
 import type { GitRuntime } from "../workspace/WorkspaceProvider";
+import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 import { GitChangeList } from "./GitChangeList";
 import { GitPrimaryActionButton } from "./GitPrimaryActionButton";
 import { GitRepositoryTree } from "./GitRepositoryTree";
@@ -97,7 +98,6 @@ interface GitChangesSectionProps {
   staged: GitChange[];
   unstaged: GitChange[];
   conflicts: GitChange[];
-  messageRef: RefObject<HTMLTextAreaElement | null>;
   mergeAbortButtonRef: RefObject<HTMLButtonElement | null>;
   primaryAction: GitPrimaryAction;
   onToggle: () => void;
@@ -129,7 +129,6 @@ export function GitChangesSection({
   staged,
   unstaged,
   conflicts,
-  messageRef,
   mergeAbortButtonRef,
   primaryAction,
   onToggle,
@@ -151,6 +150,22 @@ export function GitChangesSection({
   onAbortMerge,
 }: GitChangesSectionProps) {
   const changeScrollRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const fontSize = useSyncExternalStore(subscribeGitFontSize, currentGitFontSize);
+  useLayoutEffect(() => {
+    const textarea = messageRef.current;
+    if (!textarea) return;
+    const styles = window.getComputedStyle(textarea);
+    const lineHeight = Number.parseFloat(styles.lineHeight) || 16;
+    const chrome = [styles.paddingTop, styles.paddingBottom, styles.borderTopWidth, styles.borderBottomWidth]
+      .reduce((total, value) => total + (Number.parseFloat(value) || 0), 0);
+    const minimumHeight = Math.max(28, Math.ceil(lineHeight + chrome));
+    const maximumHeight = Math.min(92, Math.ceil(lineHeight * 5 + chrome));
+    textarea.style.height = "auto";
+    const contentHeight = Math.max(textarea.scrollHeight, minimumHeight);
+    textarea.style.height = `${Math.min(contentHeight, maximumHeight)}px`;
+    textarea.style.overflowY = contentHeight > maximumHeight ? "auto" : "hidden";
+  }, [message, fontSize, primaryAction.showMessage]);
   return <GitSection className="git-changes-section" title={`更改${snapshot ? ` ${snapshot.changes.length}` : ""}`} collapsed={collapsed} onToggle={onToggle} actions={<>
     <button type="button" aria-label="暂存全部更改" title={mergeInProgress && conflicts.length > 0 ? "合并冲突需要逐项解决" : "暂存全部可记录更改"} disabled={disabled || !root || mergeInProgress && conflicts.length > 0 || !unstaged.some((change) => !change.submodule || change.submodule.commitChanged)} onClick={onStageAll}><Icon name="plus" size={12}/></button>
     <button type="button" aria-label="取消暂存全部更改" title="取消暂存全部" disabled={disabled || !root || staged.length === 0} onClick={onUnstageAll}><Icon name="clear" size={12}/></button>

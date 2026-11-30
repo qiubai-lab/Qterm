@@ -14,6 +14,7 @@ import { EditorView, lineNumbers } from "@codemirror/view";
 
 import type { EditorLanguage } from "../../editor/editorLanguage";
 import { useEditorLanguage } from "../../editor/useEditorLanguage";
+import { gitDiffFont } from "./gitDiffFont";
 import {
   buildOverviewMarkers,
   clamp,
@@ -104,6 +105,10 @@ export function GitChangeComparison({ before, after, beforeLabel, afterLabel, la
 
     scroller.addEventListener("scroll", updateViewport, { passive: true });
     resizeObserver?.observe(scroller);
+    for (const view of [mergeView.a, mergeView.b]) {
+      const gutters = view.dom.querySelector(".cm-gutters");
+      if (gutters) resizeObserver?.observe(gutters);
+    }
     if (overviewTrack.current) resizeObserver?.observe(overviewTrack.current);
     window.addEventListener("resize", measure);
     measure();
@@ -268,6 +273,7 @@ function overviewWithScroll(current: OverviewLayout, scroller: HTMLElement, trac
 function comparisonExtensions(languageSupport: Extension, label: string): Extension {
   return [
     minimalSetup,
+    gitDiffFont(),
     lineNumbers(),
     EditorView.lineWrapping,
     EditorState.readOnly.of(true),

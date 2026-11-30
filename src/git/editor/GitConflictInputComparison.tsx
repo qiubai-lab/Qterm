@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { basicSetup } from "codemirror";
 import { MergeView } from "@codemirror/merge";
 import { EditorState, type Extension } from "@codemirror/state";
@@ -8,6 +8,8 @@ import type { EditorLanguage } from "../../editor/editorLanguage";
 import { useEditorLanguage } from "../../editor/useEditorLanguage";
 import { CodeEditor } from "../../files/CodeEditor";
 import type { GitConflictVersion } from "../../lib/tauri/git";
+import { currentGitFontSize, subscribeGitFontSize } from "../gitFontSize";
+import { gitDiffFont } from "./gitDiffFont";
 
 export function GitConflictInputComparison({ current, incoming, language }: {
   current: GitConflictVersion;
@@ -45,6 +47,7 @@ export function GitConflictInputComparison({ current, incoming, language }: {
 function inputExtensions(languageSupport: Extension, label: string): Extension {
   return [
     basicSetup,
+    gitDiffFont(),
     EditorView.lineWrapping,
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
@@ -54,7 +57,8 @@ function inputExtensions(languageSupport: Extension, label: string): Extension {
 }
 
 function VersionSurface({ label, version, language }: { label: string; version: GitConflictVersion; language: EditorLanguage }) {
-  if (version.kind === "text") return <div className="git-conflict-fallback-pane"><CodeEditor value={version.content ?? ""} language={language} ariaLabel={label} readOnly onChange={() => undefined} onSave={() => undefined}/></div>;
+  const fontSize = useSyncExternalStore(subscribeGitFontSize, currentGitFontSize);
+  if (version.kind === "text") return <div className="git-conflict-fallback-pane"><CodeEditor value={version.content ?? ""} language={language} ariaLabel={label} fontSize={fontSize} readOnly onChange={() => undefined} onSave={() => undefined}/></div>;
   return <div className="git-conflict-fallback-pane git-conflict-version-state" role="status" aria-label={label}>
     <strong>{version.kind === "missing" ? "该版本不存在" : version.kind === "binary" ? "二进制版本" : "无法预览"}</strong>
     <span>{versionState(version)}</span>

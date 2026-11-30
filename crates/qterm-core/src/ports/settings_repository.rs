@@ -1,16 +1,11 @@
 use crate::domain::settings::{
-    AppTheme, AppearanceSettings, ConfigurationDirectory, FileBrowserFontSize, SecuritySettings,
-    SettingsError, TerminalFontSize, TerminalSettings, UpdateSettings,
+    AppearanceSettings, AppearanceSettingsPatch, ConfigurationDirectory, SecuritySettings,
+    SettingsError, TerminalSettings, UpdateSettings,
 };
 
 pub trait AppearanceSettingsRepository: Send + Sync {
     fn load(&self) -> Result<Option<AppearanceSettings>, SettingsError>;
-    fn save(
-        &self,
-        theme: AppTheme,
-        terminal_font_size: Option<TerminalFontSize>,
-        file_browser_font_size: Option<FileBrowserFontSize>,
-    ) -> Result<(), SettingsError>;
+    fn save(&self, patch: AppearanceSettingsPatch) -> Result<(), SettingsError>;
 }
 
 pub trait UpdateSettingsRepository: Send + Sync {

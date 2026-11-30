@@ -1,16 +1,8 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { DEFAULT_FILE_BROWSER_FONT_SIZE, MAX_FILE_BROWSER_FONT_SIZE, MIN_FILE_BROWSER_FONT_SIZE, fileBrowserRowHeight, validFileBrowserFontSize } from "../../files/fileBrowserFontSize";
-import { DEFAULT_TERMINAL_FONT_SIZE, MAX_TERMINAL_FONT_SIZE, MIN_TERMINAL_FONT_SIZE, validTerminalFontSize } from "../../terminal/terminalFontSize";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button, IconButton } from "../Button";
 import { Icon } from "../Icon";
-
-const fontOptions = {
-  terminalFontSize: { name: "终端", min: MIN_TERMINAL_FONT_SIZE, max: MAX_TERMINAL_FONT_SIZE, fallback: DEFAULT_TERMINAL_FONT_SIZE, valid: validTerminalFontSize },
-  fileBrowserFontSize: { name: "文件管理", min: MIN_FILE_BROWSER_FONT_SIZE, max: MAX_FILE_BROWSER_FONT_SIZE, fallback: DEFAULT_FILE_BROWSER_FONT_SIZE, valid: validFileBrowserFontSize },
-};
-type FontField = keyof typeof fontOptions;
-export type AppearanceFontDrafts = Record<FontField, string>;
-const fontFields: FontField[] = ["terminalFontSize", "fileBrowserFontSize"];
+import { AppearanceFontPreview } from "./AppearanceFontPreview";
+import { fontFields, fontOptions, type AppearanceFontDrafts, type FontField } from "./appearanceFontSettings";
 
 export function AppearanceFontSizeSetting({ values, onChange, disabled }: {
   values: AppearanceFontDrafts;
@@ -24,18 +16,19 @@ export function AppearanceFontSizeSetting({ values, onChange, disabled }: {
   const size = Number(values[active]);
   const valid = option.valid(size);
   const previewSize = valid ? size : option.fallback;
-  const label = option.name + "字号";
+  const label = option.label;
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
-    let next: FontField;
+    let index = fontFields.indexOf(active);
     switch (event.key) {
-      case "ArrowLeft":
-      case "ArrowRight": next = active === "terminalFontSize" ? "fileBrowserFontSize" : "terminalFontSize"; break;
-      case "Home": next = "terminalFontSize"; break;
-      case "End": next = "fileBrowserFontSize"; break;
+      case "ArrowLeft": index = (index + fontFields.length - 1) % fontFields.length; break;
+      case "ArrowRight": index = (index + 1) % fontFields.length; break;
+      case "Home": index = 0; break;
+      case "End": index = fontFields.length - 1; break;
       default: return;
     }
     event.preventDefault();
+    const next = fontFields[index];
     setActive(next);
     tabs.current?.querySelector<HTMLButtonElement>(`[data-field="${next}"]`)?.focus();
   }
@@ -48,7 +41,7 @@ export function AppearanceFontSizeSetting({ values, onChange, disabled }: {
         return <button key={field} type="button" role="tab" data-field={field} data-invalid={invalid || undefined}
           id={`${id}-${field}`} aria-controls={`${id}-panel`} aria-selected={active === field} tabIndex={active === field ? 0 : -1}
           aria-description={invalid ? "字号无效" : undefined} onClick={() => setActive(field)} onKeyDown={moveTab}>
-          <Icon name={field === "terminalFontSize" ? "terminal" : "files"} size={13}/>{fontOptions[field].name}
+          <Icon name={fontOptions[field].icon} size={13}/>{fontOptions[field].name}
         </button>;
       })}
     </div>
@@ -77,15 +70,7 @@ export function AppearanceFontSizeSetting({ values, onChange, disabled }: {
             onClick={() => onChange(active, String(option.fallback))}><Icon name="refresh" size={12}/>恢复默认</Button>
         </div>
       </div>
-      <figure className="settings-font-preview" aria-label={`${option.name}预览`}>
-        {active === "terminalFontSize" ? <samp style={{ fontSize: previewSize }}>
-          <span className="settings-preview-command"><b>~</b> <em>$</em> echo "你好，Qterm"</span>
-          <span>你好，Qterm</span>
-        </samp> : <ul className="settings-preview-files" style={{ "--file-browser-font-size": `${previewSize}px`, gridAutoRows: fileBrowserRowHeight(previewSize) } as CSSProperties}>
-          <li><span className="file-name"><Icon name="files" size={14}/><span>src</span></span><small>目录</small></li>
-          <li><span className="file-name"><Icon name="file" size={14}/><span>README.md</span></span><small>2.4 KB</small></li>
-        </ul>}
-      </figure>
+      <AppearanceFontPreview field={active} size={previewSize}/>
     </div>
   </section>;
 }

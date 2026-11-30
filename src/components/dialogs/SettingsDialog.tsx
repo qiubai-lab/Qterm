@@ -14,14 +14,14 @@ import {
   type TerminalSettings,
 } from "@qterm/services/settings";
 import { useAppTheme } from "../../app/theme/AppThemeProvider";
+import { applySavedFontSizes } from "../../app/theme/appearanceFonts";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
 import { OverlayScrollArea } from "../scrollbars/OverlayScrollArea";
 import { ConfigurationDirectorySetting } from "./ConfigurationDirectorySetting";
 import { ConfigurationPaths } from "./ConfigurationPaths";
-import { AppearanceFontSizeSetting, type AppearanceFontDrafts } from "./AppearanceFontSizeSetting";
-import { commitFileBrowserFontSize, currentFileBrowserFontSize, validFileBrowserFontSize } from "../../files/fileBrowserFontSize";
-import { commitTerminalFontSize, currentTerminalFontSize, validTerminalFontSize } from "../../terminal/terminalFontSize";
+import { AppearanceFontSizeSetting } from "./AppearanceFontSizeSetting";
+import { changedFontSizes, savedFontDrafts, validFontDrafts } from "./appearanceFontSettings";
 import { TerminalNotificationSetting } from "./TerminalNotificationSetting";
 import { DialogFrame } from "./DialogFrame";
 
@@ -33,10 +33,6 @@ type SettingsCategory = "general" | "appearance" | "security" | "advanced";
 type SettingsCategoryDirection = "forward" | "backward";
 const settingsCategoryOrder: SettingsCategory[] = ["general", "appearance", "security", "advanced"];
 
-function savedFontDrafts(): AppearanceFontDrafts {
-  return { terminalFontSize: String(currentTerminalFontSize()), fileBrowserFontSize: String(currentFileBrowserFontSize()) };
-}
-
 export function SettingsDialog({ onClose, onSecuritySettingsChanged, onTerminalSettingsChanged }: { onClose: () => void; onSecuritySettingsChanged?: (settings: SecuritySettings) => void; onTerminalSettingsChanged?: (settings: TerminalSettings) => void }) {
   const [mergeOpen, setMergeOpen] = useState(false);
   const { persistedTheme, previewTheme, commitTheme, restoreTheme } = useAppTheme();
@@ -47,9 +43,7 @@ export function SettingsDialog({ onClose, onSecuritySettingsChanged, onTerminalS
   const [security, setSecurity] = useState<SecuritySettings | null>(null);
   const [appearance, setAppearance] = useState<AppearanceSettings | null>(null);
   const [fontDrafts, setFontDrafts] = useState(savedFontDrafts);
-  const terminalFontSize = Number(fontDrafts.terminalFontSize);
-  const fileBrowserFontSize = Number(fontDrafts.fileBrowserFontSize);
-  const fontSizesValid = validTerminalFontSize(terminalFontSize) && validFileBrowserFontSize(fileBrowserFontSize);
+  const fontSizesValid = validFontDrafts(fontDrafts);
   const [terminal, setTerminal] = useState<TerminalSettings | null>(null);
   const [confirmRemoteIntegration, setConfirmRemoteIntegration] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,8 +58,7 @@ export function SettingsDialog({ onClose, onSecuritySettingsChanged, onTerminalS
     setTerminal(snapshot.terminal);
     if (!preserveAppearanceDraft) {
       setAppearance(snapshot.appearance);
-      commitTerminalFontSize(snapshot.appearance.terminalFontSize);
-      commitFileBrowserFontSize(snapshot.appearance.fileBrowserFontSize);
+      applySavedFontSizes(snapshot.appearance);
       setFontDrafts(savedFontDrafts());
       commitTheme(snapshot.appearance.theme);
     }
@@ -88,11 +81,7 @@ export function SettingsDialog({ onClose, onSecuritySettingsChanged, onTerminalS
         ? await updateConfigurationDirectory({ path: configurationDirectory })
         : category === "security"
           ? await updateSecuritySettings(security)
-          : await updateAppearanceSettings({
-            theme: appearance.theme,
-            ...(terminalFontSize !== currentTerminalFontSize() && { terminalFontSize }),
-            ...(fileBrowserFontSize !== currentFileBrowserFontSize() && { fileBrowserFontSize }),
-          });
+          : await updateAppearanceSettings({ theme: appearance.theme, ...changedFontSizes(fontDrafts) });
       applySnapshot(snapshot, category === "security" || category === "appearance", category !== "appearance");
       if (category === "security") onSecuritySettingsChanged?.(snapshot.security);
       setSaved(true);
@@ -100,7 +89,7 @@ export function SettingsDialog({ onClose, onSecuritySettingsChanged, onTerminalS
     } catch (reason) {
       if (category === "appearance") {
         restoreTheme();
-        setAppearance({ theme: persistedTheme, terminalFontSize: currentTerminalFontSize(), fileBrowserFontSize: currentFileBrowserFontSize() });
+        setAppearance({ theme: persistedTheme });
         setFontDrafts(savedFontDrafts());
       }
       setError(errorMessage(reason));

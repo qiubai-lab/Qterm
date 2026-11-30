@@ -117,17 +117,17 @@
 
 .git-repository-history-item strong {
   color: inherit;
-  font-size: 10px;
+  font-size: calc(var(--git-font-size, 11px) - 1px);
 }
 
 .git-repository-history-item small {
   color: var(--dim);
-  font: 8.5px "SFMono-Regular", Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 2.5px) "SFMono-Regular", Consolas, monospace;
 }
 
 .git-repository-history-item em {
   color: var(--dim);
-  font-size: 8px;
+  font-size: calc(var(--git-font-size, 11px) - 3px);
   font-style: normal;
   font-weight: 700;
 }

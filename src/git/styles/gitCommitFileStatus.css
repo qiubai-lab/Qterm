@@ -20,3 +20,7 @@
   text-decoration-color: currentColor;
   text-decoration-thickness: 1px;
 }
+.git-commit-file-row > svg {
+  width: calc(var(--git-font-size, 11px) + 1px);
+  height: calc(var(--git-font-size, 11px) + 1px);
+}

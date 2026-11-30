@@ -8,8 +8,8 @@ use crate::{
     application::settings_service::{SettingsService, SettingsSnapshot, SettingsWarning},
     commands::{error::IpcError, native_dialog},
     domain::settings::{
-        AppTheme, ConfigurationDirectory, FileBrowserFontSize, SecuritySettings, TerminalFontSize,
-        TerminalSettings, UpdateSettings,
+        AppTheme, AppearanceSettingsPatch, ConfigurationDirectory, PanelFontSize, SecuritySettings,
+        TerminalFontSize, TerminalSettings, UpdateSettings,
     },
     infrastructure::persistence::json_appearance_settings_repository::JsonAppearanceSettingsRepository,
     infrastructure::persistence::json_settings_repository::{
@@ -78,7 +78,8 @@ pub struct SecuritySettingsDto {
 pub struct AppearanceSettingsDto {
     theme: AppThemeDto,
     terminal_font_size: Option<TerminalFontSize>,
-    file_browser_font_size: Option<FileBrowserFontSize>,
+    file_browser_font_size: Option<PanelFontSize>,
+    git_font_size: Option<PanelFontSize>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -143,7 +144,8 @@ struct SecuritySettingsOutputDto {
 struct AppearanceSettingsOutputDto {
     theme: AppThemeDto,
     terminal_font_size: TerminalFontSize,
-    file_browser_font_size: FileBrowserFontSize,
+    file_browser_font_size: PanelFontSize,
+    git_font_size: PanelFontSize,
 }
 
 #[derive(Serialize)]
@@ -223,11 +225,12 @@ pub fn settings_update_appearance(
 ) -> Result<SettingsSnapshotDto, IpcError> {
     let snapshot = state
         .service
-        .update_appearance(
-            input.theme.into(),
-            input.terminal_font_size,
-            input.file_browser_font_size,
-        )
+        .update_appearance(AppearanceSettingsPatch {
+            theme: input.theme.into(),
+            terminal_font_size: input.terminal_font_size,
+            file_browser_font_size: input.file_browser_font_size,
+            git_font_size: input.git_font_size,
+        })
         .map_err(IpcError::from)?;
     Ok(SettingsSnapshotDto::new(snapshot))
 }
@@ -290,6 +293,7 @@ impl SettingsSnapshotDto {
                 theme: value.appearance.theme.into(),
                 terminal_font_size: value.appearance.terminal_font_size,
                 file_browser_font_size: value.appearance.file_browser_font_size,
+                git_font_size: value.appearance.git_font_size,
             },
             updates: UpdateSettingsOutputDto {
                 auto_check_on_startup: value.updates.auto_check_on_startup,
@@ -354,19 +358,22 @@ mod tests {
     fn desktop_appearance_accepts_optional_integer_font_sizes_in_range() {
         for size in [10, 11, 20] {
             let dto: AppearanceSettingsDto = serde_json::from_value(json!({
-                "theme": "light", "fileBrowserFontSize": size
+                "theme": "light", "fileBrowserFontSize": size, "gitFontSize": size
             }))
             .unwrap();
             assert_eq!(json!(dto.file_browser_font_size), size);
+            assert_eq!(json!(dto.git_font_size), size);
             assert!(dto.terminal_font_size.is_none());
         }
         for invalid in [json!(9), json!(21), json!(11.5), json!("14")] {
-            assert!(
-                serde_json::from_value::<AppearanceSettingsDto>(json!({
-                    "theme": "light", "fileBrowserFontSize": invalid
-                }))
-                .is_err()
-            );
+            for field in ["fileBrowserFontSize", "gitFontSize"] {
+                assert!(
+                    serde_json::from_value::<AppearanceSettingsDto>(json!({
+                        "theme": "light", (field): invalid
+                    }))
+                    .is_err()
+                );
+            }
         }
         for size in [10, 13, 32] {
             let dto: AppearanceSettingsDto = serde_json::from_value(json!({
@@ -537,7 +544,7 @@ mod tests {
         assert_eq!(updated["general"]["restartRequired"], true);
         assert_eq!(
             updated["appearance"],
-            json!({"theme":"cyberpunk","terminalFontSize":13,"fileBrowserFontSize":11})
+            json!({"theme":"cyberpunk","terminalFontSize":13,"fileBrowserFontSize":11,"gitFontSize":11})
         );
         assert_eq!(updated["updates"]["autoCheckOnStartup"], false);
         assert_eq!(updated["terminal"]["remoteShellIntegrationEnabled"], true);

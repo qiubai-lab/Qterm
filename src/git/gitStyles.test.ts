@@ -329,7 +329,7 @@ describe("Git pane style contracts", () => {
     expect(declarations(".git-repository-status-group .git-repository-sync")).toContain("border-left: 1px solid");
     expect(declarations(".git-branch-trigger")).toContain("display: flex");
     expect(declarations(".git-branch-trigger")).toContain("width: max-content");
-    expect(declarations(".git-branch-trigger")).toContain("height: 19px");
+    expect(declarations(".git-branch-trigger")).toContain("height: max(19px, calc(var(--git-font-size, 11px) + 8px))");
     expect(declarations(".git-repository-sync")).toContain("height: 19px");
     expect(declarations(".git-branch-trigger")).toContain("background: var(--primary-action)");
     expect(declarations(".git-branch-trigger")).toContain("color: var(--primary-action-contrast)");
@@ -705,11 +705,11 @@ describe("Git pane style contracts", () => {
     expect(conflictStyles).toContain("overflow:visible");
     expect(conflictStyles).not.toContain("flex-basis:");
     expect(conflictStyles).toContain(".git-conflict-editor{display:grid;min-width:0;min-height:0;flex:110;");
-    expect(conflictStyles).toContain(".git-conflict-file-popover{position:absolute;z-index:5;top:0;bottom:0;left:34px;width:min(220px,calc(100vw-82px));");
+    expect(conflictStyles).toContain(".git-conflict-file-popover{position:absolute;z-index:5;top:0;bottom:0;left:34px;width:min(20em,calc(100vw-82px));");
     expect(conflictStyles).toContain("transform-origin:lefttop;opacity:0;transform:translateX(-8px)scale(.985);visibility:hidden;pointer-events:none;");
     expect(conflictStyles).toContain('.git-conflict-file-popover[data-open="true"]{opacity:1;transform:none;visibility:visible;pointer-events:auto;transition-delay:0s}');
     expect(conflictStyles).toContain(".git-conflict-list{min-height:0;flex:1;overflow:auto");
-    expect(conflictStyles).toContain(".git-conflict-dialog.cm-editor{font-size:11px;line-height:1.45}");
+    expect(conflictStyles).toContain(".git-conflict-dialog.cm-editor{font-size:var(--git-font-size,11px);line-height:1.45}");
     expect(conflictStyles).toContain(".git-conflict-inputs{display:grid;min-width:0;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));");
     expect(conflictStyles).toContain(".git-conflict-result{display:flex;min-width:0;min-height:0;overflow:hidden}");
     expect(conflictStyles).toContain(".git-conflict-actions{display:grid;");

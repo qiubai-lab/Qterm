@@ -1,12 +1,13 @@
 import { createRef } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GitChange } from "../lib/tauri/git";
 import { GitChangeList } from "./GitChangeList";
 import { GIT_CHANGE_ROW_HEIGHT, GIT_CHANGE_VIRTUAL_THRESHOLD } from "./gitChangeListModel";
+import { commitGitFontSize } from "./gitFontSize";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); commitGitFontSize(undefined); });
 
 function changes(count: number): GitChange[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -73,6 +74,15 @@ describe("GitChangeList", () => {
     expect(onSelect).toHaveBeenCalledWith(items[4_999], 4_999, expect.anything());
     fireEvent.click(lastAction);
     expect(onAction).toHaveBeenCalledWith(items[4_999]);
+
+    scroll.scrollTop = 2_500 * GIT_CHANGE_ROW_HEIGHT;
+    fireEvent.scroll(scroll);
+    act(() => commitGitFontSize(20));
+    expect(list).toHaveStyle({ height: "180000px", "--git-change-row-height": "36px" });
+    expect(scroll.scrollTop).toBe(2_500 * 36);
+    expect(screen.getByRole("button", { name: "暂存 file-02500.ts" })).toBeInTheDocument();
+    act(() => commitGitFontSize(11));
+    expect(scroll.scrollTop).toBe(2_500 * GIT_CHANGE_ROW_HEIGHT);
   });
 
   it("renders every row below the virtualization threshold", () => {

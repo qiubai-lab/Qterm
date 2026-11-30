@@ -1,5 +1,5 @@
 .git-repository-tree {
-  --git-repository-row-height: 30px;
+  --git-repository-row-height: max(30px, calc(var(--git-font-size, 11px) * 2.5 + 2.5px));
   --git-repository-row-gap: 2px;
   --git-repository-name-budget: 104px;
   --git-repository-branch-max: 132px;
@@ -79,7 +79,7 @@
 .git-repository-tree-select {
   display: grid;
   min-width: 0;
-  grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-columns: calc(var(--git-font-size, 11px) + 3px) minmax(0, 1fr);
   grid-area: select;
   align-items: center;
   gap: 5px;
@@ -160,6 +160,8 @@
 }
 
 .git-repository-tree-select > svg {
+  width: calc(var(--git-font-size, 11px) + 2px);
+  height: calc(var(--git-font-size, 11px) + 2px);
   color: var(--accent);
 }
 
@@ -185,7 +187,7 @@
 
 .git-repository-tree-copy strong {
   color: var(--text);
-  font-size: 9.5px;
+  font-size: calc(var(--git-font-size, 11px) - 1.5px);
   font-weight: 700;
 }
 
@@ -195,13 +197,13 @@
 
 .git-repository-tree-copy span {
   color: var(--dim);
-  font: 8px/1.2 SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 3px)/1.2 SFMono-Regular, Consolas, monospace;
 }
 
 .git-repository-tree-state {
   max-width: 132px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: calc(var(--git-font-size, 11px) - 3px);
 }
 
 .git-repository-treeitem[data-attention="true"] .git-repository-tree-state {
@@ -277,7 +279,7 @@
 .git-repository-status-group {
   box-sizing: border-box;
   display: inline-flex;
-  height: 19px;
+  height: max(19px, calc(var(--git-font-size, 11px) + 8px));
   flex: none;
   align-items: center;
   overflow: hidden;
@@ -290,24 +292,24 @@
 
 .git-repository-change-count {
   display: inline-flex;
-  height: 17px;
+  height: 100%;
   gap: 3px;
   align-items: center;
   padding: 0 5px;
   border: 0;
   color: inherit;
   background: transparent;
-  font-size: 8px;
+  font-size: calc(var(--git-font-size, 11px) - 3px);
   white-space: nowrap;
 }
 
 .git-repository-change-count strong {
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 8.5px;
+  font-size: calc(var(--git-font-size, 11px) - 2.5px);
 }
 
 .git-repository-status-group .git-repository-sync {
-  height: 17px;
+  height: 100%;
   padding-right: 5px;
   padding-left: 5px;
   border: 0;

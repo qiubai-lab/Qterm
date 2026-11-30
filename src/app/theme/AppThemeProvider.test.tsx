@@ -9,6 +9,7 @@ vi.mock("../../lib/tauri/settings", () => ({ getSettings: mocks.getSettings }));
 
 import { currentTerminalFontSize } from "../../terminal/terminalFontSize";
 import { currentFileBrowserFontSize } from "../../files/fileBrowserFontSize";
+import { currentGitFontSize } from "../../git/gitFontSize";
 import { AppThemeProvider, applyAppTheme, bootstrapAppTheme, useAppTheme } from "./AppThemeProvider";
 
 afterEach(() => {
@@ -53,13 +54,16 @@ describe("application theme owner", () => {
 
   it("loads the saved preset and both font sizes before render and restores defaults on failure", async () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
-    mocks.getSettings.mockResolvedValue({ appearance: { theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 16 } });
+    mocks.getSettings.mockResolvedValue({ appearance: { theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 16, gitFontSize: 14 } });
     await expect(bootstrapAppTheme()).resolves.toBe("dark");
     expect(currentTerminalFontSize()).toBe(18);
     expect(currentFileBrowserFontSize()).toBe(16);
+    expect(currentGitFontSize()).toBe(14);
+    expect(document.documentElement.style.getPropertyValue("--git-font-size")).toBe("14px");
     mocks.getSettings.mockRejectedValue(new Error("unavailable"));
     await expect(bootstrapAppTheme()).resolves.toBe("cyberpunk");
     expect(currentTerminalFontSize()).toBe(13);
     expect(currentFileBrowserFontSize()).toBe(11);
+    expect(currentGitFontSize()).toBe(11);
   });
 });

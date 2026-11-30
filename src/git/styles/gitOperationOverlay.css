@@ -59,13 +59,13 @@
 
 .git-operation-row strong {
   color: var(--text);
-  font-size: 9.5px;
+  font-size: calc(var(--git-font-size, 11px) - 1.5px);
 }
 
 .git-operation-row small,
 .git-operation-row time {
   color: var(--dim);
-  font: 8px/1.25 SFMono-Regular, Consolas, monospace;
+  font: calc(var(--git-font-size, 11px) - 3px)/1.25 SFMono-Regular, Consolas, monospace;
 }
 
 .git-operation-row[data-status="success"] .git-operation-status {
