@@ -1,9 +1,10 @@
-import { lazy, Suspense, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type MouseEvent } from "react";
 
 import { StatusBadge } from "../components/Button";
 import { Icon } from "../components/Icon";
 import type { FileEntry } from "../lib/tauri/files";
 import type { PreviewKind } from "./fileBrowserModel";
+import { currentFileBrowserFontSize, DEFAULT_FILE_BROWSER_FONT_SIZE, subscribeFileBrowserFontSize } from "./fileBrowserFontSize";
 import { FileSearchBar } from "./FileSearchBar";
 import { useFileSearchSession } from "./useFileSearchSession";
 
@@ -23,6 +24,12 @@ export type FilePreviewState = {
 
 const CodeEditor = lazy(() => import("./CodeEditor").then((module) => ({ default: module.CodeEditor })));
 const MarkdownPreview = lazy(() => import("./MarkdownPreview").then((module) => ({ default: module.MarkdownPreview })));
+
+function FileSourceEditor(props: ComponentProps<typeof CodeEditor>) {
+  const size = useSyncExternalStore(subscribeFileBrowserFontSize, currentFileBrowserFontSize);
+  // Preserve the source editor's 13px baseline at the default file-browser size.
+  return <CodeEditor {...props} fontSize={13 * size / DEFAULT_FILE_BROWSER_FONT_SIZE}/>;
+}
 
 function FileLoadingState({ label }: { label: string }) {
   return <div className="file-loading-state" role="status" aria-live="polite">
@@ -93,7 +100,7 @@ export function FilePreviewDocument({ preview, displayPath, dirty, saving, opera
       {preview.loading && <FileLoadingState label="正在读取文件…"/>}
       {!preview.loading && preview.kind === "image" && preview.imageUrl && <div className="file-image-preview" onContextMenu={onImageContextMenu}><img src={preview.imageUrl} alt={preview.entry.name}/></div>}
       {!preview.loading && isMarkdownPreview && <Suspense fallback={<FileLoadingState label="正在加载预览…"/>}><MarkdownPreview content={preview.content} searchMatches={search.matches} activeSearchIndex={search.activeIndex} onSearchTextChange={setMarkdownText}/></Suspense>}
-      {!preview.loading && preview.kind !== "image" && (preview.mode === "edit" || preview.kind !== "markdown") && <Suspense fallback={<FileLoadingState label="正在加载文件…"/>}><CodeEditor value={preview.content} language={preview.kind} readOnly={preview.mode === "preview"} searchMatches={search.matches} activeSearchIndex={search.activeIndex} onChange={onContentChange} onSave={onSave}/></Suspense>}
+      {!preview.loading && preview.kind !== "image" && (preview.mode === "edit" || preview.kind !== "markdown") && <Suspense fallback={<FileLoadingState label="正在加载文件…"/>}><FileSourceEditor value={preview.content} language={preview.kind} readOnly={preview.mode === "preview"} searchMatches={search.matches} activeSearchIndex={search.activeIndex} onChange={onContentChange} onSave={onSave}/></Suspense>}
     </main>
     {operationMessage && <div className="file-preview-operation" role="status" aria-label="图片操作状态" aria-live="polite">{operationMessage}</div>}
   </div>;

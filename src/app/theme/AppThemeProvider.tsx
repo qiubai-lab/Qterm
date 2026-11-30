@@ -5,7 +5,9 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { getSettings, type AppTheme } from "@qterm/services/settings";
 import { setNativeWindowTheme } from "../../lib/tauri/window";
 import { commitTerminalFontSize } from "../../terminal/terminalFontSize";
+import { commitFileBrowserFontSize } from "../../files/fileBrowserFontSize";
 import { refreshTerminalThemes } from "../../terminal/terminalTheme";
+import { resolveAppTheme } from "./themePreset";
 
 interface AppThemeContextValue {
   theme: AppTheme;
@@ -18,8 +20,7 @@ interface AppThemeContextValue {
 const AppThemeContext = createContext<AppThemeContextValue | null>(null);
 
 export function currentDocumentTheme(): AppTheme {
-  const theme = document.documentElement.dataset.theme;
-  return theme === "light" || theme === "cyberpunk" ? theme : "dark";
+  return resolveAppTheme(document.documentElement.dataset.theme);
 }
 
 export function applyAppTheme(theme: AppTheme): void {
@@ -29,18 +30,12 @@ export function applyAppTheme(theme: AppTheme): void {
 }
 
 export async function bootstrapAppTheme(): Promise<AppTheme> {
-  let theme: AppTheme = "dark";
-  let fontSize: number | undefined;
-  if (hasWorkspaceRuntime()) {
-    try {
-      const appearance = (await getSettings()).appearance;
-      theme = appearance.theme;
-      fontSize = appearance.terminalFontSize;
-    } catch {
-      theme = "dark";
-    }
-  }
-  commitTerminalFontSize(fontSize);
+  const appearance = hasWorkspaceRuntime()
+    ? await getSettings().then(snapshot => snapshot.appearance).catch(() => undefined)
+    : undefined;
+  const theme = resolveAppTheme(appearance?.theme);
+  commitTerminalFontSize(appearance?.terminalFontSize);
+  commitFileBrowserFontSize(appearance?.fileBrowserFontSize);
   applyAppTheme(theme);
   return theme;
 }

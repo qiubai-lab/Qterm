@@ -13,7 +13,7 @@ describe("FileList responsive column markers", () => {
     const view = render(<>
       <FileSortHeader className="file-size-column" label="大小" sortKey="size" sort={null} onChange={noop}/>
       <FileSortHeader className="file-modified-column" label="修改时间" sortKey="modifiedAt" sort={null} onChange={noop}/>
-      <FileList entries={[entry]} range={{ start: 0, end: 1 }} ariaLabel="测试文件" selectedPaths={new Set()} onSelect={noop} onOpen={noop} onContextMenu={noop} onContextMenuKey={noop}/>
+      <FileList entries={[entry]} range={{ start: 0, end: 1 }} rowHeight={27} ariaLabel="测试文件" selectedPaths={new Set()} onSelect={noop} onOpen={noop} onContextMenu={noop} onContextMenuKey={noop}/>
     </>);
 
     expect(screen.getByRole("button", { name: /^大小，/ })).toHaveClass("file-size-column");
@@ -55,5 +55,5 @@ describe("FileList responsive column markers", () => {
 
 function renderFileList() {
   const noop = vi.fn();
-  return render(<FileList entries={[{ name: "long-file-name.txt", path: "/tmp/long-file-name.txt", isDirectory: false, isSymlink: false, size: 12, modifiedAt: 1, permissionMode: 0o644 }]} range={{ start: 0, end: 1 }} ariaLabel="测试文件" selectedPaths={new Set()} onSelect={noop} onOpen={noop} onContextMenu={noop} onContextMenuKey={noop}/>);
+  return render(<FileList entries={[{ name: "long-file-name.txt", path: "/tmp/long-file-name.txt", isDirectory: false, isSymlink: false, size: 12, modifiedAt: 1, permissionMode: 0o644 }]} range={{ start: 0, end: 1 }} rowHeight={27} ariaLabel="测试文件" selectedPaths={new Set()} onSelect={noop} onOpen={noop} onContextMenu={noop} onContextMenuKey={noop}/>);
 }

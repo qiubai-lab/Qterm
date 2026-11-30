@@ -7,6 +7,10 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
     let (_dir, state, token) = fixture();
     for (path, input) in [
         ("appearance", json!({"theme":"light","terminalFontSize":22})),
+        (
+            "appearance",
+            json!({"theme":"light","fileBrowserFontSize":15}),
+        ),
         ("appearance", json!({"theme":"cyberpunk"})),
         (
             "security",
@@ -42,13 +46,19 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
         .0,
         StatusCode::BAD_REQUEST
     );
-    for size in [json!(9), json!(33), json!(12.5), json!("large")] {
+    for (field, size) in [
+        ("terminalFontSize", json!(9)),
+        ("terminalFontSize", json!(33)),
+        ("terminalFontSize", json!(12.5)),
+        ("terminalFontSize", json!("large")),
+        ("fileBrowserFontSize", json!(21)),
+    ] {
         let (status, _) = call(
             state.clone(),
             &token,
             "PUT",
             "/api/v1/settings/appearance",
-            json!({"theme":"light","terminalFontSize":size}),
+            json!({"theme":"light",field:size}),
         )
         .await;
         assert!(status.is_client_error());
@@ -63,7 +73,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
     .await;
     assert_eq!(
         snapshot["appearance"],
-        json!({"theme":"cyberpunk","terminalFontSize":22})
+        json!({"theme":"cyberpunk","terminalFontSize":22,"fileBrowserFontSize":15})
     );
     assert_eq!(snapshot["security"]["credentialAutoLockAfterSeconds"], 300);
     let reloaded = crate::settings::ServerSettings::new(&state.config.data);

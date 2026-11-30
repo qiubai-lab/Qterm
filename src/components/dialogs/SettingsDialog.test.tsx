@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SettingsDialog } from "./SettingsDialog";
 import { currentTerminalFontSize } from "../../terminal/terminalFontSize";
+import { currentFileBrowserFontSize } from "../../files/fileBrowserFontSize";
 import { AppThemeProvider } from "../../app/theme/AppThemeProvider";
 
 const mocks = vi.hoisted(() => ({
@@ -287,6 +288,72 @@ describe("SettingsDialog", () => {
     expect(currentTerminalFontSize()).toBe(32);
   });
 
+  it.each([["终端", "10–32 px"], ["文件管理", "10–20 px"]])("labels the %s controls between the tabs and the preview", async (name, range) => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: /外观/ }));
+    const tabs = screen.getByRole("tablist");
+    await user.click(within(tabs).getByRole("tab", { name }));
+    const panel = screen.getByRole("tabpanel", { name });
+    const label = within(panel).getByText(`${name}字号`, { selector: "label" });
+    const input = within(panel).getByRole("spinbutton", { name: `${name}字号` });
+    const preview = within(panel).getByRole("figure", { name: `${name}预览` });
+
+    expect(label).toBeVisible();
+    expect(label).toHaveAttribute("for", input.id);
+    expect(input).toHaveAccessibleDescription(range);
+    expect(label.closest(".settings-font-toolbar")).toContainElement(input);
+    expect(label.closest(".settings-font-toolbar")).toContainElement(within(panel).getByText(range));
+    expect(tabs.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel).not.toContainElement(tabs);
+    expect(input.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(preview).not.toContainElement(label);
+  });
+
+  it("switches preview tabs by keyboard, keeps both drafts, and resets each size independently", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: /外观/ }));
+    const terminalTab = screen.getByRole("tab", { name: "终端" });
+    const filesTab = screen.getByRole("tab", { name: "文件管理" });
+    const save = screen.getByRole("button", { name: "保存设置" });
+    const input = (name: string) => screen.getByRole("spinbutton", { name });
+    fireEvent.change(input("终端字号"), { target: { value: "18" } });
+    await user.click(terminalTab);
+    await user.keyboard("{ArrowRight}");
+    expect(filesTab).toHaveFocus();
+    expect(filesTab).toHaveAttribute("aria-selected", "true");
+    expect(terminalTab).toHaveAttribute("tabindex", "-1");
+    expect(input("文件管理字号")).toHaveValue(11);
+    fireEvent.change(input("文件管理字号"), { target: { value: "21" } });
+    expect(input("文件管理字号")).toHaveAttribute("aria-invalid", "true");
+    await user.keyboard("{Home}");
+    expect(terminalTab).toHaveFocus();
+    expect(filesTab).toHaveAccessibleDescription("字号无效");
+    expect(input("终端字号")).toHaveValue(18);
+    expect(save).toBeDisabled();
+    await user.keyboard("{End}");
+    expect(input("文件管理字号")).toHaveValue(21);
+    fireEvent.change(input("文件管理字号"), { target: { value: "20" } });
+    const preview = within(screen.getByRole("tabpanel", { name: "文件管理" })).getByRole("figure", { name: "文件管理预览" });
+    expect(within(preview).getByRole("list")).toHaveStyle({ "--file-browser-font-size": "20px", gridAutoRows: "36px" });
+    expect(preview.querySelector('[data-icon="files"]')).toBeInTheDocument();
+    expect(preview.querySelector('[data-icon="file"]')).toBeInTheDocument();
+    expect(preview).toHaveTextContent("README.md");
+    expect(preview).toHaveTextContent("2.4 KB");
+    expect(currentFileBrowserFontSize()).toBe(11);
+    await user.click(save);
+    await waitFor(() => expect(currentFileBrowserFontSize()).toBe(20));
+    expect(mocks.updateAppearanceSettings).toHaveBeenCalledWith({ theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 20 });
+    await user.click(screen.getByRole("button", { name: "恢复默认文件管理字号" }));
+    expect(input("文件管理字号")).toHaveValue(11);
+    await user.click(terminalTab);
+    expect(input("终端字号")).toHaveValue(18);
+    await user.click(screen.getByRole("button", { name: "关闭" }));
+    expect(currentFileBrowserFontSize()).toBe(20);
+    expect(currentTerminalFontSize()).toBe(18);
+  });
+
   it("persists the previewed preset and keeps it after closing", async () => {
     const user = userEvent.setup();
     renderSettings();
@@ -304,8 +371,14 @@ describe("SettingsDialog", () => {
     renderSettings();
     await user.click(await screen.findByRole("button", { name: /外观/ }));
     await user.click(screen.getByRole("radio", { name: /亮色/ }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "终端字号" }), { target: { value: "18" } });
+    await user.click(screen.getByRole("tab", { name: "文件管理" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "文件管理字号" }), { target: { value: "19" } });
     await user.click(screen.getByRole("button", { name: "保存设置" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("save failed");
+    expect(screen.getByRole("spinbutton", { name: "文件管理字号" })).toHaveValue(11);
+    expect(currentFileBrowserFontSize()).toBe(11);
+    await user.click(screen.getByRole("tab", { name: "终端" }));
     expect(screen.getByRole("spinbutton", { name: "终端字号" })).toHaveValue(13);
     expect(currentTerminalFontSize()).toBe(13);
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");

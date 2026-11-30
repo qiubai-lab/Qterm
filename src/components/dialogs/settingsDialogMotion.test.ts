@@ -7,12 +7,14 @@ const styles = readFileSync("src/components/dialogs/settingsDialog.css", "utf8")
 const lightOverrides = readFileSync("src/app/styles/themes/lightOverrides.css", "utf8");
 
 describe("settings category navigation motion", () => {
-  it("fills the appearance pane with both setting groups and aligns the font label with its range", () => {
-    expect(styles).toMatch(/\.settings-category-panel\[data-category="appearance"\]\s*\{[^}]*min-height:100%/);
-    expect(styles).toMatch(/\.settings-theme-picker\s*\{[^}]*flex:[1-9]\d* 0 auto/);
-    expect(styles).toMatch(/\.settings-terminal-font\s*\{[^}]*flex:[1-9]\d* 0 auto/);
-    expect(styles).toMatch(/\.settings-font-label\s*\{[^}]*align-items:baseline/);
-    expect(styles).toMatch(/\.settings-font-label label\s*\{[^}]*margin:0/);
+  it("fills the available appearance panel and vertically centers the active preview", () => {
+    expect(styles).toMatch(/\.settings-category-panel\[data-category="appearance"\]\s*\{[^}]*min-height:\s*100%/);
+    expect(styles).toMatch(/\.settings-appearance-view\s*\{[^}]*flex:\s*1 0 auto/);
+    expect(styles).toMatch(/\.settings-font-card\s*\{[^}]*flex:\s*1 0 auto/);
+    expect(styles).toMatch(/\.settings-font-panel\s*\{[^}]*flex:\s*1 0 auto/);
+    expect(styles).toMatch(/\.settings-font-preview\s*\{[^}]*flex:\s*1 0 auto/);
+    expect(styles).toMatch(/\.settings-font-preview\s*\{[^}]*align-content:\s*center/);
+    expect(styles).toMatch(/@container\s*\(max-width:\s*\d+px\)\s*\{\s*\.settings-font-toolbar\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/);
   });
 
   it("constrains advanced scrolling to the options below the fixed heading", () => {

@@ -22,6 +22,7 @@ import { TerminalLockChoiceDialog, TerminalLockScreen, TerminalLockRestore } fro
 import { getVaultStatus, lockVault, onVaultStatusChanged, type VaultStatus } from "@qterm/services/credentials";
 import { getProfileRouteRequirements, type ConnectionProfile } from "@qterm/services/profiles";
 import { commitTerminalFontSize } from "../terminal/terminalFontSize";
+import { commitFileBrowserFontSize } from "../files/fileBrowserFontSize";
 import { getSettings, updateUpdateSettings, type AppTheme, type SecuritySettings, type TerminalSettings, type UpdateSettings } from "@qterm/services/settings";
 import { checkForUpdateOnStartupOnce } from "../lib/updateCheck";
 import { currentDesktopPlatform } from "../lib/tauri/window";
@@ -185,6 +186,7 @@ export function WorkspaceShell({ onLogout, webActions, terminalLockBackend, term
     void getSettings().then(async (snapshot) => {
       if (disposed) return;
       commitTerminalFontSize(snapshot.appearance?.terminalFontSize);
+      commitFileBrowserFontSize(snapshot.appearance?.fileBrowserFontSize);
       onThemeRestored?.(snapshot.appearance.theme);
       setSecuritySettings(snapshot.security);
       setRemoteShellIntegrationEnabled(snapshot.terminal?.remoteShellIntegrationEnabled ?? false);

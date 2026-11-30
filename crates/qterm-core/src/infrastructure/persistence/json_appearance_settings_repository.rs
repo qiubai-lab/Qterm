@@ -4,11 +4,13 @@ use atomic_write_file::AtomicWriteFile;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    domain::settings::{AppTheme, AppearanceSettings, SettingsError, TerminalFontSize},
+    domain::settings::{
+        AppTheme, AppearanceSettings, FileBrowserFontSize, SettingsError, TerminalFontSize,
+    },
     ports::settings_repository::AppearanceSettingsRepository,
 };
 
-const APPEARANCE_VERSION: u64 = 2;
+const APPEARANCE_VERSION: u64 = 3;
 const MAX_BYTES: u64 = 4 * 1024;
 
 pub struct JsonAppearanceSettingsRepository {
@@ -36,14 +38,15 @@ impl JsonAppearanceSettingsRepository {
         let bytes = fs::read(&self.path).map_err(|_| SettingsError::StorageUnavailable)?;
         let value: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| SettingsError::Corrupt)?;
-        match value
+        let version = value
             .get("schemaVersion")
             .and_then(serde_json::Value::as_u64)
+            .filter(|version| (1..=APPEARANCE_VERSION).contains(version))
+            .ok_or(SettingsError::UnsupportedVersion)?;
+        if value.get("terminalFontSize").is_some() != (version >= 2)
+            || value.get("fileBrowserFontSize").is_some() != (version >= 3)
         {
-            Some(1) if value.get("terminalFontSize").is_none() => {}
-            Some(APPEARANCE_VERSION) if value.get("terminalFontSize").is_some() => {}
-            Some(1 | APPEARANCE_VERSION) => return Err(SettingsError::Corrupt),
-            _ => return Err(SettingsError::UnsupportedVersion),
+            return Err(SettingsError::Corrupt);
         }
         serde_json::from_value(value)
             .map(Some)
@@ -56,6 +59,7 @@ impl AppearanceSettingsRepository for JsonAppearanceSettingsRepository {
         Ok(self.document()?.map(|document| AppearanceSettings {
             theme: document.theme.into(),
             terminal_font_size: document.terminal_font_size,
+            file_browser_font_size: document.file_browser_font_size,
         }))
     }
 
@@ -63,6 +67,7 @@ impl AppearanceSettingsRepository for JsonAppearanceSettingsRepository {
         &self,
         theme: AppTheme,
         terminal_font_size: Option<TerminalFontSize>,
+        file_browser_font_size: Option<FileBrowserFontSize>,
     ) -> Result<(), SettingsError> {
         let _writer = self
             .writer
@@ -76,6 +81,8 @@ impl AppearanceSettingsRepository for JsonAppearanceSettingsRepository {
             schema_version: APPEARANCE_VERSION,
             theme: theme.into(),
             terminal_font_size: terminal_font_size.unwrap_or(current.terminal_font_size),
+            file_browser_font_size: file_browser_font_size
+                .unwrap_or(current.file_browser_font_size),
         };
         let mut bytes =
             serde_json::to_vec_pretty(&document).map_err(|_| SettingsError::StorageUnavailable)?;
@@ -95,6 +102,8 @@ struct Document {
     theme: ThemeRecord,
     #[serde(default)]
     terminal_font_size: TerminalFontSize,
+    #[serde(default)]
+    file_browser_font_size: FileBrowserFontSize,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -145,7 +154,7 @@ mod tests {
                 theme,
                 ..Default::default()
             };
-            repository.save(theme, None).expect("save");
+            repository.save(theme, None, None).expect("save");
             assert_eq!(repository.load().expect("load"), Some(settings));
         }
     }
@@ -162,15 +171,41 @@ mod tests {
         assert_eq!(serde_json::json!(legacy.terminal_font_size), 13);
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
         repository
-            .save(AppTheme::Dark, Some(32.try_into().unwrap()))
+            .save(AppTheme::Dark, Some(32.try_into().unwrap()), None)
             .unwrap();
-        repository.save(AppTheme::Cyberpunk, None).unwrap();
+        repository.save(AppTheme::Cyberpunk, None, None).unwrap();
         let saved = JsonAppearanceSettingsRepository::new(path)
             .load()
             .unwrap()
             .unwrap();
         assert_eq!(saved.theme, AppTheme::Cyberpunk);
         assert_eq!(serde_json::json!(saved.terminal_font_size), 32);
+        assert_eq!(serde_json::json!(saved.file_browser_font_size), 11);
+    }
+
+    #[test]
+    fn v2_keeps_the_saved_theme_and_terminal_size_when_updating_file_text() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("appearance.json");
+        let original = r#"{"schemaVersion":2,"theme":"dark","terminalFontSize":17}"#;
+        fs::write(&path, original).unwrap();
+        let repository = JsonAppearanceSettingsRepository::new(path.clone());
+        let original_settings = repository.load().unwrap().unwrap();
+        assert_eq!(original_settings.theme, AppTheme::Dark);
+        assert_eq!(
+            serde_json::json!(original_settings.file_browser_font_size),
+            11
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        repository
+            .save(AppTheme::Dark, None, Some(20.try_into().unwrap()))
+            .unwrap();
+        repository.save(AppTheme::Light, None, None).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"schemaVersion":3, "theme":"light", "terminalFontSize":17, "fileBrowserFontSize":20})
+        );
     }
 
     #[test]
@@ -197,8 +232,18 @@ mod tests {
                 SettingsError::Corrupt,
             ),
             (
+                "missing-file-size",
+                br#"{"schemaVersion":3,"theme":"dark","terminalFontSize":13}"#.as_slice(),
+                SettingsError::Corrupt,
+            ),
+            (
+                "invalid-file-size",
+                br#"{"schemaVersion":3,"theme":"dark","terminalFontSize":13,"fileBrowserFontSize":21}"#.as_slice(),
+                SettingsError::Corrupt,
+            ),
+            (
                 "future",
-                br#"{"schemaVersion":3,"theme":"light"}"#.as_slice(),
+                br#"{"schemaVersion":4,"theme":"light"}"#.as_slice(),
                 SettingsError::UnsupportedVersion,
             ),
         ] {
@@ -207,7 +252,7 @@ mod tests {
             fs::write(&path, bytes).expect("fixture");
             let repository = JsonAppearanceSettingsRepository::new(path.clone());
             assert_eq!(repository.load(), Err(error));
-            assert_eq!(repository.save(AppTheme::Dark, None), Err(error));
+            assert_eq!(repository.save(AppTheme::Dark, None, None), Err(error));
             assert_eq!(fs::read(path).expect("read"), bytes);
         }
     }

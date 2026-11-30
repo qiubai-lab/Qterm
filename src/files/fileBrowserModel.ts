@@ -6,19 +6,19 @@ export type SortKey = "name" | "size" | "modifiedAt";
 export type SortDirection = "ascending" | "descending";
 export type SortState = { key: SortKey; direction: SortDirection } | null;
 export type VirtualRange = { start: number; end: number };
+export type FileListAnchor = { path: string; offset: number; rowHeight: number };
 
 export const FILE_LIST_PADDING = 3;
-export const FILE_ROW_HEIGHT = 27;
 export const FILE_VIRTUALIZATION_THRESHOLD = 200;
 export const FILE_VIRTUAL_OVERSCAN = 8;
 export const FILE_VIRTUAL_FALLBACK_ROWS = 20;
 const FILE_HEADER_HEIGHT = 25;
 
-export function fileVirtualRange(scrollTop: number, clientHeight: number, entryCount: number): VirtualRange {
+export function fileVirtualRange(scrollTop: number, clientHeight: number, entryCount: number, rowHeight: number): VirtualRange {
   if (entryCount <= FILE_VIRTUALIZATION_THRESHOLD) return { start: 0, end: entryCount };
-  const visibleStart = Math.min(entryCount - 1, Math.max(0, Math.floor((scrollTop - FILE_LIST_PADDING) / FILE_ROW_HEIGHT)));
+  const visibleStart = Math.min(entryCount - 1, Math.max(0, Math.floor((scrollTop - FILE_LIST_PADDING) / rowHeight)));
   const viewportRows = clientHeight > FILE_HEADER_HEIGHT
-    ? Math.ceil((clientHeight - FILE_HEADER_HEIGHT) / FILE_ROW_HEIGHT)
+    ? Math.ceil((clientHeight - FILE_HEADER_HEIGHT) / rowHeight)
     : FILE_VIRTUAL_FALLBACK_ROWS;
   return {
     start: Math.max(0, visibleStart - FILE_VIRTUAL_OVERSCAN),
@@ -26,10 +26,10 @@ export function fileVirtualRange(scrollTop: number, clientHeight: number, entryC
   };
 }
 
-export function fileListAnchor(scrollTop: number, entries: FileEntry[]): { path: string; offset: number } | null {
+export function fileListAnchor(scrollTop: number, entries: FileEntry[], rowHeight: number): FileListAnchor | null {
   if (entries.length === 0) return null;
-  const index = Math.min(entries.length - 1, Math.max(0, Math.floor((scrollTop - FILE_LIST_PADDING) / FILE_ROW_HEIGHT)));
-  return { path: entries[index].path, offset: FILE_LIST_PADDING + index * FILE_ROW_HEIGHT - scrollTop };
+  const index = Math.min(entries.length - 1, Math.max(0, Math.floor((scrollTop - FILE_LIST_PADDING) / rowHeight)));
+  return { path: entries[index].path, offset: FILE_LIST_PADDING + index * rowHeight - scrollTop, rowHeight };
 }
 
 export function previewKindFor(name: string): PreviewKind {

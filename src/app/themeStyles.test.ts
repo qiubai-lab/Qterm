@@ -32,8 +32,8 @@ const notices = readFileSync("src/app/styles/notices.css", "utf8");
 const editorHighlightStyle = readFileSync("src/editor/editorHighlightStyle.ts", "utf8");
 
 describe("application theme contract", () => {
-  it("owns the default dark theme at the application root", () => {
-    expect(main).toContain('document.documentElement.dataset.theme ??= "dark"');
+  it("initializes the application root with the default preset", () => {
+    expect(main).toContain("document.documentElement.dataset.theme ??= DEFAULT_APP_THEME");
     expect(theme).toContain("color-scheme:dark");
     expect(lightTheme).toContain(':root[data-theme="light"]');
     expect(lightTheme).toContain("color-scheme:light");
@@ -67,7 +67,7 @@ describe("application theme contract", () => {
     }
   });
 
-  it("uses a calmer, brighter syntax palette on the default dark editor", () => {
+  it("uses a calmer, brighter syntax palette on the dark editor", () => {
     const background = tokenHex(theme, "--editor-background");
     expect(contrastRatio(tokenHex(theme, "--editor-foreground"), background), "editor foreground contrast").toBeGreaterThanOrEqual(14);
     expect(contrastRatio(tokenHex(theme, "--editor-gutter-foreground"), tokenHex(theme, "--editor-gutter-background")), "editor gutter contrast").toBeGreaterThanOrEqual(4.5);

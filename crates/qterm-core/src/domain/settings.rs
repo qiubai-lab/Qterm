@@ -6,9 +6,9 @@ pub const DEFAULT_CREDENTIAL_AUTO_LOCK_SECONDS: u32 = 3_600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppTheme {
-    #[default]
     Dark,
     Light,
+    #[default]
     Cyberpunk,
 }
 
@@ -16,6 +16,7 @@ pub enum AppTheme {
 pub struct AppearanceSettings {
     pub theme: AppTheme,
     pub terminal_font_size: TerminalFontSize,
+    pub file_browser_font_size: FileBrowserFontSize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -37,6 +38,28 @@ impl TryFrom<u8> for TerminalFontSize {
 impl Default for TerminalFontSize {
     fn default() -> Self {
         Self(13)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(try_from = "u8")]
+pub struct FileBrowserFontSize(u8);
+
+impl TryFrom<u8> for FileBrowserFontSize {
+    type Error = &'static str;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        if (10..=20).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err("file browser font size must be between 10 and 20 pixels")
+        }
+    }
+}
+
+impl Default for FileBrowserFontSize {
+    fn default() -> Self {
+        Self(11)
     }
 }
 
@@ -149,7 +172,7 @@ mod tests {
 
     #[test]
     fn defaults_are_secure() {
-        assert_eq!(AppearanceSettings::default().theme, AppTheme::Dark);
+        assert_eq!(AppearanceSettings::default().theme, AppTheme::Cyberpunk);
         assert!(!UpdateSettings::default().auto_check_on_startup);
         assert!(TerminalSettings::default().remote_shell_integration_enabled);
         assert_eq!(

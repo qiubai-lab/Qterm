@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FilePreviewDocument, type FilePreviewState } from "./FilePreviewDocument";
+import { commitFileBrowserFontSize } from "./fileBrowserFontSize";
 
 const basePreview: FilePreviewState = {
   entry: { name: "notes.txt", path: "/tmp/notes.txt", isDirectory: false, isSymlink: false, size: 20, modifiedAt: null, permissionMode: null },
@@ -16,7 +18,23 @@ const basePreview: FilePreviewState = {
 };
 
 describe("FilePreviewDocument search", () => {
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); commitFileBrowserFontSize(undefined); });
+
+  it.each(["preview", "edit"] as const)("resizes an open source file in %s mode while keeping text and selection", async mode => {
+    const view = renderDocument({ ...basePreview, mode });
+    await waitFor(() => expect(view.container.querySelector(".cm-content")).toBeInTheDocument());
+    const editor = EditorView.findFromDOM(view.container.querySelector(".cm-content")!)!;
+    expect(getComputedStyle(editor.scrollDOM).fontSize).toBe("13px");
+    if (mode === "edit") act(() => editor.dispatch({ changes: { from: 0, insert: "draft " } }));
+    act(() => editor.dispatch({ selection: { anchor: 1, head: 5 } }));
+    const before = editor.state;
+
+    act(() => commitFileBrowserFontSize(20));
+    expect(parseFloat(getComputedStyle(editor.scrollDOM).fontSize)).toBeCloseTo(13 * 20 / 11);
+    expect(EditorView.findFromDOM(view.container.querySelector(".cm-content")!)).toBe(editor);
+    expect(editor.state.doc).toBe(before.doc);
+    expect(editor.state.selection.eq(before.selection)).toBe(true);
+  });
 
   it("opens one controlled search UI from Ctrl+F and cycles matches", async () => {
     const view = renderDocument(basePreview);

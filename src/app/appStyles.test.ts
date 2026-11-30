@@ -955,7 +955,7 @@ describe("application layout styles", () => {
   });
 
   it("keeps sortable file headers compact, aligned, and keyboard visible", () => {
-    expect(declarations(".file-browser-columns,.file-row")).toContain("grid-template-columns:minmax(120px,1fr) 68px 78px 132px");
+    expect(declarations(".file-browser-columns,.file-row")).toContain("grid-template-columns:minmax(12em,1fr) 6.8em 7.8em 13.2em");
     expect(declarations(".file-browser-columns")).toContain("position:sticky");
     expect(declarations(".file-browser-columns")).toContain("padding:0 8px");
     expect(declarations(".file-browser-sort-button,.file-browser-column-label")).toContain("height:23px");
@@ -966,14 +966,14 @@ describe("application layout styles", () => {
     expect(declarations(".file-browser-columns>:not(:first-child) .file-sort-indicator")).toContain("position:absolute");
     expect(declarations(".file-row>span:not(:first-child)")).toContain("text-align:center");
     expect(declarations(".file-permission")).toContain("font-family:var(--terminal-font-family)");
-    expect(styles).toContain("@container (max-width:440px)");
+    expect(styles).toContain("@container file-directory (max-width:44em)");
     expect(styles).toContain(".file-permission-column{display:none}");
   });
 
   it("uses the terminal font hierarchy for readable file rows", () => {
     expect(declarations(":root")).toContain('--terminal-font-family:"SFMono-Regular",Menlo,Monaco,Consolas,monospace');
     expect(declarations(".file-list>.file-row")).toContain("font-family:var(--terminal-font-family)");
-    expect(declarations(".file-list>.file-row")).toContain("font-size:11px");
+    expect(declarations(".file-list>.file-row")).toContain("font-size:inherit");
     expect(declarations(".file-list>.file-row")).toContain("font-weight:500");
     expect(declarations(".file-name")).toContain("color:var(--text)");
     expect(declarations(".file-name")).toContain("font-weight:600");
@@ -990,7 +990,7 @@ describe("application layout styles", () => {
     expect(declarations(".file-list-virtual")).toContain("position:relative");
     expect(declarations(".file-list-virtual")).toContain("padding:0");
     expect(declarations(".file-list-virtual>.file-row")).toContain("position:absolute");
-    expect(declarations(".file-list-virtual>.file-row")).toContain("height:27px");
+    expect(declarations(".file-list-virtual>.file-row")).toContain("height:var(--file-row-height)");
     expect(declarations(".file-browser-content")).toContain("overflow:auto");
   });
 

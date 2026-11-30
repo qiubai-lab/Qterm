@@ -10,6 +10,7 @@ export type AppTheme = "dark" | "light" | "cyberpunk";
 export interface AppearanceSettings {
   theme: AppTheme;
   terminalFontSize?: number;
+  fileBrowserFontSize?: number;
 }
 
 export interface UpdateSettings {

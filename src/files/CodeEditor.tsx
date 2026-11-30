@@ -23,12 +23,23 @@ const SUCCESS_OPERATION_MESSAGE_MS = 1_800;
 const ERROR_OPERATION_MESSAGE_MS = 4_200;
 const EMPTY_EXTENSIONS: Extension = [];
 const EMPTY_SEARCH_MATCHES: FileSearchMatch[] = [];
+const fontThemes = new Map<number, Extension>();
 
-export function CodeEditor({ value, language, readOnly = false, ariaLabel, extensions = EMPTY_EXTENSIONS, searchMatches = EMPTY_SEARCH_MATCHES, activeSearchIndex = -1, onViewReady, onChange, onSave }: {
+function editorFontTheme(size: number): Extension {
+  let theme = fontThemes.get(size);
+  if (!theme) {
+    theme = EditorView.theme({ ".cm-scroller": { fontSize: `${size}px` } });
+    fontThemes.set(size, theme);
+  }
+  return theme;
+}
+
+export function CodeEditor({ value, language, readOnly = false, ariaLabel, fontSize, extensions = EMPTY_EXTENSIONS, searchMatches = EMPTY_SEARCH_MATCHES, activeSearchIndex = -1, onViewReady, onChange, onSave }: {
   value: string;
   language: EditorLanguage;
   readOnly?: boolean;
   ariaLabel?: string;
+  fontSize?: number;
   extensions?: Extension;
   searchMatches?: FileSearchMatch[];
   activeSearchIndex?: number;
@@ -42,7 +53,8 @@ export function CodeEditor({ value, language, readOnly = false, ariaLabel, exten
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const onViewReadyRef = useRef(onViewReady);
-  const extensionsRef = useRef(extensions);
+  const viewExtensions = useMemo(() => fontSize === undefined ? extensions : [extensions, editorFontTheme(fontSize)], [extensions, fontSize]);
+  const extensionsRef = useRef(viewExtensions);
   const featureExtensions = useRef(new Compartment());
   const languageExtensions = useRef(new Compartment());
   const [contextMenu, setContextMenu] = useState<EditorContextMenuState | null>(null);
@@ -61,8 +73,8 @@ export function CodeEditor({ value, language, readOnly = false, ariaLabel, exten
     onChangeRef.current = onChange;
     onSaveRef.current = onSave;
     onViewReadyRef.current = onViewReady;
-    extensionsRef.current = extensions;
-  }, [extensions, onChange, onSave, onViewReady]);
+    extensionsRef.current = viewExtensions;
+  }, [viewExtensions, onChange, onSave, onViewReady]);
 
   useEffect(() => {
     if (!operationMessage) return;
@@ -128,8 +140,8 @@ export function CodeEditor({ value, language, readOnly = false, ariaLabel, exten
   }, [syntaxExtensions]);
 
   useEffect(() => {
-    editor.current?.dispatch({ effects: featureExtensions.current.reconfigure(extensions) });
-  }, [extensions]);
+    editor.current?.dispatch({ effects: featureExtensions.current.reconfigure(viewExtensions) });
+  }, [viewExtensions]);
 
   useEffect(() => {
     const view = editor.current;

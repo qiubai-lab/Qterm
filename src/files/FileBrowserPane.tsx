@@ -1,4 +1,5 @@
 import { useFileLocationLoad } from "./useFileLocationLoad";
+import { useFileListViewport } from "./useFileListViewport";
 import { isServer } from "../lib/runtime/environment";
 import { useRetainedFilePreview } from "./useRetainedFilePreview";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
@@ -16,7 +17,7 @@ import { cancelTransfer, downloadDirectory, downloadFile, selectDownloadDirector
 import type { FileRuntime } from "../workspace/WorkspaceProvider";
 import { FileList, FileSortHeader } from "./FileList";
 import { FileUploadMenu } from "./FileUploadMenu";
-import { FILE_LIST_PADDING, FILE_ROW_HEIGHT, FILE_VIRTUAL_FALLBACK_ROWS, FILE_VIRTUAL_OVERSCAN, copyName, fileErrorMessage, fileListAnchor, fileVirtualRange, fitContextMenu, formatSize, imageMime, previewKindFor, sortEntries, type SortKey, type SortState, type VirtualRange } from "./fileBrowserModel";
+import { FILE_LIST_PADDING, copyName, fileErrorMessage, fitContextMenu, formatSize, imageMime, previewKindFor, sortEntries, type FileListAnchor, type SortKey, type SortState } from "./fileBrowserModel";
 import { FilePreviewDocument } from "./FilePreviewDocument";
 import { displayLocalPath, isWindowsDriveRoot, parentPath } from "./path";
 type TransferState = { transferId: string; status: "starting" | "running" | "completed" | "cancelled" | "failed"; transferred: number; total: number; message: string; direction: "download" | "upload" };
@@ -24,7 +25,7 @@ type NameOperation = { kind: "copy" | "rename" | "createFile" | "createDirectory
 type DeleteOperation = { entries: FileEntry[]; error: string; busy: boolean };
 type ContextMenuState = { entry: FileEntry; anchorX: number; anchorY: number; aboveAnchorY: number; x: number; y: number; placement: "above" | "below" };
 type UploadMenuState = { anchorRight: number; anchorY: number; x: number; y: number; placement: "above" | "below" };
-type DirectoryLocation = { scrollTop: number; selectedPath: string | null; anchorPath: string | null; anchorOffset: number };
+type DirectoryLocation = { scrollTop: number; selectedPath: string | null; anchor: FileListAnchor | null };
 type PendingDirectoryLocation = { key: string; location: DirectoryLocation };
 const LOCAL_ROOTS_LOCATION = "\0local-roots";
 
@@ -40,7 +41,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   const [localRoots, setLocalRoots] = useState<LocalRoot[]>([]);
   const [showLocalRoots, setShowLocalRoots] = useState(false);
   const [forwardPaths, setForwardPaths] = useState<string[]>([]);
-  const [virtualRange, setVirtualRange] = useState<VirtualRange>({ start: 0, end: FILE_VIRTUAL_FALLBACK_ROWS + FILE_VIRTUAL_OVERSCAN });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [editingPath, setEditingPath] = useState(false);
@@ -62,7 +62,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   const [selectingUpload, setSelectingUpload] = useState(false);
   const request = useRef(0);
   const previewRequest = useRef(0);
-  const listScroll = useRef<HTMLDivElement>(null);
   const directoryLocations = useRef(new Map<string, DirectoryLocation>());
   const pendingDirectoryLocation = useRef<PendingDirectoryLocation | null>(null);
   const lastLoadedInputPath = useRef<string | null>(null);
@@ -71,7 +70,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   const listingRef = useRef(listing);
   const selectedPathRef = useRef(selectedPath);
   const showLocalRootsRef = useRef(showLocalRoots);
-  const savedScroll = useRef(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const uploadMenuRef = useRef<HTMLDivElement>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
@@ -93,6 +91,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   })), [localRoots]);
   const displayedRootEntries = useMemo(() => sortEntries(rootEntries, sort), [rootEntries, sort]);
   const activeEntries = showLocalRoots ? displayedRootEntries : displayedEntries;
+  const { listScroll, rowHeight, virtualRange, updateVirtualRange, readAnchor, rememberPreviewPosition } = useFileListViewport(activeEntries.length, !preview);
   const contextEntries = contextMenu
     ? selectedPaths.has(contextMenu.entry.path) ? activeEntries.filter((entry) => selectedPaths.has(entry.path)) : [contextMenu.entry]
     : [];
@@ -105,25 +104,19 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   activeEntriesRef.current = activeEntries;
   sessionIdRef.current = sessionId;
 
-  const updateVirtualRange = useCallback((container: HTMLElement, entryCount: number) => {
-    const next = fileVirtualRange(container.scrollTop, container.clientHeight, entryCount);
-    setVirtualRange((current) => current.start === next.start && current.end === next.end ? current : next);
-  }, []);
-
   const rememberDirectoryLocation = useCallback(() => {
     const key = showLocalRootsRef.current ? LOCAL_ROOTS_LOCATION : listingRef.current?.path ?? pathRef.current;
     const container = listScroll.current;
-    const anchor = container ? fileListAnchor(container.scrollTop, activeEntriesRef.current) : null;
+    const anchor = readAnchor(activeEntriesRef.current);
     directoryLocations.current.set(key, {
       scrollTop: container?.scrollTop ?? 0,
       selectedPath: selectedPathRef.current,
-      anchorPath: anchor?.path ?? null,
-      anchorOffset: anchor?.offset ?? 0,
+      anchor,
     });
-  }, []);
+  }, [listScroll, readAnchor]);
 
   const prepareDirectoryLocation = useCallback((key: string) => {
-    const location = directoryLocations.current.get(key) ?? { scrollTop: 0, selectedPath: null, anchorPath: null, anchorOffset: 0 };
+    const location = directoryLocations.current.get(key) ?? { scrollTop: 0, selectedPath: null, anchor: null };
     pendingDirectoryLocation.current = { key, location };
     selectedPathRef.current = location.selectedPath;
     setSelectedPath(location.selectedPath);
@@ -199,23 +192,13 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
     const container = listScroll.current;
     if (!pending || !key || pending.key !== key || !container) return;
     pendingDirectoryLocation.current = null;
-    const anchorIndex = pending.location.anchorPath ? activeEntryIndexes.get(pending.location.anchorPath) : undefined;
-    container.scrollTop = anchorIndex === undefined
+    const { anchor } = pending.location;
+    const anchorIndex = anchor ? activeEntryIndexes.get(anchor.path) : undefined;
+    container.scrollTop = !anchor || anchorIndex === undefined
       ? pending.location.scrollTop
-      : FILE_LIST_PADDING + anchorIndex * FILE_ROW_HEIGHT - pending.location.anchorOffset;
-    updateVirtualRange(container, activeEntries.length);
-  }, [activeEntries.length, activeEntryIndexes, listing, showLocalRoots, updateVirtualRange]);
-
-  useLayoutEffect(() => {
-    const container = listScroll.current;
-    if (!container) return;
-    const update = () => updateVirtualRange(container, activeEntries.length);
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [activeEntries.length, updateVirtualRange]);
+      : FILE_LIST_PADDING + anchorIndex * rowHeight - anchor.offset * (rowHeight / anchor.rowHeight);
+    updateVirtualRange(container);
+  }, [activeEntryIndexes, listScroll, listing, rowHeight, showLocalRoots, updateVirtualRange]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -300,7 +283,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
       });
     }).then((stop) => { if (disposed) stop(); else unlisten = stop; }).catch(() => setDropActive(false));
     return () => { disposed = true; unlisten?.(); setDropActive(false); };
-  }, [transferable, load, path, sessionId, status]);
+  }, [transferable, listScroll, load, path, sessionId, status]);
 
   async function openFile(entry: FileEntry, requestedMode: "preview" | "edit") {
     if (entry.isDirectory || entry.isSymlink) return;
@@ -308,7 +291,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
     const previewKind = previewKindFor(entry.name);
     const mode = previewKind === "image" ? "preview" : requestedMode;
     const currentRequest = ++previewRequest.current;
-    savedScroll.current = listScroll.current?.scrollTop ?? 0;
+    rememberPreviewPosition();
     setPreview({ entry, kind: previewKind, mode, loading: true, error: "", content: "", original: "", revision: "", imageUrl: "" });
     try {
       if (previewKind === "image") {
@@ -332,7 +315,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
     setSaveConfirmation(null);
     setLeaveConfirmation(false);
     setPreview(null);
-    requestAnimationFrame(() => { if (listScroll.current) listScroll.current.scrollTop = savedScroll.current; });
   }
 
   function requestLeavePreview() {
@@ -662,7 +644,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
       <button aria-label={showLocalRoots ? "刷新本机位置" : "刷新文件夹"} aria-busy={loading || undefined} title="刷新" disabled={loading} onClick={() => showLocalRoots ? void openLocalRoots() : void load(path)}><Icon name="refresh" size={14}/></button>
     </nav>
     {!connectionError && error && (listing || (showLocalRoots && localRoots.length > 0)) && <div className="file-browser-inline-error" role="alert">{error}</div>}
-    <OverlayScrollArea className="file-browser-scroll-area" viewportClassName="file-browser-content" ref={listScroll} trackInsets={{ top: 28, right: 3, bottom: 3 }} viewportProps={{ onPointerEnter: () => setEditingPath(false) }} onScroll={(event) => { setEditingPath(false); updateVirtualRange(event.currentTarget, activeEntries.length); }}>
+    <OverlayScrollArea className="file-browser-scroll-area" viewportClassName="file-browser-content" ref={listScroll} trackInsets={{ top: 28, right: 3, bottom: 3 }} viewportProps={{ onPointerEnter: () => setEditingPath(false) }} onScroll={(event) => { setEditingPath(false); updateVirtualRange(event.currentTarget); }}>
       <div className="file-browser-columns" aria-label="文件排序">
         <FileSortHeader label="名称" sortKey="name" sort={sort} onChange={cycleSort}/>
         <FileSortHeader className="file-size-column" label="大小" sortKey="size" sort={sort} onChange={cycleSort}/>
@@ -672,11 +654,11 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
       {showLocalRoots && loading && <FileLoadingState label="正在读取本机位置…"/>}
       {showLocalRoots && !loading && error && localRoots.length === 0 && <div className="file-browser-state error"><Icon name="files" size={22}/><span>{error}</span><button onClick={() => void openLocalRoots()}>重试</button></div>}
       {showLocalRoots && !loading && !error && localRoots.length === 0 && <div className="file-browser-state">没有可用的本机位置</div>}
-      {showLocalRoots && !loading && localRoots.length > 0 && <FileList entries={displayedRootEntries} range={virtualRange} ariaLabel="本机根目录" selectedPaths={selectedPaths} onSelect={(entry) => selectEntry(entry, false)} onOpen={(entry) => void navigateTo(entry.path, true)} onContextMenu={(event) => event.preventDefault()} onContextMenuKey={() => undefined}/>}
+      {showLocalRoots && !loading && localRoots.length > 0 && <FileList entries={displayedRootEntries} range={virtualRange} rowHeight={rowHeight} ariaLabel="本机根目录" selectedPaths={selectedPaths} onSelect={(entry) => selectEntry(entry, false)} onOpen={(entry) => void navigateTo(entry.path, true)} onContextMenu={(event) => event.preventDefault()} onContextMenuKey={() => undefined}/>}
       {!showLocalRoots && loading && !listing && <FileLoadingState label="正在读取文件夹…"/>}
       {!showLocalRoots && !connectionError && error && !listing && <div className="file-browser-state error"><Icon name="files" size={22}/><span>{error}</span><button onClick={() => void load(path)}>重试</button></div>}
       {!showLocalRoots && !error && listing?.entries.length === 0 && <div className="file-browser-state">此文件夹为空</div>}
-      {!showLocalRoots && listing && <FileList entries={displayedEntries} range={virtualRange} ariaLabel={`文件夹 ${listing.path}`} selectedPaths={selectedPaths} onSelect={selectEntry} onOpen={(entry) => entry.isDirectory ? void navigateTo(entry.path) : void openFile(entry, "preview")} onContextMenu={openContextMenu} onContextMenuKey={openContextMenuFromKeyboard}/>}
+      {!showLocalRoots && listing && <FileList entries={displayedEntries} range={virtualRange} rowHeight={rowHeight} ariaLabel={`文件夹 ${listing.path}`} selectedPaths={selectedPaths} onSelect={selectEntry} onOpen={(entry) => entry.isDirectory ? void navigateTo(entry.path) : void openFile(entry, "preview")} onContextMenu={openContextMenu} onContextMenuKey={openContextMenuFromKeyboard}/>}
       {!showLocalRoots && dropActive && <div className="file-upload-drop-overlay" role="status"><Icon name="upload" size={24}/><strong>上传到当前目录</strong><span>{visiblePath}</span><small>释放鼠标以上传文件或文件夹</small></div>}
     </OverlayScrollArea>
     {uploadMenu && <FileUploadMenu menuRef={uploadMenuRef} position={uploadMenu} onPointerDownCapture={() => { uploadMenuPointerActive.current = true; }} onBlur={handleUploadMenuBlur} onKeyDown={handleContextMenuKeyDown} onSelect={(selection) => void startSelectedUpload(selection)}/>}

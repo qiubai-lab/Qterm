@@ -8,6 +8,7 @@ vi.mock("../../terminal/terminalTheme", () => ({ refreshTerminalThemes: mocks.re
 vi.mock("../../lib/tauri/settings", () => ({ getSettings: mocks.getSettings }));
 
 import { currentTerminalFontSize } from "../../terminal/terminalFontSize";
+import { currentFileBrowserFontSize } from "../../files/fileBrowserFontSize";
 import { AppThemeProvider, applyAppTheme, bootstrapAppTheme, useAppTheme } from "./AppThemeProvider";
 
 afterEach(() => {
@@ -37,6 +38,7 @@ describe("application theme owner", () => {
   });
 
   it("previews, restores, and commits against the persisted theme", async () => {
+    document.documentElement.dataset.theme = "dark";
     const user = userEvent.setup();
     render(<AppThemeProvider><ThemeProbe/></AppThemeProvider>);
     await user.click(screen.getByRole("button", { name: "preview" }));
@@ -49,13 +51,15 @@ describe("application theme owner", () => {
     expect(screen.getByLabelText("persisted")).toHaveTextContent("light");
   });
 
-  it("loads the saved preset before render and falls back to dark on failure", async () => {
+  it("loads the saved preset and both font sizes before render and restores defaults on failure", async () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
-    mocks.getSettings.mockResolvedValue({ appearance: { theme: "cyberpunk", terminalFontSize: 18 } });
-    await expect(bootstrapAppTheme()).resolves.toBe("cyberpunk");
-    expect(currentTerminalFontSize()).toBe(18);
-    mocks.getSettings.mockRejectedValue(new Error("unavailable"));
+    mocks.getSettings.mockResolvedValue({ appearance: { theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 16 } });
     await expect(bootstrapAppTheme()).resolves.toBe("dark");
+    expect(currentTerminalFontSize()).toBe(18);
+    expect(currentFileBrowserFontSize()).toBe(16);
+    mocks.getSettings.mockRejectedValue(new Error("unavailable"));
+    await expect(bootstrapAppTheme()).resolves.toBe("cyberpunk");
     expect(currentTerminalFontSize()).toBe(13);
+    expect(currentFileBrowserFontSize()).toBe(11);
   });
 });
