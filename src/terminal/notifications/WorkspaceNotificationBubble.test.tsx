@@ -71,3 +71,44 @@ it("clamps an offscreen source to the visible strip edge and dismisses under a m
   expect(dismiss).toHaveBeenCalledWith(1);
   modal.remove(); strip.remove();
 });
+
+it("stays open alongside a hidden remote workbench and dismisses when the local workbench locks", async () => {
+  function Workbenches({ locked = false }: { locked?: boolean }) {
+    return <>
+      <div className="workspace-stage">
+        <div className="workspace-stage-content" inert={locked} aria-hidden={locked} data-lock-covered={locked || undefined}/>
+      </div>
+      <section className="remote-workbench-frame workspace-stage-content" hidden inert/>
+      <WorkspaceNotificationBubble {...props}/>
+    </>;
+  }
+  const view = render(<Workbenches/>);
+  const bubble = screen.getByRole("button", { name: "关闭通知气泡" }).parentElement!;
+  expect(bubble).toHaveAttribute("data-state", "open");
+  await act(async () => { view.rerender(<Workbenches locked/>); });
+  expect(bubble).toHaveAttribute("data-state", "closing");
+  act(() => vi.advanceTimersByTime(140));
+  expect(dismiss).toHaveBeenCalledWith(1);
+});
+
+it("dismisses an open local bubble when the desktop switches to a remote environment", async () => {
+  render(<WorkspaceNotificationBubble {...props}/>);
+  try {
+    await act(async () => { document.documentElement.setAttribute("data-remote-foreground", ""); });
+    act(() => vi.advanceTimersByTime(140));
+    expect(dismiss).toHaveBeenCalledWith(1);
+  } finally {
+    document.documentElement.removeAttribute("data-remote-foreground");
+  }
+});
+
+it("waits for a mounted dialog to become visible before dismissing", async () => {
+  function Workbench({ hidden }: { hidden: boolean }) {
+    return <><section hidden={hidden}><div role="dialog"/></section><WorkspaceNotificationBubble {...props}/></>;
+  }
+  const view = render(<Workbench hidden/>);
+  const bubble = screen.getByRole("button", { name: "关闭通知气泡" }).parentElement!;
+  expect(bubble).toHaveAttribute("data-state", "open");
+  await act(async () => { view.rerender(<Workbench hidden={false}/>); });
+  expect(bubble).toHaveAttribute("data-state", "closing");
+});

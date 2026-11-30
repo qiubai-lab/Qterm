@@ -7,6 +7,7 @@ import { getNotificationSettings, sendTerminalNotification, updateNotificationSe
 import { useWorkspace } from "../../workspace/WorkspaceProvider";
 import { findLeaf } from "../../workspace/layout";
 import { createNotificationInbox, createNotificationLimiter, createNotificationReceiver } from "./notificationAttention";
+import { focusedNotificationBlock, notificationWorkbenchAvailable } from "./notificationFocus";
 
 import { createWorkspaceNotice, type WorkspaceNotice } from "./workspaceNotice";
 
@@ -22,10 +23,6 @@ const Context = createContext<NotificationContext>({ notice: null, dismissNotice
 export const useTerminalNotifications = () => useContext(Context);
 
 const errorText = (error: unknown) => typeof error === "object" && error && "message" in error ? String(error.message) : "通知设置暂时不可用";
-function focusedBlock(windowFocused = document.hasFocus()): string | null {
-  if (!windowFocused || document.querySelector('.workspace-stage-content[inert], [role="dialog"]')) return null;
-  return document.activeElement?.closest<HTMLElement>("[data-layout-block]")?.dataset.layoutBlock ?? null;
-}
 
 export function TerminalNotificationProvider({ children }: { children: ReactNode }) {
   const workspace = useWorkspace();
@@ -47,6 +44,11 @@ export function TerminalNotificationProvider({ children }: { children: ReactNode
   const unreadEpochs = useSyncExternalStore(inbox.subscribe, inbox.getSnapshot);
   const [limiter] = useState(createNotificationLimiter);
   const receiver = useRef<ReturnType<typeof createNotificationReceiver> | null>(null);
+  const acknowledgeFocus = useCallback(() => {
+    if (nativeFocused.current === false || !notificationWorkbenchAvailable()) return;
+    const blockId = focusedNotificationBlock();
+    if (blockId) inbox.acknowledge(blockId);
+  }, [inbox]);
   useEffect(() => {
     if (!isTauri()) return;
     let live = true;
@@ -55,21 +57,24 @@ export function TerminalNotificationProvider({ children }: { children: ReactNode
     void window.isFocused().then(value => { if (live && nativeFocused.current === null) nativeFocused.current = value; }).catch(() => undefined);
     void window.onFocusChanged(({ payload }) => {
       nativeFocused.current = payload;
-      if (!payload) notices.dismiss();
-      if (payload) { const blockId = focusedBlock(true); if (blockId) inbox.acknowledge(blockId); }
+      if (payload) acknowledgeFocus();
+      else notices.dismiss();
     }).then(dispose => { if (live) unlisten = dispose; else dispose(); }).catch(() => undefined);
     return () => { live = false; unlisten?.(); nativeFocused.current = null; };
-  }, [inbox, notices]);
+  }, [acknowledgeFocus, notices]);
   useEffect(() => {
     const stream = createNotificationReceiver((blockId, epoch, event) => {
-      if (!enabledRef.current || getTerminalEpoch(blockId) !== epoch || focusedBlock(nativeFocused.current ?? document.hasFocus()) === blockId) return;
+      if (!enabledRef.current || getTerminalEpoch(blockId) !== epoch) return;
+      const windowFocused = nativeFocused.current ?? (framePort ? window.parent.document : document).hasFocus();
+      const workbenchAvailable = windowFocused && notificationWorkbenchAvailable();
+      if (workbenchAvailable && focusedNotificationBlock() === blockId) return;
       inbox.mark(blockId, epoch);
       const context = sourceContext.current;
       const owner = context.document.workspaces.find(item => findLeaf(item.layout, blockId)?.type === "terminal");
-      if ((nativeFocused.current ?? document.hasFocus()) && owner && owner.id !== context.document.activeWorkspaceId && !document.querySelector('.workspace-stage-content[inert], [role="dialog"]')) {
+      if (workbenchAvailable && owner && owner.id !== context.document.activeWorkspaceId) {
         notices.show({ workspaceId: owner.id, blockId, epoch, body: [event.title, event.body].filter(Boolean).join("：") });
       }
-      if (!(nativeFocused.current ?? document.hasFocus()) && limiter.allow(blockId, epoch, event)) {
+      if (!windowFocused && limiter.allow(blockId, epoch, event)) {
         const leaf = owner && findLeaf(owner.layout, blockId);
         const profile = leaf?.type === "terminal" && leaf.profileId ? context.profiles?.find(item => item.id === leaf.profileId) : null;
         const source = `${framePort ? framePort.entry.name + " · " : ""}${profile?.name ?? (leaf?.type === "terminal" && leaf.profileId ? "远程终端" : "本地终端")} · ${owner?.name ?? "工作区"}`;
@@ -93,13 +98,12 @@ export function TerminalNotificationProvider({ children }: { children: ReactNode
 
   const acknowledge = inbox.acknowledge;
   useEffect(() => {
-    const acknowledgeFocus = () => { const blockId = focusedBlock(); if (blockId) acknowledge(blockId); };
     const blur = () => notices.dismiss();
     window.addEventListener("blur", blur);
     window.addEventListener("focus", acknowledgeFocus);
     document.addEventListener("focusin", acknowledgeFocus);
     return () => { window.removeEventListener("blur", blur); window.removeEventListener("focus", acknowledgeFocus); document.removeEventListener("focusin", acknowledgeFocus); };
-  }, [acknowledge, notices]);
+  }, [acknowledgeFocus, notices]);
   useEffect(() => {
     const exists = (blockId: string) => workspaceDocument.workspaces.some(item => findLeaf(item.layout, blockId)?.type === "terminal");
     const valid = (blockId: string, epoch: number) => exists(blockId) && getTerminalEpoch(blockId) === epoch;

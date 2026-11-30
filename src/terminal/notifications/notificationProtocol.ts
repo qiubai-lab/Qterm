@@ -1,5 +1,8 @@
 export interface TerminalNotification { protocol: "bell" | "osc9" | "osc777"; title: string; body: string }
 const MAX_OSC_LENGTH = 8192;
+// UTF-8 encoded C1 DCS, SOS, ST, OSC, PM and APC have equivalent ESC forms.
+const c1ControlStrings = /[\u0090\u0098\u009c-\u009f]/g;
+const escapeForm = (control: string) => "\x1b" + String.fromCharCode(control.charCodeAt(0) - 0x40);
 const clean = (value: string, limit: number) => Array.from(value).filter(char => {
   const code = char.codePointAt(0)!;
   return code >= 32 && !(code >= 127 && code <= 159) && !(code >= 0x202a && code <= 0x202e) && !(code >= 0x2066 && code <= 0x2069);
@@ -22,7 +25,7 @@ export function decodeNotification(payload: string): TerminalNotification | null
   return title || body ? { protocol: "osc777", title, body } : null;
 }
 
-/** Bounded observer of 7-bit VT control strings. Never rewrites terminal output. */
+/** Bounded observer of VT control strings. Never rewrites terminal output. */
 export function createNotificationParser(emit: (event: TerminalNotification) => void) {
   let decoder = new TextDecoder();
   const groundControls = new RegExp(`[${String.fromCharCode(7, 27)}]`, "g");
@@ -42,7 +45,7 @@ export function createNotificationParser(emit: (event: TerminalNotification) => 
   };
   return {
     feed(data: Uint8Array) {
-      const text = decoder.decode(data, { stream: true });
+      const text = decoder.decode(data, { stream: true }).replace(c1ControlStrings, escapeForm);
       for (let index = 0; index < text.length; index++) {
         if (state === "ground") {
           groundControls.lastIndex = index;
@@ -61,7 +64,7 @@ export function createNotificationParser(emit: (event: TerminalNotification) => 
         } else if (state === "osc") {
           if (char === "\x07") finish();
           else if (char === "\x1b") state = "oscEscape";
-          else if (!overflow) {
+          else if (char >= " " && !overflow) {
             if (payload.length + char.length > MAX_OSC_LENGTH) { overflow = true; payload = ""; }
             else payload += char;
           }

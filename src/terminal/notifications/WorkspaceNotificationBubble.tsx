@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../components/Icon";
+import { notificationWorkbenchAvailable } from "./notificationFocus";
 import type { WorkspaceNotice } from "./workspaceNotice";
 
 interface Props {
@@ -60,7 +61,7 @@ export function WorkspaceNotificationBubble({ notice, name, showBody, anchor, di
     const tab = anchor.current?.closest<HTMLElement>(".workspace-tab");
     const strip = tab?.closest<HTMLElement>(".workspace-tab-strip");
     const update = () => {
-      if (document.querySelector('.workspace-stage-content[inert], [role="dialog"]')) { requestDismiss(); return; }
+      if (!notificationWorkbenchAvailable()) { requestDismiss(); return; }
       const rect = tab?.getBoundingClientRect();
       const bounds = strip?.getBoundingClientRect();
       if (!rect || !bounds) return;
@@ -74,9 +75,12 @@ export function WorkspaceNotificationBubble({ notice, name, showBody, anchor, di
     if (tab) resize.observe(tab);
     if (strip) resize.observe(strip);
     const overlays = new MutationObserver(() => {
-      if (document.querySelector('.workspace-stage-content[inert], [role="dialog"]')) requestDismiss();
+      if (!notificationWorkbenchAvailable()) requestDismiss();
     });
-    overlays.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert", "role"] });
+    overlays.observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["inert", "role", "hidden", "aria-hidden", "data-remote-foreground"],
+    });
     strip?.addEventListener("workspace-tab-layout", update);
     window.addEventListener("resize", update);
     document.addEventListener("scroll", update, true);
