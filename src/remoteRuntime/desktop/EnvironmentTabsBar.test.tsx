@@ -72,3 +72,24 @@ it("uses the shared batch confirmation and keeps identical local IDs out of its 
   expect(remote.prepareClose).toHaveBeenCalledWith("shared", ["second"]);
   expect(local.prepareClose).not.toHaveBeenCalled();
 });
+
+it("reflects a remote child unread-to-read publish on the host label", async () => {
+  const host = new DesktopEnvironments({ connect: async url => url, disconnect: async () => {} });
+  const commands = { select: vi.fn(), create: vi.fn(), close: vi.fn(), countSessions: vi.fn(() => 0), prepareClose: vi.fn(async () => vi.fn()), rename: vi.fn(), reorder: vi.fn() };
+  host.workspacePort("local").publish({ activeId: "local", enabled: true, items: [{ id: "local", name: "本机" }] }, commands);
+  await host.connect({ id: "remote-unread", name: "远程", endpoint: "https://remote-unread.test" });
+  const port = host.frame(host.find(serverKey("remote-unread"))!, vi.fn());
+  port.status("已连接", vi.fn(), vi.fn(), () => 0);
+  const unread = { activeId: "source", enabled: true, items: [{ id: "source", name: "通知", unread: true }] };
+  const read = { ...unread, items: [{ ...unread.items[0], unread: false }] };
+  commands.select.mockImplementation(() => { port.publish(read, commands); });
+  port.publish(unread, commands);
+  render(<EnvironmentTabsBar host={host}/>);
+
+  const remoteTab = screen.getByTitle("通知");
+  const remoteLabel = remoteTab.querySelector<HTMLElement>(".workspace-notification-label");
+  expect(remoteLabel).toHaveAttribute("data-unread", "true");
+  fireEvent.click(remoteTab);
+  expect(commands.select).toHaveBeenCalledWith("source");
+  expect(remoteLabel).not.toHaveAttribute("data-unread");
+});

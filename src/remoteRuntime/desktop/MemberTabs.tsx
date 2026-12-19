@@ -1,5 +1,5 @@
 import { focusWorkspaceBlock } from "../../workspace/workspaceFocus";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useWorkspace } from "../../workspace/WorkspaceProvider";
 import { terminalBlockIds } from "../../workspace/layout";
 import { useTerminalNotifications } from "../../terminal/notifications/TerminalNotificationProvider";
@@ -13,21 +13,33 @@ import type { DesktopEnvironments } from "./environments";
 import { EnvironmentTabsBar } from "./EnvironmentTabsBar";
 
 type Props = { disabled: boolean; requestClose(request: CloseRequest): void; onReorderSelection(order: string[]): void };
+function focusAndAcknowledgeWorkspace(workspaceId: string, blockId: string, attempt: number, activeWorkspaceId: () => string, acknowledge: (blockId: string) => void) {
+  if (attempt > 0 && activeWorkspaceId() !== workspaceId) {
+    if (attempt < 2) window.requestAnimationFrame(() => focusAndAcknowledgeWorkspace(workspaceId, blockId, attempt + 1, activeWorkspaceId, acknowledge));
+    return;
+  }
+  if (window.document.querySelector('[role="dialog"],[role="menu"]')) return;
+  if (focusWorkspaceBlock(blockId)) {
+    acknowledge(blockId);
+    return;
+  }
+  if (attempt < 2) window.requestAnimationFrame(() => focusAndAcknowledgeWorkspace(workspaceId, blockId, attempt + 1, activeWorkspaceId, acknowledge));
+}
 function PublishTabs({ port, disabled, requestClose, onReorderSelection }: Props & { port: WorkspacePort }) {
   const { document, hydrated, dispatch } = useWorkspace();
-  const { unread } = useTerminalNotifications();
+  const { unread, acknowledge } = useTerminalNotifications();
   const batch = useWorkspaceBatchActions();
   const latest = useRef({ document, disabled, requestClose, onReorderSelection, batch });
   useLayoutEffect(() => { latest.current = { document, disabled, requestClose, onReorderSelection, batch }; });
+  const focusAndAcknowledge = useCallback((workspaceId: string, blockId: string) => {
+    focusAndAcknowledgeWorkspace(workspaceId, blockId, 0, () => latest.current.document.activeWorkspaceId, acknowledge);
+  }, [acknowledge]);
   const commands = useMemo<WorkspaceCommands>(() => ({
     create: () => dispatch({ type: "addWorkspace" }),
     select: id => {
+      const workspace = latest.current.document.workspaces.find(item => item.id === id);
       dispatch({ type: "selectWorkspace", workspaceId: id });
-      requestAnimationFrame(() => {
-        const state = latest.current.document;
-        const selected = state.workspaces.find(item => item.id === state.activeWorkspaceId);
-        if (selected?.id === id && !window.document.querySelector('[role="dialog"],[role="menu"]')) focusWorkspaceBlock(selected.activeBlockId);
-      });
+      if (workspace) focusAndAcknowledge(workspace.id, workspace.activeBlockId);
     },
     rename: (id, name) => dispatch({ type: "renameWorkspace", workspaceId: id, name }),
     reorder: (id, target, order) => {
@@ -42,7 +54,7 @@ function PublishTabs({ port, disabled, requestClose, onReorderSelection }: Props
       if (!current.disabled && workspace && current.document.workspaces.length > 1)
         current.requestClose(createWorkspaceCloseRequest(workspace, () => dispatch({ type: "closeWorkspace", workspaceId: id })));
     },
-  }), [dispatch]);
+  }), [dispatch, focusAndAcknowledge]);
   const items = useMemo(() => document.workspaces.map(({ id, name, layout }) => ({ id, name, unread: terminalBlockIds(layout).some(unread) })), [document.workspaces, unread]);
   useLayoutEffect(() => {
     if (hydrated) return port.publish({ activeId: document.activeWorkspaceId, items, enabled: !disabled }, commands);
