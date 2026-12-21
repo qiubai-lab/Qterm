@@ -1,4 +1,6 @@
 import { framePort } from "../../remoteRuntime/desktop/frame";
+import { useEnvironmentForeground } from "../../remoteRuntime/desktop/useEnvironmentForeground";
+import { currentDesktopPlatform } from "../../lib/tauri/window";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 /* eslint-disable react-refresh/only-export-components -- feature provider and its typed hook share a boundary. */
@@ -26,6 +28,7 @@ const errorText = (error: unknown) => typeof error === "object" && error && "mes
 
 export function TerminalNotificationProvider({ children }: { children: ReactNode }) {
   const workspace = useWorkspace();
+  const foreground = useEnvironmentForeground();
   const { document: workspaceDocument, runtimes, getTerminalEpoch, registerTerminalOutputObserver } = workspace;
   const [showBody, setShowBody] = useState(false);
   const showBodyRef = useRef(false);
@@ -49,13 +52,22 @@ export function TerminalNotificationProvider({ children }: { children: ReactNode
     const blockId = focusedNotificationBlock();
     if (blockId) inbox.acknowledge(blockId);
   }, [inbox]);
+  // Revealing a resident workspace or iframe need not fire focusin again.
+  useEffect(() => {
+    if (foreground) acknowledgeFocus();
+  }, [acknowledgeFocus, foreground, workspaceDocument.activeWorkspaceId]);
   useEffect(() => {
     if (!isTauri()) return;
     let live = true;
     let unlisten: (() => void) | undefined;
     const window = getCurrentWindow();
-    void window.isFocused().then(value => { if (live && nativeFocused.current === null) nativeFocused.current = value; }).catch(() => undefined);
+    // On Windows the shell HWND can lack keyboard focus while its WebView2 child
+    // has it. Use document focus until the first native WebView focus event.
+    if (currentDesktopPlatform() !== "windows") {
+      void window.isFocused().then(value => { if (live && nativeFocused.current === null) nativeFocused.current = value; }).catch(() => undefined);
+    }
     void window.onFocusChanged(({ payload }) => {
+      if (!live) return;
       nativeFocused.current = payload;
       if (payload) acknowledgeFocus();
       else notices.dismiss();
