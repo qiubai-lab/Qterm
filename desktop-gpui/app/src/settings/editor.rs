@@ -154,7 +154,7 @@ pub struct SettingsEditor {
     pub tab: SettingsTab,
     pub font_tab: usize,
     pub prev_direction: f32,
-    pub transition_seq: u64,
+    pub pages: crate::ui::transition::Switch<SettingsTab>,
     pub theme: AppTheme,
     pub font_preset: crate::theme::FontPreset,
     /// Fields: 0..3 = font sizes, 3..5 = security lock seconds, 5 = config root path.
@@ -205,7 +205,7 @@ impl SettingsEditor {
             tab,
             font_tab: 0,
             prev_direction: 0.0,
-            transition_seq: 0,
+            pages: Default::default(),
             theme: a.theme,
             font_preset: crate::theme::current_font_preset(),
             fields,
@@ -260,7 +260,6 @@ impl SettingsEditor {
         let old_idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
         let new_idx = tabs.iter().position(|t| *t == next).unwrap_or(0);
         self.prev_direction = if new_idx >= old_idx { 1.0 } else { -1.0 };
-        self.transition_seq = self.transition_seq.wrapping_add(1);
         self.tab = next;
         self.active_field = None;
         self.feedback = None;

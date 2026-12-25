@@ -1,6 +1,6 @@
 use super::{TransferStats, view::bytes};
 use crate::{
-    design::{Type, Typography, motion, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     dialogs::Dialog,
     popover::Popover,
     theme::{mono, tabular_figures},
@@ -154,7 +154,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let reduced = cx.reduce_motion();
         let count = upload.items.len();
         let summary_size = if upload.total_size > 0 {
             if upload.has_dirs {
@@ -432,41 +431,22 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        crate::ui::animate_backdrop(
-            div()
-                .id("upload-confirm-backdrop")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .when(!closing, |d| {
-                    d.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-                    )
-                })
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "upload-confirm-out"
-                    } else {
-                        "upload-confirm-in"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "upload-confirm-bg-out"
-            } else {
-                "upload-confirm-bg-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .id("upload-confirm-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .when(!closing, |d| {
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                )
+            })
+            .child(panel)
+            .into_any_element()
     }
 
     pub(super) fn select_download(&mut self, id: String, entry: Entry, cx: &mut Context<Self>) {
@@ -631,88 +611,94 @@ impl Workbench {
 
     pub(super) fn progress_view(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let files = &self.env.tools[id].files;
-        let ticket = files.ticket.as_ref()?;
+        let ((token, status), frame) = files.transfer_motion.frame(
+            files
+                .ticket
+                .as_ref()
+                .map(|ticket| (ticket.id, ticket.state.clone())),
+            crate::ui::transition::BANNER,
+            cx.reduce_motion(),
+        )?;
         let stats = &files.transfer_stats;
         let t = self.theme();
         let key = id.to_owned();
-        let token = ticket.id;
         let label = &files.transfer_label;
         let is_download = label.contains("下载");
-        let (title, meta, active, color, border_col, glyph, icon_color, fraction) =
-            match &ticket.state {
-                State::Active { done, total } => {
-                    let effective_total = if *total > 0 { *total } else { stats.total };
-                    let fraction = progress(*done, effective_total);
-                    let speed = (stats.speed_bps > 0.0)
-                        .then(|| format_speed(stats.speed_bps))
-                        .unwrap_or_else(|| "计算中…".into());
-                    let meta = match fraction {
-                        Some(n) => format!(
-                            "{:.1}% · {} / {} · {}",
-                            n * 100.,
-                            bytes(*done),
-                            bytes(effective_total),
-                            speed
-                        ),
-                        None => format!("{} · {}", bytes(*done), speed),
-                    };
-                    (
-                        label.clone(),
-                        meta,
-                        true,
-                        t.text_strong,
-                        t.group_heading_border(),
-                        if is_download { "download" } else { "upload" },
-                        t.accent,
-                        fraction,
-                    )
-                }
-                State::Complete => {
-                    let total_bytes = stats.done.max(stats.total);
-                    let meta = if total_bytes > 0 && stats.speed_bps > 0.0 {
-                        format!(
-                            "100% · {} · {} · 已完成",
-                            bytes(total_bytes),
-                            format_speed(stats.speed_bps)
-                        )
-                    } else if total_bytes > 0 {
-                        format!("100% · {} · 已完成", bytes(total_bytes))
-                    } else {
-                        "已完成".into()
-                    };
-                    (
-                        label.clone(),
-                        meta,
-                        false,
-                        t.accent,
-                        t.group_heading_border(),
-                        "check",
-                        t.accent,
-                        Some(1.),
-                    )
-                }
-                State::Cancelled => (
+        let (title, meta, active, color, border_col, glyph, icon_color, fraction) = match &status {
+            State::Active { done, total } => {
+                let effective_total = if *total > 0 { *total } else { stats.total };
+                let fraction = progress(*done, effective_total);
+                let speed = if stats.speed_bps > 0.0 {
+                    format_speed(stats.speed_bps)
+                } else {
+                    "计算中…".into()
+                };
+                let meta = match fraction {
+                    Some(n) => format!(
+                        "{:.1}% · {} / {} · {}",
+                        n * 100.,
+                        bytes(*done),
+                        bytes(effective_total),
+                        speed
+                    ),
+                    None => format!("{} · {}", bytes(*done), speed),
+                };
+                (
                     label.clone(),
-                    "已取消".into(),
+                    meta,
+                    true,
+                    t.text_strong,
+                    t.group_heading_border(),
+                    if is_download { "download" } else { "upload" },
+                    t.accent,
+                    fraction,
+                )
+            }
+            State::Complete => {
+                let total_bytes = stats.done.max(stats.total);
+                let meta = if total_bytes > 0 && stats.speed_bps > 0.0 {
+                    format!(
+                        "100% · {} · {} · 已完成",
+                        bytes(total_bytes),
+                        format_speed(stats.speed_bps)
+                    )
+                } else if total_bytes > 0 {
+                    format!("100% · {} · 已完成", bytes(total_bytes))
+                } else {
+                    "已完成".into()
+                };
+                (
+                    label.clone(),
+                    meta,
                     false,
-                    t.muted,
-                    t.border,
-                    "close",
-                    t.muted,
-                    None,
-                ),
-                State::Failed(msg) => (
-                    format!("{label} · {msg}"),
-                    String::new(),
-                    false,
-                    t.danger,
-                    t.danger,
-                    "warning",
-                    t.danger,
-                    None,
-                ),
-            };
-        let reduced = cx.reduce_motion();
+                    t.accent,
+                    t.group_heading_border(),
+                    "check",
+                    t.accent,
+                    Some(1.),
+                )
+            }
+            State::Cancelled => (
+                label.clone(),
+                "已取消".into(),
+                false,
+                t.muted,
+                t.border,
+                "close",
+                t.muted,
+                None,
+            ),
+            State::Failed(msg) => (
+                format!("{label} · {msg}"),
+                String::new(),
+                false,
+                t.danger,
+                t.danger,
+                "warning",
+                t.danger,
+                None,
+            ),
+        };
         let card = div()
             .flex()
             .items_center()
@@ -803,21 +789,14 @@ impl Workbench {
                 })),
             );
         Some(
-            div()
-                .absolute()
-                .bottom(px(34.))
-                .left(px(space::MD))
-                .right(px(space::MD))
-                .child(
-                    card.with_animation(
-                        SharedString::from(format!("transfer-bar-{token}")),
-                        Animation::new(motion::duration(motion::BANNER, reduced))
-                            .with_easing(motion::ease_out_cubic),
-                        move |d, p| {
-                            let drift = if reduced { 0. } else { 6.0 * (1.0 - p) };
-                            d.relative().top(px(drift)).opacity(p)
-                        },
-                    ),
+            frame
+                .apply(
+                    div()
+                        .absolute()
+                        .bottom(px(34. - frame.offset))
+                        .left(px(space::MD))
+                        .right(px(space::MD))
+                        .child(card),
                 )
                 .into_any_element(),
         )

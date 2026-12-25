@@ -23,7 +23,7 @@ pub struct ServerLoginDialog {
 impl Workbench {
     pub fn servers(&mut self, cx: &mut Context<Self>) {
         if self.dialogs.last().is_some_and(|d| d.env_menu.is_some()) {
-            self.dialogs.pop();
+            self.close_top_dialog(cx);
             cx.notify();
             return;
         }
@@ -389,57 +389,37 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        let reduced = cx.reduce_motion();
         let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .id("server-login-backdrop")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .when(!closing, |el| {
-                    el.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-                    )
-                })
-                .on_mouse_up(
+        div()
+            .id("server-login-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(!closing, |el| {
+                el.on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|v, _, _, cx| {
-                        if let Some(login) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.server_login_dialog.as_mut())
-                            && login.reveal_password
-                        {
-                            login.reveal_password = false;
-                            cx.notify();
-                        }
-                    }),
+                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
                 )
-                .child(crate::ui::animate_modal_panel(
-                    card,
-                    if closing {
-                        "server-login-exit"
-                    } else {
-                        "server-login-enter"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "server-login-scrim-out"
-            } else {
-                "server-login-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+            })
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    if let Some(login) = v
+                        .dialogs
+                        .last_mut()
+                        .and_then(|d| d.server_login_dialog.as_mut())
+                        && login.reveal_password
+                    {
+                        login.reveal_password = false;
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(card)
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -800,7 +780,7 @@ impl Workbench {
         let id = self.env.id;
         self.env.locked = true;
         self.cancel_pointer();
-        self.dialogs.clear();
+        self.clear_overlays(cx);
         self.marked.abandon();
         cx.notify();
         let task = self.host.handle.spawn(async move { client.lock().await });

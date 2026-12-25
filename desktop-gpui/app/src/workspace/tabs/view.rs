@@ -182,6 +182,7 @@ impl Workbench {
             .id("workspace-tabs")
             .role(Role::TabList)
             .aria_label("工作区")
+            .children(self.guide_anchor("workspaces", true))
             .flex()
             .items_center()
             .flex_shrink_0()
@@ -511,34 +512,17 @@ impl Workbench {
         let t = self.theme();
         let range = field.range();
         let weak = cx.weak_entity();
-        div()
-            .id("tab-rename")
-            .role(Role::TextInput)
-            .aria_label("重命名工作区")
-            .aria_value(field.value().to_string())
-            .mx(px(26.))
-            .h(px(20.))
-            .flex_1()
+        // Clip each side toward its outer edge so long names keep the caret visible.
+        let before_caret = div()
             .min_w_0()
-            .flex()
-            .items_center()
-            .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-            .border_b_1()
-            .border_color(rgb(t.focus))
             .overflow_hidden()
-            .cursor_text()
-            .whitespace_nowrap()
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .justify_end()
-                    .child(field.visible(0..range.start)),
-            )
+            .flex()
+            .justify_end()
+            .child(field.visible(0..range.start))
             .when(!range.is_empty() && self.marked.is_empty(), |d| {
                 d.child(
                     div()
+                        .flex_shrink_0()
                         .bg(rgb(t.selection))
                         .text_color(rgb(t.selection_foreground))
                         .child(field.visible(range.clone())),
@@ -549,7 +533,26 @@ impl Workbench {
                     .flex_shrink_0()
                     .text_color(rgb(t.accent))
                     .child(self.marked.to_string()),
-            )
+            );
+        div()
+            .id("tab-rename")
+            .role(Role::TextInput)
+            .aria_label("重命名工作区")
+            .aria_value(field.value().to_string())
+            .mx(px(26.))
+            .h(px(size::CONTROL_XS))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+            .border_b_1()
+            .border_color(rgb(t.focus))
+            .overflow_hidden()
+            .cursor_text()
+            .whitespace_nowrap()
+            .child(before_caret)
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -561,11 +564,16 @@ impl Workbench {
                     },
                     move |b, _, w, _| w.paint_quad(fill(b, rgb(t.focus))),
                 )
-                .w(px(1.))
-                .h(px(15.))
+                .w(px(size::CARET_WIDTH))
+                .h(px(Type::BODY_SM.line))
                 .flex_shrink_0(),
             )
-            .child(field.visible(range.end..field.text.len()))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(field.visible(range.end..field.text.len())),
+            )
             .into_any_element()
     }
 }

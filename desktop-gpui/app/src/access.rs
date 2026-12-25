@@ -52,10 +52,9 @@ impl Workbench {
         self.access_epoch = self.access_epoch.wrapping_add(1);
         self.report_focus(false);
         self.host.credentials.lock(LockReason::Manual);
-        self.dialogs.clear();
+        self.clear_overlays(cx);
         self.lock_password.take();
         self.lock_error = None;
-        self.popover = None;
         self.tab_ui.cancel_edit();
         self.marked.abandon();
         self.cancel_pointer();

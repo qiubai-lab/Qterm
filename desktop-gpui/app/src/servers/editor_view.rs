@@ -1,93 +1,104 @@
-//! Tauri-faithful ServerManager right-hand form pane: connection config, runtime info,
-//! transport security note, and footer action bar.
+//! Shared configuration pane for new and saved servers.
 use super::manager::ServerManager;
 use crate::{
+    design::{Type, Typography, opacity, radius, size, space},
     dialogs::{Dialog, Field},
-    ui::{ButtonTone, action_button, icon},
+    ui::{ButtonTone, action_button, feedback_slot, icon, section_heading, status_badge},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use std::time::Duration;
 
 impl Workbench {
-    pub(super) fn server_manager_editor(
+    fn server_fields(
         &self,
-        d: &Dialog,
         mgr: &ServerManager,
+        index: Option<usize>,
+        active: bool,
         a11y: bool,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let t = self.theme();
-        let selected = mgr.selected_entry();
+        let selected = index.and_then(|i| mgr.entries.get(i));
         let connected = selected.is_some_and(|e| self.server_origin_connected(&e.origin));
-        let is_active = selected.is_some_and(|e| self.server_origin_is_active(&e.origin));
-        let insecure = mgr.is_insecure_http();
+        let a11y = a11y && active;
+        let previous;
+        let (endpoint, name) = if active {
+            (&mgr.endpoint_field, &mgr.name_field)
+        } else {
+            previous = (
+                Field::new(
+                    "服务器地址",
+                    selected.map(|e| e.origin.clone()).unwrap_or_default(),
+                    false,
+                )
+                .required(),
+                Field::new(
+                    "显示名称",
+                    selected.map(|e| e.name.clone()).unwrap_or_default(),
+                    false,
+                ),
+            );
+            (&previous.0, &previous.1)
+        };
+        let insecure = ServerManager::is_insecure_http(endpoint.value());
 
-        let heading =
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .mb(px(14.))
-                .child(
-                    div()
-                        .size(px(34.))
-                        .flex_shrink_0()
-                        .rounded(px(8.))
-                        .bg(rgb(t.accent_bg))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icon(
-                            if selected.is_some() { "server" } else { "plus" },
-                            17.,
-                            t.accent,
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(t.text_strong))
-                                .truncate()
-                                .child(
-                                    selected
-                                        .map_or_else(|| "新服务器".to_owned(), |e| e.name.clone()),
-                                ),
-                        )
-                        .child(div().text_size(px(10.)).text_color(rgb(t.muted)).child(
-                            if connected {
-                                "正在使用此运行环境"
-                            } else {
-                                "配置地址，连接后登录"
-                            },
-                        )),
-                )
-                .when(connected, |row| {
-                    row.child(
+        let heading = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .size(px(size::CONTROL_LG))
+                    .flex_shrink_0()
+                    .rounded(px(radius::LG))
+                    .bg(rgb(t.accent_bg))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(
+                        if selected.is_some() { "server" } else { "plus" },
+                        size::ICON_MD,
+                        t.accent,
+                    )),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::XXS))
+                    .child(
                         div()
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(rgb(t.accent_bg))
-                            .border_1()
-                            .border_color(rgb(t.group_heading_border()))
-                            .text_size(px(9.))
-                            .text_color(rgb(t.accent))
-                            .child("已连接"),
+                            .typo(Type::TITLE_SM)
+                            .text_color(rgb(t.text_strong))
+                            .truncate()
+                            .child(
+                                selected.map_or_else(|| "新服务器".to_owned(), |e| e.name.clone()),
+                            ),
                     )
-                });
+                    .child(div().typo(Type::CAPTION).text_color(rgb(t.muted)).child(
+                        if connected {
+                            "正在使用此运行环境"
+                        } else {
+                            "配置地址，连接后登录"
+                        },
+                    )),
+            )
+            .when(connected, |row| {
+                row.child(status_badge(
+                    "已连接",
+                    None,
+                    t.accent,
+                    t.accent_bg,
+                    t.group_heading_border(),
+                ))
+            });
 
         let inline_input =
             |idx: usize, field: &Field, placeholder: &'static str, disabled: bool| {
-                let active = !disabled && mgr.active_field == idx;
+                let active = active && !disabled && mgr.active_field == idx;
                 let range = field.range();
                 let mut content = div()
                     .flex()
@@ -126,8 +137,8 @@ impl Workbench {
                                 },
                                 move |bounds, _, w, _| w.paint_quad(fill(bounds, rgb(t.accent))),
                             )
-                            .w(px(1.))
-                            .h(px(14.))
+                            .w(px(size::CARET_WIDTH))
+                            .h(px(Type::CAPTION.line))
                             .flex_shrink_0(),
                         )
                         .child(field.visible(range.end..field.text.len()));
@@ -144,16 +155,17 @@ impl Workbench {
                     .when(a11y, |d| d.aria_value(field.value().to_owned()))
                     .flex_1()
                     .min_w_0()
-                    .h(px(crate::design::size::CONTROL_MD))
-                    .px(px(crate::design::space::MD))
-                    .rounded(px(crate::design::radius::MD))
+                    .h(px(size::CONTROL_MD))
+                    .flex_shrink_0()
+                    .px(px(space::MD))
+                    .rounded(px(radius::MD))
                     .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
                     .when(active && !disabled, |d| d.shadow(t.input_focus_shadow()))
                     .flex()
                     .items_center()
-                    .text_size(px(11.))
+                    .typo(Type::BODY_SM)
                     .text_color(rgb(if disabled { t.text_disabled } else { t.text }))
                     .when(disabled, |d| d.opacity(0.6))
                     .when(!disabled, |d| {
@@ -173,159 +185,115 @@ impl Workbench {
                     .child(content)
             };
 
-        let config_card = div()
-            .rounded(px(7.))
-            .bg(rgb(t.panel_bg()))
-            .border_1()
-            .border_color(rgb(t.border))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .min_h(px(54.))
-                    .px(px(11.))
-                    .py(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .w(px(92.))
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.))
-                                    .text_size(px(10.))
-                                    .text_color(rgb(t.text))
-                                    .child(div().text_color(rgb(t.danger)).child("∗"))
-                                    .child("服务器地址"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.))
-                                    .text_color(rgb(t.dim))
-                                    .child("HTTP / HTTPS"),
-                            ),
-                    )
-                    .child(inline_input(
-                        0,
-                        &mgr.endpoint_field,
-                        "https://qterm.example.com",
-                        connected,
-                    )),
-            )
-            .child(
-                div()
-                    .min_h(px(54.))
-                    .px(px(11.))
-                    .py(px(8.))
-                    .border_t_1()
-                    .border_color(rgb(t.border))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .w(px(92.))
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(t.text))
-                                    .child("显示名称"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.))
-                                    .text_color(rgb(t.dim))
-                                    .child("可选，便于识别"),
-                            ),
-                    )
-                    .child(inline_input(1, &mgr.name_field, "例如：开发服务器", false)),
-            );
+        let card = || {
+            div()
+                .flex()
+                .flex_col()
+                .flex_grow(1.)
+                .rounded(px(radius::LG))
+                .bg(rgb(t.panel_bg()))
+                .border_1()
+                .border_color(rgb(t.border))
+        };
+        let row = |divider: bool| {
+            div()
+                .flex()
+                .flex_grow(1.)
+                .items_center()
+                .px(px(space::MD))
+                .gap(px(space::MD))
+                .when(divider, |el| el.border_t_1().border_color(rgb(t.border)))
+        };
+        let label = || {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .w(relative(0.2))
+                .min_w(px(Type::CAPTION.size * 7.))
+                .typo(Type::LABEL)
+                .text_color(rgb(t.text))
+        };
+        let field_row = |idx, field: &Field, hint: &'static str, placeholder, disabled| {
+            row(idx > 0)
+                .min_h(px(size::ROW_DETAIL))
+                .child(
+                    label()
+                        .flex_col()
+                        .gap(px(space::XXS))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(space::XXS))
+                                .when(field.required, |el| {
+                                    el.child(div().text_color(rgb(t.danger)).child("∗"))
+                                })
+                                .child(field.label.clone()),
+                        )
+                        .child(div().typo(Type::CAPTION).text_color(rgb(t.dim)).child(hint)),
+                )
+                .child(inline_input(idx, field, placeholder, disabled))
+        };
+        let config_card = card()
+            .child(field_row(
+                0,
+                endpoint,
+                "HTTP / HTTPS",
+                "https://qterm.example.com",
+                connected,
+            ))
+            .child(field_row(
+                1,
+                name,
+                "可选，便于识别",
+                "例如：开发服务器",
+                false,
+            ));
 
-        let info_card = div()
-            .rounded(px(7.))
-            .bg(rgb(t.panel_bg()))
-            .border_1()
-            .border_color(rgb(t.border))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .px(px(11.))
-                    .py(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .child(icon("key", 14., t.muted))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(t.text))
-                                    .child("连接后验证身份"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.))
-                                    .text_color(rgb(t.dim))
-                                    .child("登录密码不会保存在服务器列表中"),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .px(px(11.))
-                    .py(px(9.))
-                    .border_t_1()
-                    .border_color(rgb(t.border))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .child(icon("terminal", 14., t.muted))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(t.text))
-                                    .child("任务在服务器执行"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.))
-                                    .text_color(rgb(t.dim))
-                                    .child("终端、文件与网络转发使用远程环境"),
-                            ),
-                    ),
-            );
+        let info_row = |divider, glyph, title: &'static str, detail: &'static str| {
+            row(divider)
+                .min_h(px(size::CONTROL_SM))
+                .child(
+                    label()
+                        .items_center()
+                        .gap(px(space::SM))
+                        .child(icon(glyph, size::ICON_SM, t.muted))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .typo(Type::CAPTION)
+                        .text_color(rgb(t.muted))
+                        .child(detail),
+                )
+        };
+        let info_card = card()
+            .child(info_row(
+                false,
+                "key",
+                "身份验证",
+                "连接后登录，密码不存入服务器列表",
+            ))
+            .child(info_row(
+                true,
+                "terminal",
+                "运行环境",
+                "终端、文件操作和网络转发均在远端",
+            ));
 
+        let note_color = if insecure { t.warning } else { t.muted };
         let transport_note = div()
             .flex()
             .items_center()
-            .gap(px(5.))
-            .text_size(px(9.))
-            .text_color(rgb(if insecure { t.warning } else { t.muted }))
+            .gap(px(space::XS))
+            .typo(Type::CAPTION)
+            .text_color(rgb(note_color))
             .child(icon(
                 if insecure { "alertCircle" } else { "lock" },
-                12.,
-                if insecure { t.warning } else { t.muted },
+                size::ICON_XS,
+                note_color,
             ))
             .child(if insecure {
                 "HTTP 未加密，仅用于可信网络"
@@ -333,69 +301,71 @@ impl Workbench {
                 "建议使用 HTTPS 加密连接"
             });
 
-        let dir = mgr.stage_dir;
-        let fields_stage = div()
-            .relative()
+        // Share spare height between the rows and the gaps. Short windows
+        // keep both inputs at full size while giving up the extra padding.
+        let section = || div().flex().flex_col().flex_grow(0.25).gap(px(space::XS));
+        div()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .px(px(16.))
-            .pt(px(14.))
-            .pb(px(10.))
+            .flex_grow(1.)
+            .justify_evenly()
+            .gap(px(space::XS))
+            .px(px(space::XL))
+            .py(px(space::MD))
             .child(heading)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
+                section()
                     .child(
-                        div()
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(t.muted))
-                            .child("连接配置"),
+                        section_heading("连接配置", t)
+                            .justify_between()
+                            .child(transport_note),
                     )
                     .child(config_card),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(t.muted))
-                            .child("访问与运行"),
-                    )
+                section()
+                    .child(section_heading("访问与运行", t))
                     .child(info_card),
             )
-            .child(transport_note)
-            .with_animation(
-                ("srv-stage", mgr.stage_seq as usize),
-                Animation::new(Duration::from_millis(crate::design::motion::BASE))
-                    .with_easing(crate::design::motion::ease_out_cubic),
-                move |el, p| el.top(px(dir * 5.0 * (1.0 - p))).opacity(0.4 + 0.6 * p),
-            );
+            .into_any_element()
+    }
+
+    pub(super) fn server_manager_editor(
+        &self,
+        d: &Dialog,
+        mgr: &ServerManager,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let t = self.theme();
+        let selected = mgr.selected_entry();
+        let connected = selected.is_some_and(|e| self.server_origin_connected(&e.origin));
+        let is_active = selected.is_some_and(|e| self.server_origin_is_active(&e.origin));
+        let fields_stage = mgr
+            .pages
+            .pages(
+                mgr.selected,
+                point(0., mgr.stage_dir),
+                cx.reduce_motion(),
+                |index, active| self.server_fields(mgr, index, active, a11y, cx),
+            )
+            .min_h(relative(1.));
 
         let (status_msg, status_err) = if let Some(err) = &d.error {
-            (err.clone(), true)
+            (Some(err.as_str()), true)
         } else if let Some((text, err)) = &mgr.status {
-            (text.clone(), *err)
+            (Some(text.as_str()), *err)
         } else {
-            (String::new(), false)
+            (None, false)
         };
 
-        let mut footer_row = div().flex().items_center().gap(px(7.));
+        let mut footer_row = div().flex().items_center().gap(px(space::MD));
         if selected.is_some() {
             let del_disabled = mgr.busy || connected;
             footer_row = footer_row.child(
                 action_button("srv-delete", "trash", "删除", ButtonTone::Danger, t, false)
-                    .h(px(28.))
-                    .px(px(10.))
-                    .text_size(px(10.))
-                    .when(del_disabled, |b| b.opacity(0.45))
+                    .typo(Type::LABEL)
+                    .when(del_disabled, |b| b.opacity(opacity::DISABLED))
                     .when(!del_disabled, |b| {
                         b.on_click(cx.listener(|v, _, _, cx| v.confirm_delete_server_entry(cx)))
                     }),
@@ -405,9 +375,7 @@ impl Workbench {
             .child(div().flex_1())
             .child(
                 action_button("srv-save", "save", "保存", ButtonTone::Default, t, false)
-                    .h(px(28.))
-                    .px(px(12.))
-                    .text_size(px(10.))
+                    .typo(Type::LABEL)
                     .on_click(cx.listener(|v, _, _, cx| v.submit_server_manager(false, cx))),
             )
             .child(
@@ -419,10 +387,8 @@ impl Workbench {
                     t,
                     false,
                 )
-                .h(px(28.))
-                .px(px(13.))
-                .text_size(px(10.))
-                .when(is_active, |b| b.opacity(0.45))
+                .typo(Type::LABEL)
+                .when(is_active, |b| b.opacity(opacity::DISABLED))
                 .when(!is_active, |b| {
                     b.on_click(cx.listener(|v, _, _, cx| v.submit_server_manager(true, cx)))
                 }),
@@ -432,21 +398,15 @@ impl Workbench {
             .flex()
             .flex_shrink_0()
             .flex_col()
-            .gap(px(4.))
-            .px(px(14.))
-            .pt(px(6.))
-            .pb(px(12.))
+            .gap(px(space::XS))
+            .px(px(space::XL))
+            .pt(px(space::XS))
+            .pb(px(space::MD))
             .border_t_1()
             .border_color(rgb(t.border))
             .child(
-                div()
-                    .h(px(18.))
-                    .flex()
-                    .items_center()
-                    .text_size(px(10.))
-                    .text_color(rgb(if status_err { t.danger } else { t.accent }))
-                    .truncate()
-                    .child(status_msg),
+                feedback_slot(status_msg, status_err, t)
+                    .when(!status_err, |el| el.text_color(rgb(t.accent))),
             )
             .child(footer_row);
 

@@ -2,17 +2,13 @@
 //! Every control fixes its height from `crate::design::size` and keeps a
 //! constant 1 px border so hover, focus and selection never shift layout.
 #![allow(dead_code)]
+pub mod transition;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     theme::Theme,
 };
 use gpui::{prelude::*, *};
-use std::{
-    cell::Cell,
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
-    rc::Rc,
-};
+use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ButtonTone {
@@ -264,34 +260,6 @@ pub fn empty_state(
         )
 }
 
-/// Shared modal backdrop with theme-aware scrim and reduced-motion fade-in.
-pub fn modal_backdrop(
-    anim_id: &'static str,
-    panel: impl IntoElement,
-    t: Theme,
-    reduce_motion: bool,
-) -> Div {
-    let duration = crate::design::motion::duration(crate::design::motion::DIALOG, reduce_motion);
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(t.scrim_bg())
-        .occlude()
-        .child(div().child(panel).with_animation(
-            anim_id,
-            Animation::new(duration).with_easing(crate::design::motion::ease_out_cubic),
-            move |d, p| {
-                let drift = if reduce_motion { 0. } else { 6.0 * (1.0 - p) };
-                d.relative()
-                    .top(px(drift))
-                    .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
-            },
-        ))
-}
-
 /// Shared modal outer container with fixed width, max viewport bounds, and floating material.
 pub fn dialog_shell(
     id: &'static str,
@@ -477,12 +445,9 @@ pub fn tool_with_hint(
 
 struct Hint(SharedString, Theme);
 impl Render for Hint {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.1;
-        let reduced = cx.reduce_motion();
-        let duration = crate::design::motion::duration(crate::design::motion::TOOLTIP, reduced);
         div()
-            .relative()
             .max_w(px(size::TOOLTIP_MAX_WIDTH))
             .px(px(space::MD))
             .py(px(space::XS))
@@ -494,135 +459,72 @@ impl Render for Hint {
             .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
             .text_color(rgb(t.text_strong))
             .child(self.0.clone())
-            .with_animation(
-                "tooltip-in",
-                Animation::new(duration).with_easing(crate::design::motion::ease_out_cubic),
-                move |d, p| {
-                    let drift = if reduced { 0. } else { 3.0 * (1.0 - p) };
-                    d.top(px(drift)).opacity(p)
-                },
-            )
     }
-}
-
-pub fn tip(
-    label: impl Into<SharedString>,
-    t: Theme,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let label = label.into();
-    move |_, cx| cx.new(|_| Hint(label.clone(), t)).into()
 }
 
 struct HoverTipGlobal(WeakEntity<HoverTipOverlay>);
 impl Global for HoverTipGlobal {}
 
-struct ActiveHoverTip {
-    key: u64,
-    text: SharedString,
+struct HoverTip {
+    key: ElementId,
+    view: AnyView,
     anchor: Bounds<Pixels>,
-    theme: Theme,
-    closing: bool,
-    seq: u64,
+    transition: transition::Transition,
+    visible: bool,
 }
 
-/// Top-level overlay that renders instant, bottom-anchored hover tooltips
-/// with smooth fade-out on pointer leave.
+#[derive(Default)]
 pub struct HoverTipOverlay {
-    active: Option<ActiveHoverTip>,
-    seq: u64,
+    tips: Vec<HoverTip>,
 }
 
 impl HoverTipOverlay {
     pub fn new(cx: &mut App) -> Entity<Self> {
-        let entity = cx.new(|_| Self {
-            active: None,
-            seq: 0,
-        });
+        let entity = cx.new(|_| Self::default());
         cx.set_global(HoverTipGlobal(entity.downgrade()));
         entity
     }
 
-    fn show(key: u64, text: SharedString, anchor: Bounds<Pixels>, theme: Theme, cx: &mut App) {
-        let Some(handle) = cx
-            .try_global::<HoverTipGlobal>()
-            .and_then(|g| g.0.upgrade())
-        else {
+    fn handle(cx: &App) -> Option<Entity<Self>> {
+        cx.try_global::<HoverTipGlobal>()?.0.upgrade()
+    }
+
+    fn show(key: ElementId, view: AnyView, anchor: Bounds<Pixels>, cx: &mut App) {
+        let Some(handle) = Self::handle(cx) else {
             return;
         };
         handle.update(cx, |this, cx| {
-            let same_open = this
-                .active
-                .as_ref()
-                .is_some_and(|a| a.key == key && !a.closing && a.text == text);
-            if same_open {
-                if let Some(a) = &mut this.active {
-                    a.anchor = anchor;
-                }
-                return;
+            for tip in &mut this.tips {
+                tip.visible = false;
             }
-            this.seq = this.seq.wrapping_add(1);
-            let seq = this.seq;
-            this.active = Some(ActiveHoverTip {
+            let transition = this
+                .tips
+                .iter()
+                .position(|tip| tip.key == key)
+                .map(|i| this.tips.remove(i).transition)
+                .unwrap_or_default();
+            this.tips.push(HoverTip {
                 key,
-                text,
+                view,
                 anchor,
-                theme,
-                closing: false,
-                seq,
+                transition,
+                visible: true,
             });
             cx.notify();
         });
     }
 
-    fn hide(key: u64, cx: &mut App) {
-        let Some(handle) = cx
-            .try_global::<HoverTipGlobal>()
-            .and_then(|g| g.0.upgrade())
-        else {
+    fn hide(key: &ElementId, cx: &mut App) {
+        let Some(handle) = Self::handle(cx) else {
             return;
         };
         handle.update(cx, |this, cx| {
-            let Some(active) = &mut this.active else {
-                return;
-            };
-            if active.key != key || active.closing {
-                return;
-            }
-            this.seq = this.seq.wrapping_add(1);
-            let seq = this.seq;
-            active.closing = true;
-            active.seq = seq;
-            cx.notify();
-            let ms = if cx.reduce_motion() {
-                1
-            } else {
-                crate::design::motion::TOOLTIP_EXIT
-            };
-            cx.spawn(async move |view, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(ms))
-                    .await;
-                let _ = view.update(cx, |this, cx| {
-                    if this.seq == seq {
-                        this.active = None;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        });
-    }
-
-    pub fn clear(cx: &mut App) {
-        let Some(handle) = cx
-            .try_global::<HoverTipGlobal>()
-            .and_then(|g| g.0.upgrade())
-        else {
-            return;
-        };
-        handle.update(cx, |this, cx| {
-            if this.active.take().is_some() {
-                this.seq = this.seq.wrapping_add(1);
+            if let Some(tip) = this
+                .tips
+                .iter_mut()
+                .find(|tip| tip.key == *key && tip.visible)
+            {
+                tip.visible = false;
                 cx.notify();
             }
         });
@@ -630,114 +532,90 @@ impl HoverTipOverlay {
 }
 
 pub fn clear_hover_tip(cx: &mut App) {
-    HoverTipOverlay::clear(cx);
-}
-
-fn estimate_tip_size(text: &str) -> (f32, f32) {
-    let mut text_w = 0.0f32;
-    for ch in text.chars() {
-        text_w += if ch.is_ascii() { 6.3 } else { 10.8 };
+    if let Some(handle) = HoverTipOverlay::handle(cx) {
+        handle.update(cx, |this, cx| {
+            if !this.tips.is_empty() {
+                this.tips.clear();
+                cx.notify();
+            }
+        });
     }
-    let inner_max = size::TOOLTIP_MAX_WIDTH - space::MD * 2.0;
-    let lines = (text_w / inner_max).ceil().max(1.0);
-    let w = (text_w + space::MD * 2.0 + 4.0).clamp(40.0, size::TOOLTIP_MAX_WIDTH);
-    let h = lines * Type::CAPTION.line + space::XS * 2.0 + 2.0;
-    (w, h)
 }
 
 impl Render for HoverTipOverlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(active) = &self.active else {
-            return div().into_any_element();
-        };
-        let t = active.theme;
-        let reduced = cx.reduce_motion();
-        let viewport = window.viewport_size();
-        let vw = f32::from(viewport.width);
-        let vh = f32::from(viewport.height);
-        let gutter = 8.0f32;
-        let gap = 6.0f32;
-        let (est_w, est_h) = estimate_tip_size(active.text.as_ref());
-
-        let anchor_bottom = f32::from(active.anchor.bottom());
-        let anchor_top = f32::from(active.anchor.top());
-        let anchor_cx = f32::from(active.anchor.center().x);
-
-        let below_y = anchor_bottom + gap;
-        let open_above = below_y + est_h > vh - gutter && anchor_top - gap - est_h >= gutter;
-        let y = if open_above {
-            (anchor_top - gap - est_h).max(gutter)
-        } else {
-            below_y.min((vh - est_h - gutter).max(gutter))
-        };
-        let x = (anchor_cx - est_w * 0.5)
-            .min((vw - est_w - gutter).max(gutter))
-            .max(gutter);
-
-        let closing = active.closing;
-        let ms = if closing {
-            crate::design::motion::TOOLTIP_EXIT
-        } else {
-            crate::design::motion::TOOLTIP
-        };
-        let easing: fn(f32) -> f32 = if closing {
-            crate::design::motion::ease_in_out_cubic
-        } else {
-            crate::design::motion::ease_out_cubic
-        };
-        let drift_dir = if open_above { 3.0f32 } else { -3.0f32 };
-        let anim_id = SharedString::from(format!(
-            "hover-tip-{}-{}",
-            active.seq,
-            if closing { "out" } else { "in" }
-        ));
-
-        let bubble = div()
-            .max_w(px(size::TOOLTIP_MAX_WIDTH))
-            .px(px(space::MD))
-            .py(px(space::XS))
-            .rounded(px(radius::MD))
-            .bg(t.floating_bg())
-            .border_1()
-            .border_color(t.floating_border())
-            .shadow(t.tooltip_shadow())
-            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
-            .text_color(rgb(t.text_strong))
-            .child(active.text.clone())
-            .with_animation(
-                anim_id,
-                Animation::new(crate::design::motion::duration(ms, reduced)).with_easing(easing),
-                move |d, p| {
-                    if closing {
-                        let drift = if reduced { 0. } else { drift_dir * 0.7 * p };
-                        d.relative().top(px(drift)).opacity(1.0 - p)
-                    } else {
-                        let drift = if reduced { 0. } else { drift_dir * (1.0 - p) };
-                        d.relative().top(px(drift)).opacity(p)
-                    }
-                },
+        let mut layers = Vec::new();
+        self.tips.retain(|tip| {
+            let Some(frame) =
+                tip.transition
+                    .frame(tip.visible, transition::TIP, cx.reduce_motion())
+            else {
+                return false;
+            };
+            if frame.moving {
+                window.request_animation_frame();
+            }
+            let anchor = tip.anchor;
+            let mut bubble = div()
+                .opacity(frame.opacity)
+                .child(tip.view.clone())
+                .into_any_element();
+            // Measure rich and text tips alike. Keep the bubble out of hit testing
+            // so a fading tip never steals hover from its anchor.
+            layers.push(
+                canvas(
+                    move |bounds, window, cx| {
+                        let size = bubble.layout_as_root(
+                            gpui::size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
+                            window,
+                            cx,
+                        );
+                        let gap = px(6. - frame.offset);
+                        let below = anchor.bottom() + gap;
+                        let above = anchor.top() - gap - size.height;
+                        let y = if anchor.bottom() + px(14.) + size.height > bounds.bottom()
+                            && above >= px(8.)
+                        {
+                            above
+                        } else {
+                            below
+                        };
+                        let pos = crate::popover::clamp_origin(
+                            point(anchor.center().x - size.width * 0.5, y),
+                            size.width.into(),
+                            size.height.into(),
+                            bounds.size,
+                        );
+                        bubble.prepaint_at(pos, window, cx);
+                        bubble
+                    },
+                    |_, mut el, window, cx| el.paint(window, cx),
+                )
+                .absolute()
+                .inset_0(),
             );
-
-        div()
-            .absolute()
-            .inset_0()
-            .child(div().absolute().left(px(x)).top(px(y)).child(bubble))
-            .into_any_element()
+            true
+        });
+        div().absolute().inset_0().children(layers)
     }
 }
 
-/// Extension trait for attaching an instant, bottom-anchored hover tooltip
-/// (with immediate fade-out on pointer leave) to any interactive element.
 pub trait HoverTipExt: Sized {
-    fn hover_tip(self, text: impl Into<SharedString>, t: Theme) -> Self;
+    fn hover_tip(self, text: impl Into<SharedString>, t: Theme) -> Self {
+        let text = text.into();
+        self.hover_tip_view(move |_, cx| cx.new(|_| Hint(text.clone(), t)).into())
+    }
+    fn hover_tip_view(self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self;
 }
 
 impl HoverTipExt for Stateful<Div> {
-    fn hover_tip(self, text: impl Into<SharedString>, t: Theme) -> Self {
-        let text = text.into();
-        let mut hasher = DefaultHasher::new();
-        text.as_ref().hash(&mut hasher);
-        let key = hasher.finish();
+    fn hover_tip_view(
+        mut self,
+        build: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+    ) -> Self {
+        let Some(key) = self.interactivity().element_id.clone() else {
+            return self;
+        };
         let bounds = Rc::new(Cell::new(Bounds::default()));
         let capture = bounds.clone();
         self.child(
@@ -745,131 +623,21 @@ impl HoverTipExt for Stateful<Div> {
                 .absolute()
                 .inset_0(),
         )
-        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-            HoverTipOverlay::clear(cx);
+        .on_mouse_down(MouseButton::Left, {
+            let key = key.clone();
+            move |_, _, cx| HoverTipOverlay::hide(&key, cx)
         })
-        .on_hover(move |hovered, _window, cx| {
+        .on_hover(move |hovered, window, cx| {
             if *hovered {
                 let anchor = bounds.get();
-                if anchor.size.width > px(0.) && anchor.size.height > px(0.) {
-                    HoverTipOverlay::show(key, text.clone(), anchor, t, cx);
+                if !anchor.is_empty() {
+                    HoverTipOverlay::show(key.clone(), build(window, cx), anchor, cx);
                 }
             } else {
-                HoverTipOverlay::hide(key, cx);
+                HoverTipOverlay::hide(&key, cx);
             }
         })
     }
-}
-
-/// Unified modal card enter/exit animation (zero layout shift: opacity + vertical offset only).
-pub fn animate_modal_panel<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-    closing: bool,
-    reduced: bool,
-) -> AnimationElement<E> {
-    let ms = if closing {
-        crate::design::motion::DIALOG_EXIT
-    } else {
-        crate::design::motion::DIALOG
-    };
-    let easing: fn(f32) -> f32 = if closing {
-        crate::design::motion::ease_in_out_cubic
-    } else {
-        crate::design::motion::ease_out_cubic
-    };
-    let anim = Animation::new(crate::design::motion::duration(ms, reduced)).with_easing(easing);
-    el.with_animation(id, anim, move |d, p| {
-        if closing {
-            let drift = if reduced { 0. } else { 5.0 * p };
-            d.relative().top(px(drift)).opacity(1.0 - p)
-        } else {
-            let drift = if reduced { 0. } else { 6.0 * (1.0 - p) };
-            d.relative().top(px(drift)).opacity(p)
-        }
-    })
-}
-
-/// Unified modal backdrop scrim fade-in / fade-out.
-pub fn animate_backdrop<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-    closing: bool,
-    reduced: bool,
-) -> AnimationElement<E> {
-    let ms = if closing {
-        crate::design::motion::DIALOG_EXIT
-    } else {
-        crate::design::motion::DIALOG
-    };
-    let anim =
-        Animation::new(crate::design::motion::duration(ms, reduced)).with_easing(if closing {
-            crate::design::motion::ease_in_out_cubic
-        } else {
-            crate::design::motion::ease_out_cubic
-        });
-    el.with_animation(id, anim, move |d, p| {
-        d.opacity(if closing { 1.0 - p } else { p })
-    })
-}
-
-/// Unified floating popover / menu enter/exit animation.
-pub fn animate_popover_panel<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-    closing: bool,
-    lift_px: f32,
-    reduced: bool,
-) -> AnimationElement<E> {
-    let ms = if closing {
-        crate::design::motion::POPOVER_EXIT
-    } else {
-        crate::design::motion::POPOVER
-    };
-    let easing: fn(f32) -> f32 = if closing {
-        crate::design::motion::ease_in_out_cubic
-    } else {
-        crate::design::motion::ease_out_cubic
-    };
-    let anim = Animation::new(crate::design::motion::duration(ms, reduced)).with_easing(easing);
-    el.with_animation(id, anim, move |d, p| {
-        if closing {
-            let drift = if reduced { 0. } else { lift_px * 0.75 * p };
-            d.relative().top(px(drift)).opacity(1.0 - p)
-        } else {
-            let drift = if reduced { 0. } else { lift_px * (1.0 - p) };
-            d.relative().top(px(drift)).opacity(p)
-        }
-    })
-}
-
-/// Unified toast / notice bar enter/exit animation (rises from bottom on enter, sinks on exit).
-pub fn animate_toast<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-    closing: bool,
-    reduced: bool,
-) -> AnimationElement<E> {
-    let ms = if closing {
-        crate::design::motion::TOAST_EXIT
-    } else {
-        crate::design::motion::TOAST
-    };
-    let easing: fn(f32) -> f32 = if closing {
-        crate::design::motion::ease_in_out_cubic
-    } else {
-        crate::design::motion::ease_out_cubic
-    };
-    let anim = Animation::new(crate::design::motion::duration(ms, reduced)).with_easing(easing);
-    el.with_animation(id, anim, move |d, p| {
-        if closing {
-            let drift = if reduced { 0. } else { 5.0 * p };
-            d.relative().top(px(drift)).opacity(1.0 - p)
-        } else {
-            let drift = if reduced { 0. } else { 6.0 * (1.0 - p) };
-            d.relative().top(px(drift)).opacity(p)
-        }
-    })
 }
 
 /// Auto-hide reveal state for overlay block scrollbars (appear on scroll, delay then fade out).

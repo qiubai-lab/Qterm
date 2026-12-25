@@ -157,8 +157,7 @@ impl Workbench {
         self.marked.abandon();
         self.pasting = None;
         self.cancel_pointer();
-        self.dialogs.clear();
-        self.popover = None;
+        self.clear_overlays(cx);
         self.tab_ui.cancel_edit();
         self.notice = self.env.queue.as_ref().and_then(|q| q.error.clone());
         for pane in self.env.panes.values_mut() {
@@ -261,7 +260,7 @@ impl Workbench {
         env.pause_tools();
         if active {
             self.marked.abandon();
-            self.dialogs.clear();
+            self.clear_overlays(cx);
             self.lock_password.take();
             self.lock_error = None;
             self.notice = None;

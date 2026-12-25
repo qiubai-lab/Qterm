@@ -767,41 +767,21 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        let reduced = cx.reduce_motion();
         let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .when(!closing, |el| {
-                    el.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-                    )
-                })
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "access-log-out"
-                    } else {
-                        "access-log-in"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "access-log-scrim-out"
-            } else {
-                "access-log-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .when(!closing, |el| {
+                el.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                )
+            })
+            .child(panel)
+            .into_any_element()
     }
 }

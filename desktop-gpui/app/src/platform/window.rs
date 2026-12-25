@@ -171,7 +171,7 @@ actions!(
     [
         Preferences,
         NewWorkspace,
-        ShowGuide,
+        ShowAbout,
         QuitDesktop,
         LockWorkspace
     ]
@@ -179,7 +179,7 @@ actions!(
 pub fn setup(cx: &mut App) {
     cx.set_menus([
         Menu::new("Qterm GPUI").items([
-            MenuItem::action("关于 Qterm GPUI", ShowGuide),
+            MenuItem::action("关于 Qterm GPUI", ShowAbout),
             MenuItem::action("设置…", Preferences),
             MenuItem::separator(),
             MenuItem::action("退出 Qterm GPUI", QuitDesktop),
@@ -209,9 +209,9 @@ pub fn bind_menu(element: Stateful<Div>, cx: &mut Context<Workbench>) -> Statefu
                 v.new_workspace(cx)
             }
         }))
-        .on_action(cx.listener(|v, _: &ShowGuide, _, cx| {
+        .on_action(cx.listener(|v, _: &ShowAbout, _, cx| {
             if v.workspace_menu_enabled() {
-                v.guide(cx)
+                v.about(cx)
             }
         }))
         .on_action(cx.listener(|v, _: &LockWorkspace, _, cx| {

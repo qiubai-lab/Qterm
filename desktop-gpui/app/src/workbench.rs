@@ -66,13 +66,13 @@ pub struct Workbench {
     pub active: bool,
     pub access_epoch: u64,
     pub dialogs: Vec<Dialog>,
-    pub closing_dialogs: Vec<(u64, Dialog)>,
-    pub closing_dialog_seq: u64,
+    pub closing_dialogs: Vec<Dialog>,
+    pub overlay_seq: u64,
+    pub scrim: std::rc::Rc<crate::ui::transition::Transition>,
     pub lock_password: crate::dialogs::Field,
     pub lock_error: Option<String>,
     pub popover: Option<crate::popover::Popover>,
-    pub closing_popover: Option<(u64, crate::popover::Popover)>,
-    pub closing_popover_seq: u64,
+    pub closing_popovers: Vec<crate::popover::Popover>,
     pub hover_tip: gpui::Entity<crate::ui::HoverTipOverlay>,
     pub last_pointer: gpui::Point<gpui::Pixels>,
     pub marked: Preedit,
@@ -80,7 +80,7 @@ pub struct Workbench {
     pub caret_scale: f32,
     pub notice: Option<String>,
     pub notice_seq: u64,
-    pub notice_closing: bool,
+    pub notice_motion: crate::ui::transition::Presence<String>,
     pub notice_hovered: bool,
     pub selection: Option<Selection>,
     pub editor_selection: Option<uuid::Uuid>,
@@ -190,16 +190,16 @@ impl Workbench {
             parked: Vec::new(),
             notice,
             notice_seq: 0,
-            notice_closing: false,
+            notice_motion: Default::default(),
             notice_hovered: false,
             dialogs: Vec::new(),
             closing_dialogs: Vec::new(),
-            closing_dialog_seq: 0,
+            overlay_seq: 0,
+            scrim: Default::default(),
             lock_password: crate::dialogs::Field::new("主密码", String::new(), true),
             lock_error: None,
             popover: None,
-            closing_popover: None,
-            closing_popover_seq: 0,
+            closing_popovers: Vec::new(),
             hover_tip,
             last_pointer: gpui::point(gpui::px(80.), gpui::px(56.)),
             marked,
@@ -253,7 +253,6 @@ impl Workbench {
             crate::design::motion::NOTICE_DISMISS_INFO_MS
         };
         self.notice_seq = self.notice_seq.wrapping_add(1);
-        self.notice_closing = false;
         self.notice_hovered = false;
         self.notice = Some(message);
         self.schedule_notice_dismiss(self.notice_seq, delay, cx);
@@ -275,35 +274,22 @@ impl Workbench {
     }
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        if self.notice.is_none() || self.notice_closing {
-            return;
-        }
-        if cx.reduce_motion() {
-            self.notice = None;
-            self.notice_closing = false;
+        if self.notice.take().is_some() {
             self.notice_hovered = false;
             cx.notify();
-            return;
         }
-        let seq = self.notice_seq;
-        self.notice_closing = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(
-                    crate::design::motion::TOAST_EXIT,
-                ))
-                .await;
-            let _ = this.update(cx, |v, cx| {
-                if v.notice_seq == seq && v.notice_closing {
-                    v.notice = None;
-                    v.notice_closing = false;
-                    v.notice_hovered = false;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+    }
+
+    /// A locked or different environment must not retain outgoing surfaces.
+    pub fn clear_overlays(&mut self, cx: &mut Context<Self>) {
+        self.overlay_seq = self.overlay_seq.wrapping_add(1);
+        self.dialogs.clear();
+        self.closing_dialogs.clear();
+        self.scrim = Default::default();
+        self.popover = None;
+        self.closing_popovers.clear();
+        self.notice_motion = Default::default();
+        crate::ui::clear_hover_tip(cx);
     }
 
     pub fn cancel_pointer(&mut self) {

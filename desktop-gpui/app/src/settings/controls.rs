@@ -1,4 +1,5 @@
 //! Reusable compact GPUI controls for the System Settings dialog.
+use crate::ui::HoverTipExt;
 use crate::{
     dialogs::Field,
     theme::{Theme, mono},
@@ -270,7 +271,7 @@ impl Workbench {
             .aria_label(field.label.clone())
             .when(a11y, |d| d.aria_value(field.value().to_owned()))
             .when(active && editable, |d| d.aria_active_descendant())
-            .tooltip(crate::ui::tip(field.value().to_owned(), t))
+            .hover_tip(field.value().to_owned(), t)
             .flex_1()
             .min_w_0()
             .h(px(crate::design::size::CONTROL_MD))

@@ -1,8 +1,9 @@
 use super::paint::{GridBox, Paint};
 use crate::design::{self, Header};
+use crate::ui::HoverTipExt;
 use crate::{
     theme::mono,
-    ui::{icon, tool},
+    ui::{icon, tool, transition},
     workbench::Workbench,
     workspace::model::Action,
 };
@@ -130,6 +131,7 @@ impl Workbench {
                     .id(SharedString::from(format!("{id}-target")))
                     .role(Role::Button)
                     .aria_label("选择终端连接")
+                    .children(self.guide_anchor("connection", active))
                     .flex()
                     .items_center()
                     .gap(px(design::space::XS))
@@ -185,7 +187,7 @@ impl Workbench {
                                     .id(SharedString::from(format!("{id}-endpoint")))
                                     .role(Role::Button)
                                     .aria_label("查看主机概要")
-                                    .tooltip(crate::ui::tip("查看主机概要并复制地址", t))
+                                    .hover_tip("查看主机概要并复制地址", t)
                                     .h(px(20.))
                                     .px(px(5.))
                                     .rounded(px(design::radius::SM))
@@ -251,7 +253,7 @@ impl Workbench {
                             div()
                                 .flex_shrink_0()
                                 .id(SharedString::from(format!("osc-{id}")))
-                                .tooltip(move |_, cx| {
+                                .hover_tip_view(move |_, cx| {
                                     cx.new(|_| super::protocol::ProtocolTooltip {
                                         osc7_enabled: osc_enabled,
                                         directory: cwd_for_tip.clone(),
@@ -301,7 +303,7 @@ impl Workbench {
                         )
                     }),
             )
-            .child(actions);
+            .child(actions.children(self.guide_anchor("actions", active)));
 
         let view = cx.weak_entity();
         let font_size = self.env.settings.appearance.terminal_font_size.pixels();
@@ -434,152 +436,168 @@ impl Workbench {
                 }
             }))
             .child(header);
-        if active && let Some(f) = &self.pasting {
+        let pane = self.env.panes.get(id);
+        let reduced = cx.reduce_motion();
+        let paste = self.pasting.as_ref().filter(|_| active).map(|f| f.label());
+        if let Some((label, motion)) =
+            pane.and_then(|p| p.paste_motion.frame(paste, transition::BANNER, reduced))
+        {
             body = body.child(
-                tool("paste-progress", "close", f.label(), t, true)
-                    .absolute()
-                    .bottom_1()
-                    .right_1()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.pasting = None;
-                        cx.notify()
-                    })),
+                motion.apply(
+                    tool("paste-progress", "close", label, t, true)
+                        .absolute()
+                        .bottom(px(4. - motion.offset))
+                        .right_1()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.pasting = None;
+                            cx.notify()
+                        })),
+                ),
             );
         }
-        if let Some((query, range)) = search {
+        if let Some(((query, range, results), motion)) = pane.and_then(|p| {
+            p.search_motion.frame(
+                search.map(|(text, range)| (text, range, results)),
+                transition::PICKER,
+                reduced,
+            )
+        }) {
+            let focused = focused && !motion.closing;
             let block = id.to_owned();
             let search_view = cx.weak_entity();
             let focus_search = block.clone();
             let search_width = design::SEARCH_WIDTH.min((width - 16.).max(0.));
             body = body.child(
-                div()
-                    .id(SharedString::from(format!("search-box-{id}")))
-                    .role(Role::TextInput)
-                    .aria_label("搜索终端输出")
-                    .aria_value(query.clone())
-                    .absolute()
-                    .top(px(5.))
-                    .left(px((width - search_width) / 2.))
-                    .w(px(search_width))
-                    .border_1()
-                    .border_color(rgb(if focused { t.focus } else { t.border }))
-                    .rounded(px(8.))
-                    .shadow(t.floating_shadow())
-                    .occlude()
-                    .cursor_text()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, _, _, cx| {
-                            v.change(Action::Focus(focus_search.clone()), cx);
-                            cx.stop_propagation()
-                        }),
-                    )
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .px_2()
-                    .text_size(px(11.))
-                    .h(px(design::SEARCH_HEIGHT))
-                    .flex_shrink_0()
-                    .bg(rgb(t.raised))
-                    .child(icon("search", 14., t.muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .overflow_hidden()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .flex()
-                                    .justify_end()
-                                    .child(query[..range.start].to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .when(focused, |d| d.bg(rgb(t.selection)))
-                                    .child(query[range.clone()].to_owned()),
-                            )
-                            .when(focused, |d| {
-                                d.child(
+                motion.apply(
+                    div()
+                        .id(SharedString::from(format!("search-box-{id}")))
+                        .role(Role::TextInput)
+                        .aria_label("搜索终端输出")
+                        .aria_value(query.clone())
+                        .absolute()
+                        .top(px(5. - motion.offset))
+                        .left(px((width - search_width) / 2.))
+                        .w(px(search_width))
+                        .border_1()
+                        .border_color(rgb(if focused { t.focus } else { t.border }))
+                        .rounded(px(8.))
+                        .shadow(t.floating_shadow())
+                        .occlude()
+                        .cursor_text()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |v, _, _, cx| {
+                                v.change(Action::Focus(focus_search.clone()), cx);
+                                cx.stop_propagation()
+                            }),
+                        )
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .px_2()
+                        .text_size(px(11.))
+                        .h(px(design::SEARCH_HEIGHT))
+                        .flex_shrink_0()
+                        .bg(rgb(t.raised))
+                        .child(icon("search", 14., t.muted))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .overflow_hidden()
+                                .child(
                                     div()
-                                        .text_color(rgb(t.accent))
-                                        .child(self.marked.to_string()),
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .flex()
+                                        .justify_end()
+                                        .child(query[..range.start].to_owned()),
                                 )
-                            })
-                            .when(focused, |row| {
-                                row.child(
-                                    canvas(
-                                        move |bounds, _, cx| {
-                                            let _ = search_view
-                                                .update(cx, |v, _| v.caret = Some(bounds));
-                                        },
-                                        move |bounds, _, window, _| {
-                                            window.paint_quad(fill(bounds, rgb(t.accent)));
-                                        },
-                                    )
-                                    .w(px(1.))
-                                    .h(px(16.))
-                                    .flex_shrink_0(),
+                                .child(
+                                    div()
+                                        .when(focused, |d| d.bg(rgb(t.selection)))
+                                        .child(query[range.clone()].to_owned()),
                                 )
-                            })
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(query[range.end..].to_owned()),
-                            )
-                            .when(
-                                query.is_empty() && (!focused || self.marked.is_empty()),
-                                |d| {
+                                .when(focused, |d| {
                                     d.child(
                                         div()
-                                            .text_color(rgb(t.muted))
-                                            .truncate()
-                                            .child("查找终端输出"),
+                                            .text_color(rgb(t.accent))
+                                            .child(self.marked.to_string()),
                                     )
-                                },
-                            ),
-                    )
-                    .when(layout.show_count, |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(t.muted))
-                                .child(format!("{}/{}", results.0, results.1)),
+                                })
+                                .when(focused, |row| {
+                                    row.child(
+                                        canvas(
+                                            move |bounds, _, cx| {
+                                                let _ = search_view
+                                                    .update(cx, |v, _| v.caret = Some(bounds));
+                                            },
+                                            move |bounds, _, window, _| {
+                                                window.paint_quad(fill(bounds, rgb(t.accent)));
+                                            },
+                                        )
+                                        .w(px(1.))
+                                        .h(px(16.))
+                                        .flex_shrink_0(),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(query[range.end..].to_owned()),
+                                )
+                                .when(
+                                    query.is_empty() && (!focused || self.marked.is_empty()),
+                                    |d| {
+                                        d.child(
+                                            div()
+                                                .text_color(rgb(t.muted))
+                                                .truncate()
+                                                .child("查找终端输出"),
+                                        )
+                                    },
+                                ),
                         )
-                    })
-                    .children(
-                        [("back", -1), ("forward", 1), ("close", 0)].map(|(name, d)| {
-                            let block = block.clone();
-                            tool(format!("search-{block}-{name}"), name, "", t, false).on_click(
-                                cx.listener(move |v, _, _, cx| {
-                                    v.change(Action::Focus(block.clone()), cx);
-                                    if d == 0 {
-                                        v.toggle_search(cx)
-                                    } else {
-                                        v.find(d)
-                                    }
-                                }),
+                        .when(layout.show_count, |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(t.muted))
+                                    .child(format!("{}/{}", results.0, results.1)),
                             )
-                        }),
-                    )
-                    .with_animation(
-                        SharedString::from(format!("search-in-{id}")),
-                        Animation::new(std::time::Duration::from_millis(
-                            crate::design::motion::POPOVER,
-                        ))
-                        .with_easing(crate::design::motion::ease_out_cubic),
-                        |d, p| d.relative().top(px(-4.0 * (1.0 - p))).opacity(p),
-                    ),
+                        })
+                        .children(
+                            [("back", -1), ("forward", 1), ("close", 0)].map(|(name, d)| {
+                                let block = block.clone();
+                                tool(format!("search-{block}-{name}"), name, "", t, false).on_click(
+                                    cx.listener(move |v, _, _, cx| {
+                                        v.change(Action::Focus(block.clone()), cx);
+                                        if d == 0 {
+                                            v.toggle_search(cx)
+                                        } else {
+                                            v.find(d)
+                                        }
+                                    }),
+                                )
+                            }),
+                        ),
+                ),
             );
         }
-        if phase != Phase::Ready {
-            body = body.child(self.phase_view(id, phase, cx));
+        let status = match pane {
+            Some(p) => p.phase_motion.frame(
+                (phase != Phase::Ready).then_some(phase),
+                transition::BANNER,
+                reduced,
+            ),
+            None => Some((phase, transition::Frame::VISIBLE)),
+        };
+        if let Some((phase, motion)) = status {
+            body = body.child(self.phase_view(id, phase, motion, cx));
         }
         panel
             .child(body)
@@ -626,7 +644,13 @@ impl Workbench {
         self.show(dialog, cx);
     }
 
-    pub(crate) fn phase_view(&self, id: &str, phase: Phase, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn phase_view(
+        &self,
+        id: &str,
+        phase: Phase,
+        motion: transition::Frame,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = self.theme();
         let ended = phase.ended();
         let (tone, glyph, message, verify_prompt) = match phase {
@@ -659,24 +683,27 @@ impl Workbench {
             );
         }
         let block = id.to_owned();
-        bar.child(
-            tool(
-                format!("{id}-reconnect"),
-                if ended { "refresh" } else { "disconnect" },
-                if ended { "重连" } else { "取消" },
-                t,
-                false,
+        motion
+            .apply(
+                bar.bottom(px(design::space::MD - motion.offset)).child(
+                    tool(
+                        format!("{id}-reconnect"),
+                        if ended { "refresh" } else { "disconnect" },
+                        if ended { "重连" } else { "取消" },
+                        t,
+                        false,
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.change(Action::Focus(block.clone()), cx);
+                        if ended {
+                            v.restart(cx)
+                        } else {
+                            v.cancel_connection(cx);
+                        }
+                    })),
+                ),
             )
-            .on_click(cx.listener(move |v, _, _, cx| {
-                v.change(Action::Focus(block.clone()), cx);
-                if ended {
-                    v.restart(cx)
-                } else {
-                    v.cancel_connection(cx);
-                }
-            })),
-        )
-        .into_any_element()
+            .into_any_element()
     }
 }
 

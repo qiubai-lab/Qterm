@@ -132,8 +132,7 @@ impl Workbench {
                 cx.notify();
             }
             "escape" if self.notice.is_some() => {
-                self.notice = None;
-                cx.notify();
+                self.dismiss_notice(cx);
             }
             "escape" if self.close_active_preview(cx) => {}
             "c" if accel && self.copy(cx) => {}

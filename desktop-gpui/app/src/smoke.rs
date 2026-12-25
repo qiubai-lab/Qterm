@@ -12,8 +12,11 @@ mod accessibility;
 mod closing;
 mod drag;
 mod editor;
+mod guide;
+mod key_generation;
 mod layout_stability;
 pub mod metrics;
+mod motion;
 mod notifications;
 mod parity;
 mod picker;
@@ -22,6 +25,7 @@ pub mod profile;
 mod realms;
 mod resize;
 mod server;
+mod server_editor;
 mod ssh;
 mod tui;
 #[cfg(all(windows, feature = "windows-ime-probe"))]
@@ -75,6 +79,9 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         return;
     }
     let validation = match mode.as_str() {
+        "motion" => Some(motion::exercise(handle, &this, cx).await),
+        "guide" => Some(guide::exercise(handle, &this, cx).await),
+        "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),
         "parity" => Some(parity::exercise(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
         "picker" | "picker-error" => {
@@ -83,6 +90,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "accessibility" => Some(accessibility::exercise(handle, &this, cx).await),
         "drag" => Some(drag::exercise(handle, &this, cx).await),
         "resize" => Some(resize::exercise(handle, &this, cx).await),
+        "server-editor" => Some(server_editor::exercise(handle, &this, cx).await),
         "tui" => Some(tui::exercise(handle, &this, cx).await),
         #[cfg(all(windows, feature = "windows-ime-probe"))]
         "windows-ime" => Some(windows_ime::exercise(handle, &this, cx).await),

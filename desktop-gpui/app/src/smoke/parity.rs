@@ -1,6 +1,6 @@
 //! Desktop interaction regression probe, confined to the --smoke window.
 use super::{Workbench, model, tui};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use gpui::{AnyWindowHandle, AsyncApp, EntityInputHandler, Keystroke, WeakEntity};
 use qterm_core::domain::workspace::SplitDirection;
 use std::time::Duration;
@@ -102,10 +102,26 @@ pub(super) async fn exercise(
     view.update(cx, |v, cx| {
         v.rename_tab(v.env.doc.active_workspace_id.clone(), cx)
     })?;
+    let caret_x = |cx: &mut AsyncApp| {
+        view.update(cx, |v, _| v.tab_ui.caret().map(|b| f32::from(b.center().x)))?
+            .context("missing tab rename caret")
+    };
     frame(cx).await;
+    key("backspace", cx)?;
+    frame(cx).await;
+    let center = caret_x(cx)?;
     handle.update(cx, |_, w, cx| {
         view.update(cx, |v, cx| v.replace_text_in_range(None, "开发环境", w, cx))
     })??;
+    frame(cx).await;
+    let right = caret_x(cx)?;
+    key("home", cx)?;
+    frame(cx).await;
+    let left = caret_x(cx)?;
+    ensure!(
+        left < center && center < right && ((left + right) / 2. - center).abs() <= 1.,
+        "tab name shifted off center during rename"
+    );
     key("enter", cx)?;
     ensure!(
         view.update(cx, |v, _| model::current(&v.env.doc).name == "开发环境")?,

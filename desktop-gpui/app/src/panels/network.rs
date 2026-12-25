@@ -299,7 +299,7 @@ impl Workbench {
         };
         match parsed {
             Ok((block_id, id, input)) => {
-                self.dialogs.pop();
+                self.close_top_dialog(cx);
                 self.network_request(&block_id, Command::Save { input, id }, cx);
             }
             Err(()) => cx.notify(),

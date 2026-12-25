@@ -1,8 +1,8 @@
 //! Anchored floating popover menus for target pickers, tab menus, and terminal context menus.
 use crate::{
-    design::{Type, Typography, motion, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     theme::mono,
-    ui::icon,
+    ui::{icon, transition},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -18,10 +18,12 @@ pub struct PopoverItem {
     pub danger: bool,
     pub divider_before: bool,
     pub section_before: Option<String>,
-    pub run: Callback,
+    run: Option<Callback>,
 }
 
 pub struct Popover {
+    layer_id: u64,
+    transition: transition::Transition,
     pub picker: Option<crate::picker::ConnectionPicker>,
     pub title: Option<String>,
     pub anchor: Point<Pixels>,
@@ -34,6 +36,8 @@ pub struct Popover {
 impl Popover {
     pub fn new(anchor: Point<Pixels>) -> Self {
         Self {
+            layer_id: 0,
+            transition: Default::default(),
             picker: None,
             title: None,
             anchor,
@@ -68,7 +72,7 @@ impl Popover {
             danger: false,
             divider_before: false,
             section_before: None,
-            run: Box::new(run),
+            run: Some(Box::new(run)),
         });
         self
     }
@@ -88,7 +92,7 @@ impl Popover {
             danger: false,
             divider_before: false,
             section_before: None,
-            run: Box::new(run),
+            run: Some(Box::new(run)),
         });
         self
     }
@@ -169,7 +173,7 @@ pub fn clamp_origin(
 }
 
 impl Workbench {
-    pub fn open_popover(&mut self, popover: Popover, cx: &mut Context<Self>) {
+    pub fn open_popover(&mut self, mut popover: Popover, cx: &mut Context<Self>) {
         if self.env.locked || (popover.items.is_empty() && popover.picker.is_none()) {
             return;
         }
@@ -178,46 +182,43 @@ impl Workbench {
         self.tab_ui.cancel_edit();
         self.report_focus(false);
         crate::ui::clear_hover_tip(cx);
-        self.closing_popover = None;
+        self.retire_popover(cx);
+        self.overlay_seq = self.overlay_seq.wrapping_add(1);
+        popover.layer_id = self.overlay_seq;
         self.popover = Some(popover);
         cx.notify();
     }
 
+    pub(crate) fn retire_popover(&mut self, cx: &Context<Self>) {
+        if let Some(mut pop) = self.popover.take()
+            && !cx.reduce_motion()
+            && !pop.transition.hidden()
+        {
+            for item in &mut pop.items {
+                item.run = None;
+            }
+            self.closing_popovers.push(pop);
+        }
+    }
+
     pub fn close_popover(&mut self, cx: &mut Context<Self>) {
-        if let Some(pop) = self.popover.take() {
+        if self.popover.is_some() {
+            self.retire_popover(cx);
             self.marked.abandon();
             self.report_focus(self.active);
-            if !cx.reduce_motion() {
-                self.closing_popover_seq = self.closing_popover_seq.wrapping_add(1);
-                let seq = self.closing_popover_seq;
-                self.closing_popover = Some((seq, pop));
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(
-                            crate::design::motion::POPOVER_EXIT,
-                        ))
-                        .await;
-                    let _ = this.update(cx, |v, cx| {
-                        if v.closing_popover.as_ref().is_some_and(|(id, _)| *id == seq) {
-                            v.closing_popover = None;
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
-            }
+            crate::ui::clear_hover_tip(cx);
             cx.notify();
         }
     }
 
     fn execute_popover(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut pop) = self.popover.take() else {
-            return;
-        };
-        self.marked.abandon();
-        self.report_focus(self.active);
-        if index < pop.items.len() {
-            let run = pop.items.remove(index).run;
+        let run = self
+            .popover
+            .as_mut()
+            .and_then(|pop| pop.items.get_mut(index))
+            .and_then(|item| item.run.take());
+        self.close_popover(cx);
+        if let Some(run) = run {
             run(self, window, cx);
         }
         self.last_input = Instant::now();
@@ -256,43 +257,54 @@ impl Workbench {
         true
     }
 
-    pub fn popover_view(&self, viewport: Size<Pixels>, cx: &mut Context<Self>) -> AnyElement {
-        let Some(pop) = &self.popover else {
-            return div().into_any_element();
-        };
-        self.render_popover(pop, viewport, cx)
-    }
-
-    pub fn closing_popover_view(
-        &self,
+    pub(crate) fn popover_layers(
+        &mut self,
         viewport: Size<Pixels>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some((seq, pop)) = &self.closing_popover else {
-            return div().into_any_element();
-        };
-        let reduced = cx.reduce_motion();
-        let exit_id = SharedString::from(format!("popover-exit-{seq}"));
-        let content = self.render_popover(pop, viewport, cx);
-        crate::ui::animate_popover_panel(
-            div().absolute().inset_0().child(content),
-            exit_id,
-            true,
-            -3.0,
-            reduced,
-        )
-        .into_any_element()
+    ) -> (Vec<AnyElement>, Vec<AnyElement>) {
+        let mut below = Vec::new();
+        let mut above = Vec::new();
+        for (pop, active) in self
+            .closing_popovers
+            .iter()
+            .map(|p| (p, false))
+            .chain(self.popover.iter().map(|p| (p, true)))
+        {
+            let timing = if pop.picker.is_some() {
+                transition::PICKER
+            } else {
+                transition::MENU
+            };
+            if let Some(frame) = pop.transition.frame(active, timing, cx.reduce_motion()) {
+                let content = self.render_popover(pop, viewport, frame.offset, cx);
+                let layer = Self::overlay_layer(pop.layer_id, frame, content, cx);
+                // A menu opened by a dialog belongs above it. A menu which
+                // launched a new dialog must never block the new dialog.
+                if self
+                    .dialogs
+                    .last()
+                    .is_some_and(|d| d.layer_id > pop.layer_id)
+                {
+                    below.push(layer);
+                } else {
+                    above.push(layer);
+                }
+            }
+        }
+        self.closing_popovers.retain(|p| !p.transition.hidden());
+        (below, above)
     }
 
     fn render_popover(
         &self,
         pop: &Popover,
         viewport: Size<Pixels>,
+        offset: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
         if let Some(picker) = &pop.picker {
-            return self.picker_view(picker, pop.anchor, viewport, cx);
+            return self.picker_view(picker, pop.anchor, viewport, offset, cx);
         }
         let height = pop.estimated_height().min(f32::from(viewport.height) - 16.);
         let origin = clamp_origin(pop.anchor, pop.width, height, viewport);
@@ -469,7 +481,7 @@ impl Workbench {
             .role(Role::Menu)
             .absolute()
             .left(origin.x)
-            .top(origin.y)
+            .top(origin.y - px(offset))
             .w(px(pop.width))
             .max_h(px(height))
             .flex()
@@ -501,9 +513,6 @@ impl Workbench {
         }
         card = card.child(list);
 
-        let reduced = cx.reduce_motion();
-        let enter_duration = motion::duration(motion::POPOVER, reduced);
-        let top_y = origin.y;
         div()
             .id("popover-backdrop")
             .occlude()
@@ -517,14 +526,7 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.close_popover(cx)),
             )
-            .child(card.with_animation(
-                "menu-in",
-                Animation::new(enter_duration).with_easing(motion::ease_out_cubic),
-                move |d, p| {
-                    let lift = if reduced { 0. } else { -5.0 * (1. - p) };
-                    d.top(top_y + px(lift)).opacity(p)
-                },
-            ))
+            .child(card)
             .into_any_element()
     }
 }

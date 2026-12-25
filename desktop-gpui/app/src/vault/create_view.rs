@@ -167,14 +167,14 @@ impl Workbench {
         let gen_title = match &mgr.private_key_draft {
             Some(PrivateKeyDraft::Generated { algorithm, .. }) => {
                 format!(
-                    "已生成 {} 私钥",
+                    "将生成 {} 私钥",
                     PrivateKeyDraft::algorithm_label(*algorithm)
                 )
             }
             _ => "生成新私钥".to_owned(),
         };
         let gen_sub = if gen_selected {
-            "尚未保存，点击可重新生成"
+            "保存时生成，点击可修改配置"
         } else {
             "支持 Ed25519 与 ECDSA P-256/P-384/P-521"
         };
@@ -214,7 +214,7 @@ impl Workbench {
                         div()
                             .text_size(px(10.))
                             .text_color(rgb(t.dim))
-                            .child("选择本地私钥文件，或在安全的 Rust 后端生成新密钥。"),
+                            .child("选择本地私钥文件，或配置要生成的新密钥。"),
                     ),
             );
 

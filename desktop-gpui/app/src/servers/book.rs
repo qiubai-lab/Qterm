@@ -130,11 +130,11 @@ impl Workbench {
             })
             .map(|e| e.id)
         {
-            self.dialogs.pop();
+            self.close_top_dialog(cx);
             self.switch(env_id, cx);
             return;
         }
-        self.dialogs.pop();
+        self.close_top_dialog(cx);
         self.login_form(origin, cx);
     }
 

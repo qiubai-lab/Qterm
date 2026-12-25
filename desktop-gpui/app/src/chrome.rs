@@ -120,7 +120,7 @@ impl Workbench {
             .h(px(size::TITLEBAR))
             .flex_shrink_0()
             .bg(rgb(t.chrome))
-            .border_b_1()
+            .border_b(px(size::TITLEBAR_DIVIDER))
             .border_color(rgb(t.subtle))
             .child(
                 titlebar_drag_region()
@@ -272,6 +272,7 @@ impl Workbench {
                     .role(Role::Button)
                     .aria_label(label)
                     .aria_toggled(active.into())
+                    .children(self.guide_anchor(id, true))
                     .when(locked, |d| d.hover_tip("解锁后可用", t))
                     .border_1()
                     .border_color(if active {

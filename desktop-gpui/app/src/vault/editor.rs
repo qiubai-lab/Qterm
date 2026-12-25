@@ -60,7 +60,7 @@ pub struct CredentialManager {
     pub public_key_loading: Option<String>,
     pub busy: bool,
     pub feedback: Option<(String, bool)>,
-    pub stage_seq: u64,
+    pub pages: crate::ui::transition::Switch<CredentialView>,
     pub stage_dir: f32,
     pub active_field: Option<usize>,
     pub instance: uuid::Uuid,
@@ -98,7 +98,7 @@ impl CredentialManager {
             public_key_loading: None,
             busy: false,
             feedback: None,
-            stage_seq: 0,
+            pages: Default::default(),
             stage_dir: 0.0,
             active_field: None,
             instance: uuid::Uuid::new_v4(),
@@ -127,7 +127,6 @@ impl CredentialManager {
             Some(p) if index < p => -1.0,
             _ => 1.0,
         };
-        self.stage_seq = self.stage_seq.wrapping_add(1);
         self.view = CredentialView::Detail(index);
         self.rename_field = None;
         self.active_field = None;
@@ -143,7 +142,6 @@ impl CredentialManager {
 
     pub fn start_create(&mut self, kind: Kind) {
         self.stage_dir = 1.0;
-        self.stage_seq = self.stage_seq.wrapping_add(1);
         self.name_field = Field::new("凭证名称", String::new(), false).required();
         self.secret_field = Field::new("密码", String::new(), true).required();
         self.passphrase_field = Field::new("私钥口令（可选）", String::new(), true);

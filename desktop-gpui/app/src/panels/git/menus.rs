@@ -2,9 +2,10 @@ use super::Action;
 use super::*;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
+    panels::folder_navigation::FolderNavigation,
     popover::Popover,
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge, tool, tool_with_hint},
 };
 use gpui::{prelude::*, *};
 use qterm_protocol::git::{GitBranchDto, GitBranchKindDto, GitCommitDto};
@@ -22,8 +23,7 @@ pub struct GitRepoDialog {
     pub is_local: bool,
     pub init_mode: bool,
     pub current_path: String,
-    pub history: Vec<String>,
-    pub forward: Vec<String>,
+    navigation: FolderNavigation,
     pub entries: Vec<FolderEntry>,
     pub selected: Option<usize>,
     pub loading: bool,
@@ -832,8 +832,7 @@ impl Workbench {
                 is_local,
                 init_mode,
                 current_path: initial_path.clone(),
-                history: Vec::new(),
-                forward: Vec::new(),
+                navigation: FolderNavigation::default(),
                 entries: Vec::new(),
                 selected: None,
                 loading: true,
@@ -887,6 +886,7 @@ impl Workbench {
                 repo.loading = false;
                 match result {
                     Ok(dir) => {
+                        repo.navigation.arrived(&repo.current_path, &dir.path);
                         repo.current_path = dir.path.clone();
                         repo.selected = None;
                         repo.load_error = None;
@@ -920,18 +920,13 @@ impl Workbench {
         .detach();
     }
 
-    fn browse_git_folder(&mut self, path: String, push_history: bool, cx: &mut Context<Self>) {
+    fn browse_git_folder(&mut self, path: String, cx: &mut Context<Self>) {
         let Some(dialog) = self.dialogs.last_mut() else {
             return;
         };
         let Some(repo) = dialog.git_repo_dialog.as_mut() else {
             return;
         };
-        if push_history && !repo.current_path.is_empty() && repo.current_path != path {
-            let prev = repo.current_path.clone();
-            repo.history.push(prev);
-            repo.forward.clear();
-        }
         repo.loading = true;
         repo.load_error = None;
         repo.selected = None;
@@ -945,57 +940,6 @@ impl Workbench {
         }
         cx.notify();
         self.load_git_folder_browser(block_id, path, req_id, cx);
-    }
-
-    fn git_folder_back(&mut self, cx: &mut Context<Self>) {
-        let target = self
-            .dialogs
-            .last_mut()
-            .and_then(|d| d.git_repo_dialog.as_mut())
-            .and_then(|repo| {
-                let prev = repo.history.pop()?;
-                if !repo.current_path.is_empty() {
-                    repo.forward.push(repo.current_path.clone());
-                }
-                Some(prev)
-            });
-        if let Some(path) = target {
-            self.browse_git_folder(path, false, cx);
-        }
-    }
-
-    fn git_folder_forward(&mut self, cx: &mut Context<Self>) {
-        let target = self
-            .dialogs
-            .last_mut()
-            .and_then(|d| d.git_repo_dialog.as_mut())
-            .and_then(|repo| {
-                let next = repo.forward.pop()?;
-                if !repo.current_path.is_empty() {
-                    repo.history.push(repo.current_path.clone());
-                }
-                Some(next)
-            });
-        if let Some(path) = target {
-            self.browse_git_folder(path, false, cx);
-        }
-    }
-
-    fn git_folder_up(&mut self, cx: &mut Context<Self>) {
-        let target = self
-            .dialogs
-            .last()
-            .and_then(|d| d.git_repo_dialog.as_ref())
-            .and_then(|repo| {
-                if repo.current_path.is_empty() {
-                    return None;
-                }
-                let up = crate::panels::files::parent(&repo.current_path);
-                (up != repo.current_path).then_some(up)
-            });
-        if let Some(path) = target {
-            self.browse_git_folder(path, true, cx);
-        }
     }
 
     pub(crate) fn submit_git_repo_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1012,7 +956,7 @@ impl Workbench {
             .unwrap_or_default();
         // If user edited the path bar to a different directory, Enter navigates into it first.
         if !typed.is_empty() && typed != repo.current_path {
-            self.browse_git_folder(typed, true, cx);
+            self.browse_git_folder(typed, cx);
             return;
         }
         self.confirm_git_repo_dialog(window, cx);
@@ -1112,33 +1056,6 @@ impl Workbench {
             );
 
         // 2. Navigation + Editable Path Bar (reusing Files block design)
-        let can_back = !repo.history.is_empty();
-        let can_forward = !repo.forward.is_empty();
-        let can_up = !repo.current_path.is_empty()
-            && crate::panels::files::parent(&repo.current_path) != repo.current_path;
-        let nav_btn =
-            |btn_id: &'static str, icon_name: &'static str, label: &'static str, enabled: bool| {
-                div()
-                    .id(btn_id)
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .hover_tip(label, t)
-                    .size(px(size::CONTROL_SM))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .rounded(px(radius::SM))
-                    .border_1()
-                    .border_color(transparent_black())
-                    .when(!enabled, |d| d.opacity(opacity::DISABLED))
-                    .when(enabled, |d| {
-                        d.cursor_pointer()
-                            .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
-                    })
-                    .child(icon(icon_name, size::ICON_XS, t.muted))
-            };
-
         let range = field.range();
         let entity = cx.weak_entity();
         let mut input_content = div()
@@ -1200,22 +1117,14 @@ impl Workbench {
             .flex()
             .items_center()
             .gap(px(space::XS))
-            .child(
-                nav_btn("git-folder-back", "back", "后退", can_back).when(can_back, |d| {
-                    d.on_click(cx.listener(|v, _, _, cx| v.git_folder_back(cx)))
-                }),
-            )
-            .child(
-                nav_btn("git-folder-forward", "forward", "前进", can_forward)
-                    .when(can_forward, |d| {
-                        d.on_click(cx.listener(|v, _, _, cx| v.git_folder_forward(cx)))
-                    }),
-            )
-            .child(
-                nav_btn("git-folder-up", "up", "上一级目录", can_up).when(can_up, |d| {
-                    d.on_click(cx.listener(|v, _, _, cx| v.git_folder_up(cx)))
-                }),
-            )
+            .children(repo.navigation.buttons(
+                "git-folder-",
+                &repo.current_path,
+                repo.loading,
+                t,
+                cx,
+                Self::browse_git_folder,
+            ))
             .child(
                 div()
                     .id("git-repo-path-input")
@@ -1283,22 +1192,23 @@ impl Workbench {
                                         cx.stop_propagation()
                                     })
                                     .on_click(cx.listener(move |v, _, _, cx| {
-                                        v.browse_git_folder(go_path.clone(), true, cx);
+                                        v.browse_git_folder(go_path.clone(), cx);
                                     }))
                             })
                             .child(icon("forward", size::ICON_XS, t.accent))
                     }),
             )
             .child(
-                nav_btn("git-folder-refresh", "refresh", "刷新目录", !repo.loading).when(
-                    !repo.loading,
-                    |d| {
+                tool_with_hint("git-folder-refresh", "refresh", "", t, false, "刷新目录")
+                    .when(repo.loading, |d| {
+                        d.opacity(opacity::DISABLED).cursor(CursorStyle::Arrow)
+                    })
+                    .when(!repo.loading, |d| {
                         let refresh_path = repo.current_path.clone();
                         d.on_click(cx.listener(move |v, _, _, cx| {
-                            v.browse_git_folder(refresh_path.clone(), false, cx);
+                            v.browse_git_folder(refresh_path.clone(), cx);
                         }))
-                    },
-                ),
+                    }),
             );
 
         // 3. Column Header (matching Files block & screenshot)
@@ -1367,7 +1277,7 @@ impl Workbench {
                         false,
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        v.browse_git_folder(retry_path.clone(), false, cx);
+                        v.browse_git_folder(retry_path.clone(), cx);
                     })),
                 )
                 .into_any_element()
@@ -1471,7 +1381,7 @@ impl Workbench {
                                 )
                                 .on_click(cx.listener(move |v, ev: &ClickEvent, _, cx| {
                                     if ev.click_count() >= 2 {
-                                        v.browse_git_folder(open_path.clone(), true, cx);
+                                        v.browse_git_folder(open_path.clone(), cx);
                                     } else if let Some(dialog) = v.dialogs.last_mut()
                                         && let Some(r) = dialog.git_repo_dialog.as_mut()
                                     {
@@ -1604,42 +1514,22 @@ impl Workbench {
             .child(footnote)
             .child(footer);
 
-        let reduced = cx.reduce_motion();
         let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .when(!closing, |el| {
-                    el.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-                    )
-                })
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "git-repo-dialog-out"
-                    } else {
-                        "git-repo-dialog-in"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "git-repo-scrim-out"
-            } else {
-                "git-repo-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .when(!closing, |el| {
+                el.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                )
+            })
+            .child(panel)
+            .into_any_element()
     }
 }

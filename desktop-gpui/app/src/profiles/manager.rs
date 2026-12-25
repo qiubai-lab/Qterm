@@ -72,7 +72,7 @@ pub struct ConnectionEditor {
     pub editing_id: Option<String>,
     pub tab: EditorTab,
     pub tab_dir: f32,
-    pub tab_seq: u64,
+    pub pages: crate::ui::transition::Switch<EditorTab>,
     pub fields: [Field; 4], // 0: name, 1: host, 2: port, 3: username
     pub active_field: Option<usize>,
     pub filter: Field,
@@ -102,7 +102,7 @@ impl ConnectionEditor {
             editing_id: None,
             tab: EditorTab::Basic,
             tab_dir: 0.0,
-            tab_seq: 0,
+            pages: Default::default(),
             fields: blank_fields(),
             active_field: Some(0),
             filter: Field::new("查找连接", String::new(), false),
@@ -173,7 +173,6 @@ impl ConnectionEditor {
         } else {
             -1.0
         };
-        self.tab_seq = self.tab_seq.wrapping_add(1);
         self.tab = next;
         self.active_field = (next == EditorTab::Basic).then_some(0);
     }

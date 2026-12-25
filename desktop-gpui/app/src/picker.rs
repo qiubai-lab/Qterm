@@ -1,10 +1,10 @@
 //! One target selector for terminal, files, Git and forwarding. Profiles come from
 //! the active environment. A delayed directory response may only decorate its own picker.
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     dialogs::{Dialog, Field},
     popover::{Popover, clamp_origin},
-    ui::{HoverTipExt, icon},
+    ui::{HoverTipExt, icon, transition},
     workbench::Workbench,
     workspace::model,
 };
@@ -32,6 +32,7 @@ pub struct HostInfoDialog {
     pub can_disconnect: bool,
     pub copied_field: Option<&'static str>,
     pub origin: Point<Pixels>,
+    pub open_above: bool,
 }
 struct GroupList {
     name: String,
@@ -51,6 +52,7 @@ pub struct ConnectionPicker {
     child: usize,
     scroll: ScrollHandle,
     subscroll: ScrollHandle,
+    submenu: transition::Switch<usize>,
 }
 
 pub(crate) fn index_key(p: &ConnectionProfile) -> String {
@@ -180,6 +182,7 @@ impl Workbench {
             child: 0,
             scroll: Default::default(),
             subscroll: Default::default(),
+            submenu: Default::default(),
         });
         self.open_popover(menu, cx);
         self.account_result(
@@ -497,6 +500,7 @@ impl Workbench {
         p: &ConnectionPicker,
         anchor: Point<Pixels>,
         viewport: Size<Pixels>,
+        offset: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
@@ -538,7 +542,7 @@ impl Workbench {
         } else {
             f32::from(anchor.y).min(vh - height - gutter).max(gutter)
         };
-        let pos = point(px(x), px(y));
+        let pos = point(px(x), px(y + if open_above { offset } else { -offset }));
         let card = |x: Pixels, y: Pixels, w: f32, h: f32| {
             div()
                 .absolute()
@@ -624,9 +628,6 @@ impl Workbench {
         let main = card(pos.x, pos.y, width, height)
             .child(input)
             .child(self.picker_list(p, rows, false, cx));
-        let reduced = cx.reduce_motion();
-        let enter_duration = motion::duration(motion::POPOVER, reduced);
-        let top_y = pos.y;
         let mut overlay = div()
             .id("picker-overlay")
             .absolute()
@@ -640,17 +641,14 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.close_popover(cx)),
             )
-            .child(main.with_animation(
-                "picker-in",
-                Animation::new(enter_duration).with_easing(motion::ease_out_cubic),
-                move |d, r| {
-                    let travel = if open_above { 5. } else { -5. };
-                    let lift = if reduced { 0. } else { (1. - r) * travel };
-                    d.top(top_y + px(lift))
-                        .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * r)
-                },
-            ));
-        if let Some(group) = p.group.and_then(|i| p.groups.get(i)) {
+            .child(main);
+        for (index, frame) in p
+            .submenu
+            .layers(p.group, transition::DRAWER, cx.reduce_motion())
+        {
+            let Some(group) = p.groups.get(index) else {
+                continue;
+            };
             let count = group.members.len();
             let h =
                 (count as f32 * size::MENU_ROW_DETAIL + count.saturating_sub(1) as f32 * 2. + 12.)
@@ -669,22 +667,22 @@ impl Workbench {
                 point(
                     x,
                     pos.y
-                        + px(38.
-                            + sections
-                            + base_height
-                            + p.group.unwrap_or(0) as f32 * (size::MENU_ROW + 2.))
+                        + px(38. + sections + base_height + index as f32 * (size::MENU_ROW + 2.))
                         + p.scroll.offset().y,
                 ),
                 w,
                 h,
                 viewport,
             );
-            overlay = overlay.child(card(side.x, side.y, w, h).child(self.picker_list(
-                p,
-                group.members.clone(),
-                true,
-                cx,
-            )));
+            let offset = if right >= w {
+                -frame.offset
+            } else {
+                frame.offset
+            };
+            let submenu = card(side.x + px(offset), side.y, w, h)
+                .id(("picker-group", index))
+                .child(self.picker_list(p, group.members.clone(), true, cx));
+            overlay = overlay.child(frame.apply(submenu));
         }
         overlay.into_any_element()
     }
@@ -714,7 +712,8 @@ impl Workbench {
         let vh = f32::from(viewport.height);
         let below_y = f32::from(anchor.y) + 8.;
         let above_edge = (f32::from(anchor.y) - 22.).max(gutter);
-        let target_y = if below_y + card_h > vh - gutter && above_edge - card_h >= gutter {
+        let open_above = below_y + card_h > vh - gutter && above_edge - card_h >= gutter;
+        let target_y = if open_above {
             above_edge - card_h
         } else {
             below_y
@@ -734,6 +733,7 @@ impl Workbench {
             can_disconnect,
             copied_field: None,
             origin,
+            open_above,
         });
         self.show(dialog, cx);
     }
@@ -1026,8 +1026,6 @@ impl Workbench {
                     ),
             );
 
-        let reduced = cx.reduce_motion();
-        let enter_duration = motion::duration(motion::POPOVER, reduced);
         let card = div()
             .id("host-info-card")
             .role(Role::Dialog)
@@ -1060,15 +1058,7 @@ impl Workbench {
                     .absolute()
                     .left(info.origin.x)
                     .top(info.origin.y)
-                    .child(card.with_animation(
-                        "host-info-in",
-                        Animation::new(enter_duration).with_easing(motion::ease_out_cubic),
-                        move |el, p| {
-                            let lift = if reduced { 0. } else { -5.0 * (1.0 - p) };
-                            el.top(px(lift))
-                                .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
-                        },
-                    )),
+                    .child(card),
             )
             .into_any_element()
     }
@@ -1098,6 +1088,7 @@ mod tests {
             child: 0,
             scroll: Default::default(),
             subscroll: Default::default(),
+            submenu: Default::default(),
         };
         assert_eq!(picker.rows()[2], Entry::Group(0));
         assert_eq!(picker.section(&picker.rows()[1], 1), Some("最近连接"));

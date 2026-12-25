@@ -42,6 +42,10 @@ pub mod radius {
 /// Fixed component geometry in logical pixels.
 pub mod size {
     pub const TITLEBAR: f32 = 36.;
+    pub const TITLEBAR_DIVIDER: f32 = 1.;
+    pub const MAC_TRAFFIC_LIGHT_LEFT: f32 = 13.;
+    // GPUI positions the top edge of the 14 pt AppKit buttons.
+    pub const MAC_TRAFFIC_LIGHT_TOP: f32 = (TITLEBAR - TITLEBAR_DIVIDER - 14.) / 2.;
     pub const TAB: f32 = 26.;
     pub const BLOCK_HEADER: f32 = 28.;
     pub const RAIL_WIDTH: f32 = 58.;
@@ -70,6 +74,8 @@ pub mod size {
     pub const MENU_DIVIDER: f32 = 7.;
     pub const MENU_MAX_HEIGHT: f32 = 360.;
 
+    pub const GUIDE_WIDTH: f32 = 348.;
+    pub const GUIDE_HEIGHT: f32 = 182.;
     pub const DIALOG_HEADER: f32 = 52.;
     pub const DIALOG_FOOTER: f32 = 48.;
     /// Reserved single line for validation or status text under forms.
@@ -91,18 +97,22 @@ pub mod size {
 pub mod motion {
     use gpui::SpringConfig;
     use std::time::Duration;
-    pub const TOOLTIP: u64 = 150;
-    pub const TOOLTIP_EXIT: u64 = 120;
+    pub const TOOLTIP: u64 = 120;
+    pub const TOOLTIP_EXIT: u64 = 80;
     pub const FAST: u64 = 130;
-    pub const POPOVER: u64 = 210;
-    pub const POPOVER_EXIT: u64 = 160;
-    pub const BANNER: u64 = 220;
-    pub const BANNER_EXIT: u64 = 165;
+    pub const POPOVER: u64 = 150;
+    pub const POPOVER_EXIT: u64 = 110;
+    pub const BANNER: u64 = 180;
+    pub const BANNER_EXIT: u64 = 120;
     pub const BASE: u64 = 220;
-    pub const TOAST: u64 = 240;
-    pub const TOAST_EXIT: u64 = 180;
-    pub const DIALOG: u64 = 250;
-    pub const DIALOG_EXIT: u64 = 190;
+    pub const TOAST: u64 = 200;
+    pub const TOAST_EXIT: u64 = 150;
+    pub const DIALOG: u64 = 200;
+    pub const DIALOG_EXIT: u64 = 140;
+    pub const SCRIM: u64 = 160;
+    pub const PICKER: u64 = 160;
+    pub const DRAWER_EXIT: u64 = 120;
+    pub const PAGE: u64 = 150;
     pub const SLOW: u64 = 280;
 
     /// Auto-dismiss durations for transient feedback notices.

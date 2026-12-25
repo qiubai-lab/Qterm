@@ -68,7 +68,8 @@ fn column(key: Column, size: f32) -> Div {
 impl Workbench {
     pub fn file_view(&self, id: &str, path: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
-        let files = &self.env.tools[id].files;
+        let state = &self.env.tools[id];
+        let files = &state.files;
         if let Some(editor) = &files.editor {
             return div()
                 .flex()
@@ -89,6 +90,7 @@ impl Workbench {
                 .child(self.preview_view(id, preview, cx))
                 .into_any_element();
         }
+        let block = id.to_owned();
         let mut bar = div()
             .h(px(34.))
             .flex_shrink_0()
@@ -98,12 +100,17 @@ impl Workbench {
             .gap(px(4.))
             .bg(t.block_header_background(false))
             .border_b_1()
-            .border_color(rgb(t.subtle));
+            .border_color(rgb(t.subtle))
+            .children(files.navigation.buttons(
+                &format!("{id}/"),
+                path,
+                state.running.is_some(),
+                t,
+                cx,
+                move |v, path, cx| v.browse(&block, path, cx),
+            ));
         let size = self.env.settings.appearance.file_browser_font_size.pixels() as f32;
-        let has_forward = !files.forward_paths.is_empty();
         for (name, hint) in [
-            ("back", "返回上级"),
-            ("forward", "前进到下一目录"),
             ("edit", "单击编辑路径"),
             ("filePlus", "创建文件"),
             ("folderPlus", "创建文件夹"),
@@ -124,7 +131,7 @@ impl Workbench {
                         .id(SharedString::from(format!("{id}/{name}")))
                         .role(Role::Button)
                         .aria_label(hint)
-                        .tooltip(crate::ui::tip(hint, t))
+                        .hover_tip(hint, t)
                         .flex()
                         .flex_1()
                         .min_w_0()
@@ -168,15 +175,12 @@ impl Workbench {
                         .input
                         .as_ref()
                         .is_some_and(|i| i.target == Target::Filter));
-            let disabled = name == "forward" && !has_forward;
             bar = bar.child(
-                tool_with_hint(format!("{id}/{name}"), name, "", t, active, hint)
-                    .when(disabled, |d| d.opacity(0.38))
-                    .when(!disabled, |d| {
-                        d.on_click(cx.listener(move |v, _, _, cx| {
-                            v.file_command(block.clone(), folder.clone(), name, cx)
-                        }))
+                tool_with_hint(format!("{id}/{name}"), name, "", t, active, hint).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        v.file_command(block.clone(), folder.clone(), name, cx)
                     }),
+                ),
             );
         }
         let upload = self.supports_transfer(id);

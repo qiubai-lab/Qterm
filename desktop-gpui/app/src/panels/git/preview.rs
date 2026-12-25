@@ -95,6 +95,7 @@ pub struct GitPreviewDialog {
     pub entries: Vec<PreviewEntry>,
     pub selected: usize,
     pub files_expanded: bool,
+    pub drawer_motion: crate::ui::transition::Transition,
     pub loading: bool,
     pub error: Option<String>,
     pub diff: Option<LoadedDiff>,
@@ -987,123 +988,132 @@ impl Workbench {
         };
 
         // 5. Floating file switcher drawer (overlaid on top-left of stage)
-        let file_drawer = preview.files_expanded.then(|| {
-            let mut list = div()
-                .id("git-preview-file-drawer-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .p(px(space::XS))
-                .gap(px(2.));
-            for (idx, entry) in preview.entries.iter().enumerate() {
-                let active = idx == preview.selected;
-                let (status_label, tone) =
-                    present_status(&entry.status, entry.conflict, entry.revision.is_some());
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("git-preview-file-item-{idx}")))
-                        .role(Role::MenuItem)
-                        .h(px(28.))
-                        .flex_shrink_0()
-                        .px(px(space::MD))
-                        .rounded(px(radius::SM))
-                        .flex()
-                        .items_center()
-                        .gap(px(space::SM))
-                        .cursor_pointer()
-                        .bg(if active {
-                            t.active_row_bg()
-                        } else {
-                            transparent_black().into()
-                        })
-                        .border_1()
-                        .border_color(if active {
-                            rgb(t.selection_marker).into()
-                        } else {
-                            transparent_black()
-                        })
-                        .hover(move |s| s.bg(rgb(t.hover)))
-                        .child(icon(
-                            if entry.conflict {
-                                "mergeConflict"
+        let file_drawer = preview
+            .drawer_motion
+            .frame(
+                preview.files_expanded,
+                crate::ui::transition::DRAWER,
+                cx.reduce_motion(),
+            )
+            .map(|frame| {
+                let mut list = div()
+                    .id("git-preview-file-drawer-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .p(px(space::XS))
+                    .gap(px(2.));
+                for (idx, entry) in preview.entries.iter().enumerate() {
+                    let active = idx == preview.selected;
+                    let (status_label, tone) =
+                        present_status(&entry.status, entry.conflict, entry.revision.is_some());
+                    list = list.child(
+                        div()
+                            .id(SharedString::from(format!("git-preview-file-item-{idx}")))
+                            .role(Role::MenuItem)
+                            .h(px(28.))
+                            .flex_shrink_0()
+                            .px(px(space::MD))
+                            .rounded(px(radius::SM))
+                            .flex()
+                            .items_center()
+                            .gap(px(space::SM))
+                            .cursor_pointer()
+                            .bg(if active {
+                                t.active_row_bg()
                             } else {
-                                "file"
-                            },
-                            size::ICON_XS,
-                            if active { t.selection_marker } else { t.accent },
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .font_family(mono())
-                                .typo(Type::BODY_SM)
-                                .text_color(rgb(if active { t.text_strong } else { t.text }))
-                                .child(entry.path.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .typo(Type::MICRO)
-                                .text_color(rgb(t.dim))
-                                .child(entry.context_label()),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .typo(Type::MICRO)
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(tone_color(tone, t)))
-                                .child(status_label),
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.select_git_preview_entry(idx, cx);
-                        })),
-                );
-            }
-            div()
-                .absolute()
-                .top(px(6.))
-                .left(px(6.))
-                .w(px(340.))
-                .max_h(relative(0.84))
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .rounded(px(radius::LG))
-                .bg(t.floating_bg())
-                .border_1()
-                .border_color(t.floating_border())
-                .shadow(t.floating_shadow())
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
+                                transparent_black().into()
+                            })
+                            .border_1()
+                            .border_color(if active {
+                                rgb(t.selection_marker).into()
+                            } else {
+                                transparent_black()
+                            })
+                            .hover(move |s| s.bg(rgb(t.hover)))
+                            .child(icon(
+                                if entry.conflict {
+                                    "mergeConflict"
+                                } else {
+                                    "file"
+                                },
+                                size::ICON_XS,
+                                if active { t.selection_marker } else { t.accent },
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(mono())
+                                    .typo(Type::BODY_SM)
+                                    .text_color(rgb(if active { t.text_strong } else { t.text }))
+                                    .child(entry.path.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .typo(Type::MICRO)
+                                    .text_color(rgb(t.dim))
+                                    .child(entry.context_label()),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .typo(Type::MICRO)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(tone_color(tone, t)))
+                                    .child(status_label),
+                            )
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                v.select_git_preview_entry(idx, cx);
+                            })),
+                    );
+                }
+                frame.apply(
                     div()
-                        .h(px(28.))
-                        .flex_shrink_0()
-                        .px(px(space::MD))
+                        .absolute()
+                        .top(px(6.))
+                        .left(px(6. - frame.offset))
+                        .w(px(340.))
+                        .max_h(relative(0.84))
                         .flex()
-                        .items_center()
-                        .justify_between()
-                        .border_b_1()
-                        .border_color(rgb(t.subtle))
-                        .typo(Type::LABEL)
-                        .text_color(rgb(t.muted))
-                        .child("更改文件")
+                        .flex_col()
+                        .overflow_hidden()
+                        .rounded(px(radius::LG))
+                        .bg(t.floating_bg())
+                        .border_1()
+                        .border_color(t.floating_border())
+                        .shadow(t.floating_shadow())
+                        .occlude()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(
                             div()
-                                .font_family(mono())
-                                .font_features(tabular_figures())
-                                .typo(Type::MICRO)
-                                .text_color(rgb(t.dim))
-                                .child(total.to_string()),
-                        ),
+                                .h(px(28.))
+                                .flex_shrink_0()
+                                .px(px(space::MD))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .border_b_1()
+                                .border_color(rgb(t.subtle))
+                                .typo(Type::LABEL)
+                                .text_color(rgb(t.muted))
+                                .child("更改文件")
+                                .child(
+                                    div()
+                                        .font_family(mono())
+                                        .font_features(tabular_figures())
+                                        .typo(Type::MICRO)
+                                        .text_color(rgb(t.dim))
+                                        .child(total.to_string()),
+                                ),
+                        )
+                        .child(list),
                 )
-                .child(list)
-        });
+            });
 
         let stage = div()
             .relative()
@@ -1137,43 +1147,23 @@ impl Workbench {
             .when_some(conflict_bar, |d, bar| d.child(bar))
             .child(stage);
 
-        let reduced = cx.reduce_motion();
-        crate::ui::animate_backdrop(
-            div()
-                .id("git-preview-backdrop")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .when(!closing, |el| {
-                    el.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-                    )
-                })
-                .child(crate::ui::animate_modal_panel(
-                    card,
-                    if closing {
-                        "git-preview-dialog-exit"
-                    } else {
-                        "git-preview-dialog-enter"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "git-preview-scrim-out"
-            } else {
-                "git-preview-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .id("git-preview-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .when(!closing, |el| {
+                el.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                )
+            })
+            .child(card)
+            .into_any_element()
     }
 }
 

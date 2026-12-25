@@ -1,5 +1,6 @@
 use super::Dialog;
 use super::Field;
+use crate::ui::transition;
 use crate::{
     design::{Type, Typography, radius, size, space},
     theme::mono,
@@ -70,6 +71,12 @@ impl Workbench {
                 .child(field.visible(range.end..field.text.len()));
         } else {
             content = content.child(field.visible(0..field.text.len()));
+        }
+        if field.value().is_empty()
+            && (!active || self.marked.is_empty())
+            && let Some(hint) = field.placeholder
+        {
+            content = content.child(div().text_color(rgb(t.dim)).truncate().child(hint));
         }
         div()
             .flex()
@@ -144,18 +151,79 @@ impl Workbench {
             .into_any_element()
     }
 
-    pub fn dialog_view(&self, a11y: bool, cx: &mut Context<Self>) -> AnyElement {
-        let Some(d) = self.dialogs.last() else {
-            return div().into_any_element();
-        };
-        self.render_dialog_entry(d, a11y, cx)
-    }
-
-    pub fn closing_dialog_view(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some((_, d)) = self.closing_dialogs.last() else {
-            return div().into_any_element();
-        };
-        self.render_dialog_entry(d, false, cx)
+    pub(crate) fn dialog_layers(&mut self, a11y: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let reduced = cx.reduce_motion();
+        let mut layers = Vec::new();
+        // One scrim stays put through child dialogs, replacements and reversals.
+        let modal = self
+            .dialogs
+            .last()
+            .filter(|d| d.env_menu.is_none() && d.host_info_dialog.is_none());
+        if modal.is_some() || !self.scrim.hidden() {
+            let dim = modal.is_some();
+            let anchor = modal
+                .and_then(|d| d.guide.as_ref())
+                .map(|guide| guide.anchor.clone());
+            let scrim = self.scrim.clone();
+            let mut color = self.theme().scrim_bg();
+            layers.push(
+                canvas(
+                    move |_, window, _| {
+                        // The target is measured earlier in the same prepaint. If a
+                        // pane is missing, dim behind the centered fallback card.
+                        let centered = anchor.as_ref().is_none_or(|a| a.get().is_none());
+                        let frame = scrim.frame(dim && centered, transition::SCRIM, reduced)?;
+                        if frame.moving {
+                            window.request_animation_frame();
+                        }
+                        Some(frame.opacity)
+                    },
+                    move |bounds, opacity, window, _| {
+                        if let Some(opacity) = opacity {
+                            color.a *= opacity;
+                            window.paint_quad(fill(bounds, color));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0()
+                .into_any_element(),
+            );
+        }
+        for d in self.closing_dialogs.iter().chain(&self.dialogs) {
+            let anchored = d.env_menu.is_some() || d.host_info_dialog.is_some();
+            let timing = if anchored {
+                transition::MENU
+            } else {
+                transition::DIALOG
+            };
+            let Some(frame) = d.transition.frame(!d.closing, timing, reduced) else {
+                continue;
+            };
+            let offset = if d.guide.is_some() {
+                0.
+            } else if d
+                .host_info_dialog
+                .as_ref()
+                .is_some_and(|info| info.open_above)
+            {
+                frame.offset
+            } else if anchored {
+                -frame.offset
+            } else {
+                frame.offset
+            };
+            let panel = self.render_dialog_entry(d, a11y && !d.closing, cx);
+            let content = div()
+                .absolute()
+                .size_full()
+                .top(px(offset))
+                .left_0()
+                .child(panel);
+            layers.push(Self::overlay_layer(d.layer_id, frame, content, cx));
+        }
+        self.closing_dialogs.retain(|d| !d.transition.hidden());
+        layers
     }
 
     fn render_dialog_entry(&self, d: &Dialog, a11y: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -201,6 +269,9 @@ impl Workbench {
         }
         if let Some(upload) = &d.upload_confirm_dialog {
             return self.upload_confirm_dialog_view(d.closing, upload, cx);
+        }
+        if let Some(guide) = &d.guide {
+            return self.guide_view(d, guide, cx);
         }
         if d.about_dialog {
             return self.about_dialog_view(d, cx);
@@ -293,6 +364,15 @@ impl Workbench {
                     .text_color(rgb(t.text_strong))
                     .child(card.clone()),
             );
+        }
+        if let Some(picker) = &d.key_algorithm {
+            let group_index = d.fields.len() + d.choices.len();
+            body = body.child(self.key_algorithm_view(
+                picker,
+                d.selected == group_index,
+                group_index,
+                cx,
+            ));
         }
         for (i, field) in d.fields.iter().enumerate() {
             let active = d.selected == i;
@@ -512,37 +592,22 @@ impl Workbench {
             footer = footer.child(buttons);
             panel = panel.child(footer);
         }
-        let reduced = cx.reduce_motion();
         let persistent = d.persistent;
         let closing = d.closing;
-        let anim_id = if closing { "dialog-out" } else { "dialog-in" };
-        let scrim_id = if closing {
-            "dialog-scrim-out"
-        } else {
-            "dialog-scrim-in"
-        };
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .when(!persistent && !closing, |backdrop| {
-                    backdrop.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
-                    )
-                })
-                .child(crate::ui::animate_modal_panel(
-                    panel, anim_id, closing, reduced,
-                )),
-            scrim_id,
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .when(!persistent && !closing, |backdrop| {
+                backdrop.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
+                )
+            })
+            .child(panel)
+            .into_any_element()
     }
 }

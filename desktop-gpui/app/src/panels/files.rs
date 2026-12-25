@@ -5,7 +5,7 @@ mod input;
 mod preview;
 pub(crate) mod transfers;
 mod view;
-use super::{Environment, Workbench};
+use super::{Environment, Workbench, folder_navigation::FolderNavigation};
 use crate::{dialogs::Dialog, popover::Popover, workspace::model::Action};
 use editor::Editor;
 use gpui::Context;
@@ -36,13 +36,15 @@ pub(super) struct TransferStats {
 pub struct Files {
     pub draft: drafts::Draft,
     transfer_label: String,
+    transfer_motion:
+        crate::ui::transition::Presence<(uuid::Uuid, qterm_runtime::tools::transfers::State)>,
     pub(super) transfer_stats: TransferStats,
     pub ticket: Option<qterm_runtime::tools::transfers::Ticket>,
     pub listing: Option<Arc<Directory>>,
     pub(super) row_meta: Vec<RowMeta>,
     pub(super) folder_count: usize,
     pub editor: Option<Editor>,
-    pub(super) forward_paths: Vec<String>,
+    navigation: FolderNavigation,
     filter: String,
     input: Option<Input>,
     sort: Option<(browser::Column, bool)>,
@@ -80,7 +82,7 @@ impl Files {
         selected_xor.hash(&mut h);
         self.current.hash(&mut h);
         self.anchor.hash(&mut h);
-        self.forward_paths.len().hash(&mut h);
+        self.navigation.forward().hash(&mut h);
         self.transfer_label.hash(&mut h);
         self.ticket.as_ref().map(|t| t.id).hash(&mut h);
         if let Some(ticket) = &self.ticket {
@@ -123,6 +125,9 @@ fn listed(env: &mut Environment, id: &str, dir: Directory) {
     let path = dir.path.clone();
     if let Some(state) = env.tools.get_mut(id) {
         let files = &mut state.files;
+        if let Some(previous) = &files.listing {
+            files.navigation.arrived(&previous.path, &path);
+        }
         if files.listing.as_ref().is_none_or(|d| d.path != path) {
             files.filter.clear();
             files.selected.clear();
@@ -178,24 +183,6 @@ fn copy_name(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => format!("{stem} - 副本.{ext}"),
         _ => format!("{name} - 副本"),
-    }
-}
-
-pub(crate) fn parent(path: &str) -> String {
-    // Path syntax belongs to the target host, which can be a different OS.
-    let b = path.as_bytes();
-    let windows = b.get(1) == Some(&b':') || path.starts_with("\\\\");
-    let sep = if windows { '\\' } else { '/' };
-    let trimmed = path.trim_end_matches(sep);
-    if windows && trimmed.starts_with("\\\\") && trimmed[2..].split(sep).count() <= 2 {
-        return path.into();
-    }
-    match trimmed.rfind(sep) {
-        Some(0) => "/".into(),
-        Some(2) if windows => trimmed[..3].into(),
-        Some(i) => trimmed[..i].into(),
-        None if windows || path.starts_with('/') => path.into(),
-        None => "..".into(),
     }
 }
 
@@ -417,25 +404,6 @@ impl Workbench {
 
     fn file_command(&mut self, id: String, path: String, op: &str, cx: &mut Context<Self>) {
         match op {
-            "back" => {
-                let next = parent(&path);
-                if next != path {
-                    if let Some(state) = self.env.tools.get_mut(&id) {
-                        state.files.forward_paths.push(path);
-                    }
-                    self.browse(&id, next, cx);
-                }
-            }
-            "forward" => {
-                let next = self
-                    .env
-                    .tools
-                    .get_mut(&id)
-                    .and_then(|s| s.files.forward_paths.pop());
-                if let Some(next) = next {
-                    self.browse(&id, next, cx);
-                }
-            }
             "refresh" => self.browse(&id, path, cx),
             "edit" => self.focus_file_input(&id, Target::Path, path, cx),
             "search" => {
@@ -489,24 +457,10 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_name, parent};
+    use super::copy_name;
     #[test]
     fn copy_defaults_keep_the_extension_and_dotfile_name() {
         assert_eq!(copy_name("readme.md"), "readme - 副本.md");
         assert_eq!(copy_name(".env"), ".env - 副本");
-    }
-    #[test]
-    fn parent_uses_target_path_syntax() {
-        for (path, expected) in [
-            ("/home/me", "/home"),
-            ("/foo", "/"),
-            ("/", "/"),
-            (r"C:\folder", r"C:\"),
-            (r"C:\", r"C:\"),
-            (r"\\share\disk", r"\\share\disk"),
-            (r"/a\b", "/"),
-        ] {
-            assert_eq!(parent(path), expected)
-        }
     }
 }

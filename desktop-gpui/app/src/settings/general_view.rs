@@ -1,6 +1,7 @@
 //! General section of System Settings: inline root directory controls, merge trigger,
 //! status banner, and derived storage path breakdown.
 use super::editor::SettingsEditor;
+use crate::ui::HoverTipExt;
 use crate::{theme::mono, ui::icon, workbench::Workbench};
 use gpui::{prelude::*, *};
 use std::path::Path;
@@ -321,7 +322,7 @@ impl Workbench {
                     .child(
                         div()
                             .id(("settings-subpath", i))
-                            .tooltip(crate::ui::tip(path.clone(), t))
+                            .hover_tip(path.clone(), t)
                             .flex_1()
                             .min_w_0()
                             .font_family(mono())

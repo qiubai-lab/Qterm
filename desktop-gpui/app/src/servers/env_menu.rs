@@ -316,7 +316,7 @@ impl Workbench {
                                 .child(st),
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            v.dialogs.pop();
+                            v.close_top_dialog(cx);
                             v.switch(id, cx);
                         })),
                 );
@@ -394,7 +394,7 @@ impl Workbench {
                         )
                         .child(icon("forward", 11., t.dim))
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            v.dialogs.pop();
+                            v.close_top_dialog(cx);
                             v.login_form(origin.clone(), cx);
                         })),
                 );
@@ -421,7 +421,7 @@ impl Workbench {
                     "访问记录",
                     false,
                     cx.listener(|v, _, _, cx| {
-                        v.dialogs.pop();
+                        v.close_top_dialog(cx);
                         v.access_log(Default::default(), cx);
                     }),
                 ));
@@ -432,7 +432,7 @@ impl Workbench {
                 "重新加载服务端工作区",
                 false,
                 cx.listener(|v, _, _, cx| {
-                    v.dialogs.pop();
+                    v.close_top_dialog(cx);
                     v.confirm_reload_server_workspace(cx);
                 }),
             ));
@@ -454,7 +454,7 @@ impl Workbench {
                 "连接服务器…",
                 false,
                 cx.listener(|v, _, _, cx| {
-                    v.dialogs.pop();
+                    v.close_top_dialog(cx);
                     v.open_server_manager(true, None, cx);
                 }),
             ))
@@ -464,13 +464,12 @@ impl Workbench {
                 "管理服务器…",
                 false,
                 cx.listener(|v, _, _, cx| {
-                    v.dialogs.pop();
+                    v.close_top_dialog(cx);
                     v.open_server_manager(false, None, cx);
                 }),
             ));
         card = card.child(actions);
 
-        let reduced = cx.reduce_motion();
         div()
             .id("env-menu-backdrop")
             .absolute()
@@ -487,17 +486,7 @@ impl Workbench {
                     .absolute()
                     .top(px(size::TITLEBAR + space::XS))
                     .right(px(space::MD))
-                    .child(crate::ui::animate_popover_panel(
-                        card,
-                        if closing {
-                            "env-menu-out"
-                        } else {
-                            "env-menu-in"
-                        },
-                        closing,
-                        -4.0,
-                        reduced,
-                    )),
+                    .child(card),
             )
             .into_any_element()
     }

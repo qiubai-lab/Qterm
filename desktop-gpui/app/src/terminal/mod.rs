@@ -24,6 +24,8 @@ use std::{
 };
 use uuid::Uuid;
 
+type SearchDisplay = (String, std::ops::Range<usize>, (usize, usize));
+
 #[derive(Default)]
 pub struct Pane {
     pub session: Option<Session>,
@@ -31,6 +33,9 @@ pub struct Pane {
     pub frame: Option<Arc<Frame>>,
     pub unread: bool,
     pub search: Option<crate::dialogs::Field>,
+    pub(crate) search_motion: crate::ui::transition::Presence<SearchDisplay>,
+    pub(crate) paste_motion: crate::ui::transition::Presence<String>,
+    pub(crate) phase_motion: crate::ui::transition::Presence<qterm_runtime::Phase>,
     pub requested: Option<Size>,
     pub debounce: Option<Size>,
     pub local: bool,

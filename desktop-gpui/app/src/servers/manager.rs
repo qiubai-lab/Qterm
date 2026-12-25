@@ -11,7 +11,7 @@ pub struct ServerManager {
     pub active_field: usize,
     pub busy: bool,
     pub status: Option<(String, bool)>,
-    pub stage_seq: u64,
+    pub pages: crate::ui::transition::Switch<Option<usize>>,
     pub stage_dir: f32,
     pub list_scroll: ScrollHandle,
     pub detail_scroll: ScrollHandle,
@@ -39,7 +39,7 @@ impl ServerManager {
             active_field: 0,
             busy: false,
             status: None,
-            stage_seq: 0,
+            pages: Default::default(),
             stage_dir: 0.0,
             list_scroll: Default::default(),
             detail_scroll: Default::default(),
@@ -56,7 +56,6 @@ impl ServerManager {
             (Some(a), Some(b)) if b < a => -1.0,
             _ => 1.0,
         };
-        self.stage_seq = self.stage_seq.wrapping_add(1);
         self.selected = index.filter(|&i| i < self.entries.len());
         let (endpoint, name) = self
             .selected_entry()
@@ -84,12 +83,8 @@ impl ServerManager {
         }
     }
 
-    pub fn is_insecure_http(&self) -> bool {
-        self.endpoint_field
-            .value()
-            .trim()
-            .to_ascii_lowercase()
-            .starts_with("http://")
+    pub fn is_insecure_http(endpoint: &str) -> bool {
+        endpoint.trim().to_ascii_lowercase().starts_with("http://")
     }
 }
 
@@ -110,11 +105,11 @@ mod tests {
         let mut mgr = ServerManager::open(sample_entries(), false, None);
         assert_eq!(mgr.selected, Some(0));
         assert_eq!(mgr.name_field.value(), "开发服务器");
-        assert!(!mgr.is_insecure_http());
+        assert!(!ServerManager::is_insecure_http(mgr.endpoint_field.value()));
 
         mgr.select(Some(1));
         assert_eq!(mgr.selected, Some(1));
-        assert!(mgr.is_insecure_http());
+        assert!(ServerManager::is_insecure_http(mgr.endpoint_field.value()));
         assert_eq!(mgr.stage_dir, 1.0);
 
         mgr.select(None);

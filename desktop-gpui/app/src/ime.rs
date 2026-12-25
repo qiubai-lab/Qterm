@@ -125,7 +125,7 @@ impl EntityInputHandler for Workbench {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        self.caret.or(Some(bounds))
+        self.tab_ui.caret().or(self.caret).or(Some(bounds))
     }
     fn character_index_for_point(
         &mut self,

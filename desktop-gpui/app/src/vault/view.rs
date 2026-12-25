@@ -8,7 +8,6 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use qterm_runtime::account::vault::{Action, Kind};
-use std::time::Duration;
 
 const SEL_SPRING: SpringConfig = SpringConfig::new(520.0, 42.0, 1.0);
 const ITEM_STRIDE: f32 = 40.0;
@@ -183,36 +182,15 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(stage));
 
-        let reduced = cx.reduce_motion();
-        let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "credentials-out"
-                    } else {
-                        "credentials-in"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "credentials-scrim-out"
-            } else {
-                "credentials-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .child(panel)
+            .into_any_element()
     }
 
     fn credential_sidebar(&self, mgr: &CredentialManager, cx: &mut Context<Self>) -> Div {
@@ -442,23 +420,31 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let dir = mgr.stage_dir;
-        let content = match mgr.view {
-            CredentialView::Detail(idx) => {
-                if let Some(item) = mgr.items.get(idx) {
-                    self.credential_detail_stage(d, mgr, item, a11y, cx)
-                } else {
-                    self.credential_empty_stage(mgr, cx)
-                }
-            }
-            CredentialView::CreatePassword => {
-                self.credential_create_password_stage(d, mgr, a11y, cx)
-            }
-            CredentialView::CreatePrivateKey => {
-                self.credential_create_private_key_stage(d, mgr, a11y, cx)
-            }
-            CredentialView::Empty => self.credential_empty_stage(mgr, cx),
-        };
+        let pages = mgr.pages.pages(
+            mgr.view,
+            point(0., mgr.stage_dir),
+            cx.reduce_motion(),
+            |view, active| {
+                let a11y = a11y && active;
+                let content = match view {
+                    CredentialView::Detail(idx) => {
+                        if let Some(item) = mgr.items.get(idx) {
+                            self.credential_detail_stage(d, mgr, item, a11y, cx)
+                        } else {
+                            self.credential_empty_stage(mgr, cx)
+                        }
+                    }
+                    CredentialView::CreatePassword => {
+                        self.credential_create_password_stage(d, mgr, a11y, cx)
+                    }
+                    CredentialView::CreatePrivateKey => {
+                        self.credential_create_private_key_stage(d, mgr, a11y, cx)
+                    }
+                    CredentialView::Empty => self.credential_empty_stage(mgr, cx),
+                };
+                content.into_any_element()
+            },
+        );
         div()
             .flex_1()
             .min_w_0()
@@ -467,21 +453,7 @@ impl Workbench {
             .flex_col()
             .bg(rgb(t.raised))
             .overflow_hidden()
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(content)
-                    .with_animation(
-                        ("cred-stage", mgr.stage_seq as usize),
-                        Animation::new(Duration::from_millis(crate::design::motion::BASE))
-                            .with_easing(crate::design::motion::ease_out_cubic),
-                        move |el, p| el.top(px(dir * 6.0 * (1.0 - p))).opacity(0.38 + 0.62 * p),
-                    ),
-            )
+            .child(pages.flex_1().min_h_0())
     }
 
     fn credential_empty_stage(&self, mgr: &CredentialManager, cx: &mut Context<Self>) -> Div {

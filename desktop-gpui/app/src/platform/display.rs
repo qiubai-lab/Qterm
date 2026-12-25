@@ -45,7 +45,19 @@ impl Workbench {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_settings() -> (Option<Palette>, bool) {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    // SAFETY: Preferences are loaded on the GPUI main thread. NSWorkspace
+    // owns its shared instance and this getter returns an Objective-C BOOL.
+    let reduced: bool = unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        msg_send![workspace, accessibilityDisplayShouldReduceMotion]
+    };
+    (None, reduced)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_settings() -> (Option<Palette>, bool) {
     (None, false)
 }

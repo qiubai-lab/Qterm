@@ -59,7 +59,7 @@ impl Workbench {
         .footer()
         .danger_action("close", "取消", |_, _, _, _| {})
         .primary_action("save", "保存分组", move |v, f, _, cx| {
-            v.dialogs.pop();
+            v.close_top_dialog(cx);
             v.edit_directory(Edit::SaveGroup(id, f[0].take()), cx)
         });
         if let Some(group) = group {
@@ -70,7 +70,7 @@ impl Workbench {
                         .footer()
                         .danger_action("close", "取消", |_, _, _, _| {})
                         .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
-                            v.dialogs.pop();
+                            v.close_top_dialog(cx);
                             v.edit_directory(Edit::RemoveGroup(group.id), cx)
                         }),
                     cx,

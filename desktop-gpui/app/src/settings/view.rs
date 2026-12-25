@@ -7,7 +7,6 @@ use crate::{
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use std::time::Duration;
 
 const NAV_PILL_SPRING: SpringConfig = SpringConfig::new(560.0, 44.0, 1.0);
 const TONE_SPRING: SpringConfig = SpringConfig::new(480.0, 42.0, 1.0);
@@ -163,36 +162,15 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(detail));
 
-        let reduced = cx.reduce_motion();
-        let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "settings-dialog-out"
-                    } else {
-                        "settings-dialog-in"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "settings-scrim-out"
-            } else {
-                "settings-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .child(panel)
+            .into_any_element()
     }
 
     fn settings_sidebar(
@@ -386,31 +364,50 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let (_, _, _, title, subtitle) = ed.tab.meta();
-        let content = match ed.tab {
-            SettingsTab::General => self.settings_general_stage(ed, a11y, cx),
-            SettingsTab::Appearance => self.settings_appearance_stage(ed, a11y, cx),
-            SettingsTab::Typography => self.settings_typography_stage(ed, a11y, cx),
-            SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),
-            SettingsTab::Advanced => self.settings_advanced_stage(cx),
-            SettingsTab::About => self.settings_about_stage(cx),
-        };
-        let direction = ed.prev_direction;
-        let animated_content = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(content)
-            .with_animation(
-                ("settings-stage", ed.transition_seq as usize),
-                Animation::new(Duration::from_millis(crate::design::motion::BASE))
-                    .with_easing(crate::design::motion::ease_out_cubic),
-                move |el, p| {
-                    let shift = direction * 6.0 * (1.0 - p);
-                    el.top(px(shift)).opacity(0.25 + 0.75 * p)
-                },
-            );
+        let pages = ed.pages.pages(
+            ed.tab,
+            point(0., ed.prev_direction),
+            cx.reduce_motion(),
+            |tab, active| {
+                let a11y = a11y && active;
+                let (_, _, _, title, subtitle) = tab.meta();
+                let content = match tab {
+                    SettingsTab::General => self.settings_general_stage(ed, a11y, cx),
+                    SettingsTab::Appearance => self.settings_appearance_stage(ed, a11y, cx),
+                    SettingsTab::Typography => self.settings_typography_stage(ed, a11y, cx),
+                    SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),
+                    SettingsTab::Advanced => self.settings_advanced_stage(cx),
+                    SettingsTab::About => self.settings_about_stage(cx),
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .line_height(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.text_strong))
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .line_height(px(14.))
+                                    .text_color(rgb(t.muted))
+                                    .child(subtitle),
+                            ),
+                    )
+                    .child(content)
+                    .into_any_element()
+            },
+        );
 
         let stage = div()
             .id("settings-detail-stage")
@@ -424,28 +421,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.text_strong))
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .line_height(px(14.))
-                            .text_color(rgb(t.muted))
-                            .child(subtitle),
-                    ),
-            )
-            .child(animated_content);
+            .child(pages);
 
         div()
             .flex_1()

@@ -1,4 +1,5 @@
 mod field;
+mod guide;
 mod view;
 use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
@@ -12,10 +13,12 @@ pub struct Choice {
     pub(super) label: String,
     pub(super) icon: &'static str,
     pub(super) tone: ButtonTone,
-    pub(super) run: Callback,
+    run: Option<Callback>,
 }
 
 pub struct Dialog {
+    pub(crate) layer_id: u64,
+    transition: crate::ui::transition::Transition,
     scroll: gpui::ScrollHandle,
     pub title: String,
     pub(super) subtitle: Option<String>,
@@ -34,6 +37,7 @@ pub struct Dialog {
     pub close_after_save: bool,
     pub connection_editor: Option<crate::profiles::manager::ConnectionEditor>,
     pub credential_manager: Option<crate::vault::editor::CredentialManager>,
+    pub(crate) key_algorithm: Option<crate::vault::KeyAlgorithmPicker>,
     pub network_dialog: Option<crate::panels::network::dialogs::NetworkDialog>,
     pub server_manager: Option<crate::servers::manager::ServerManager>,
     pub env_menu: Option<crate::servers::env_menu::EnvMenu>,
@@ -47,11 +51,14 @@ pub struct Dialog {
     pub host_info_dialog: Option<crate::picker::HostInfoDialog>,
     pub upload_confirm_dialog: Option<crate::panels::files::transfers::UploadConfirmDialog>,
     pub about_dialog: bool,
+    guide: Option<guide::Guide>,
 }
 
 impl Dialog {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
+            layer_id: 0,
+            transition: Default::default(),
             title: title.into(),
             subtitle: None,
             status_pill: None,
@@ -69,6 +76,7 @@ impl Dialog {
             close_after_save: false,
             connection_editor: None,
             credential_manager: None,
+            key_algorithm: None,
             network_dialog: None,
             server_manager: None,
             env_menu: None,
@@ -82,6 +90,7 @@ impl Dialog {
             host_info_dialog: None,
             upload_confirm_dialog: None,
             about_dialog: false,
+            guide: None,
             scroll: Default::default(),
         }
     }
@@ -232,7 +241,7 @@ impl Dialog {
             label: label.into(),
             icon,
             tone,
-            run: Box::new(run),
+            run: Some(Box::new(run)),
         });
         self
     }
@@ -275,48 +284,66 @@ impl Dialog {
 }
 
 impl Workbench {
-    pub fn show(&mut self, dialog: Dialog, cx: &mut Context<Self>) {
+    pub fn show(&mut self, mut dialog: Dialog, cx: &mut Context<Self>) {
+        self.retire_popover(cx);
+        crate::ui::clear_hover_tip(cx);
         if self.dialogs.is_empty() {
             self.report_focus(false)
         }
         self.marked.abandon();
         self.caret = None;
-        self.popover = None;
         self.tab_ui.cancel_edit();
         self.cancel_pointer();
         self.notice = None;
-        self.closing_dialogs.clear();
+        self.overlay_seq = self.overlay_seq.wrapping_add(1);
+        dialog.layer_id = self.overlay_seq;
+        if let Some(parent) = self.dialogs.last_mut() {
+            parent.closing = true;
+        }
         self.dialogs.push(dialog);
         cx.notify();
     }
-    pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(mut d) = self.dialogs.pop() else {
-            return;
-        };
+    fn retire_dialog(&mut self, cx: &mut Context<Self>) -> Option<Dialog> {
+        let mut dialog = self.dialogs.pop()?;
         self.marked.abandon();
-        if self.dialogs.is_empty() && !cx.reduce_motion() {
-            d.closing = true;
-            self.closing_dialog_seq = self.closing_dialog_seq.wrapping_add(1);
-            let seq = self.closing_dialog_seq;
-            self.closing_dialogs.clear();
-            self.closing_dialogs.push((seq, d));
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(
-                        crate::design::motion::DIALOG_EXIT,
-                    ))
-                    .await;
-                let _ = this.update(cx, |v, cx| {
-                    let before = v.closing_dialogs.len();
-                    v.closing_dialogs.retain(|(id, _)| *id != seq);
-                    if v.closing_dialogs.len() != before {
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+        crate::ui::clear_hover_tip(cx);
+        dialog.closing = true;
+        if let Some(parent) = self.dialogs.last_mut() {
+            parent.closing = false;
         }
         cx.notify();
+        Some(dialog)
+    }
+
+    pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.retire_dialog(cx) else {
+            return;
+        };
+        self.keep_exit_layer(dialog, cx);
+        if self.dialogs.is_empty() {
+            self.report_focus(self.active);
+        }
+    }
+
+    fn keep_exit_layer(&mut self, mut dialog: Dialog, cx: &Context<Self>) -> Vec<Field> {
+        let fields = std::mem::take(&mut dialog.fields);
+        if cx.reduce_motion() || dialog.transition.hidden() {
+            return fields;
+        }
+        // Only the active command receives the originals. A fading form
+        // retains the labels and masked values, without executable actions.
+        dialog.fields = fields.iter().map(Field::presentation).collect();
+        dialog.cancel = None;
+        for choice in &mut dialog.choices {
+            choice.run = None;
+        }
+        if let Some(mgr) = &mut dialog.credential_manager {
+            mgr.revealed_password = None;
+            mgr.secret_field = mgr.secret_field.presentation();
+            mgr.passphrase_field = mgr.passphrase_field.presentation();
+        }
+        self.closing_dialogs.push(dialog);
+        fields
     }
 
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -335,41 +362,39 @@ impl Workbench {
         };
         self.finish(Some(index), window, cx);
     }
-    fn finish(&mut self, selected: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut d) = self.dialogs.pop() else {
+    pub(crate) fn finish(
+        &mut self,
+        selected: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut d) = self.retire_dialog(cx) else {
             return;
         };
-        self.marked.abandon();
         let run = match selected {
-            Some(index) if index < d.choices.len() => Some(d.choices.remove(index).run),
-            Some(_) => None,
+            Some(index) => d
+                .choices
+                .get_mut(index)
+                .and_then(|choice| choice.run.take()),
             None => d.cancel.take(),
         };
+        // Register the exit before the callback, which may lock or switch environments.
+        let id = d.layer_id;
+        let guide = d.guide.is_some();
+        let mut fields = self.keep_exit_layer(d, cx);
         if let Some(run) = run {
-            run(self, &mut d.fields, window, cx)
+            run(self, &mut fields, window, cx)
         }
-        // Only play exit transition when no replacement dialog was pushed by `run`
-        if self.dialogs.is_empty() && !cx.reduce_motion() {
-            d.closing = true;
-            self.closing_dialog_seq = self.closing_dialog_seq.wrapping_add(1);
-            let seq = self.closing_dialog_seq;
-            self.closing_dialogs.clear();
-            self.closing_dialogs.push((seq, d));
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(
-                        crate::design::motion::DIALOG_EXIT,
-                    ))
-                    .await;
-                let _ = this.update(cx, |v, cx| {
-                    let before = v.closing_dialogs.len();
-                    v.closing_dialogs.retain(|(id, _)| *id != seq);
-                    if v.closing_dialogs.len() != before {
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+        if guide && let Some(next) = self.dialogs.last_mut().filter(|d| d.guide.is_some()) {
+            // All steps inhabit one surface. Keep the keyed card and highlight alive.
+            next.layer_id = id;
+            if let Some(i) = self
+                .closing_dialogs
+                .iter()
+                .position(|old| old.layer_id == id)
+            {
+                next.transition = self.closing_dialogs.remove(i).transition;
+            }
         }
         self.last_input = Instant::now();
         window.focus(&self.focus, cx);
@@ -780,6 +805,35 @@ impl Workbench {
             return true;
         }
         let count = dialog.choices.len() + dialog.fields.len();
+        // The algorithm grid is a single tab stop before the first text field.
+        if let Some(picker) = &dialog.key_algorithm {
+            let on_group = dialog.selected == count;
+            match key {
+                "up" | "down" | "left" | "right" if on_group => {
+                    picker.navigate(key);
+                    cx.notify();
+                    return true;
+                }
+                "tab" | "up" | "down" => {
+                    let prev = key == "up" || key == "tab" && m.shift;
+                    dialog.selected =
+                        (dialog.selected + if prev { count } else { 1 }) % (count + 1);
+                    if dialog.selected == count {
+                        dialog.scroll.scroll_to_item(0);
+                    } else if dialog.selected < dialog.fields.len() {
+                        dialog.scroll.scroll_to_item(dialog.selected + 1);
+                    }
+                    self.marked.abandon();
+                    cx.notify();
+                    return true;
+                }
+                "enter" | "return" if on_group => {
+                    self.submit_top_dialog(window, cx);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         match key {
             "escape" => self.dismiss(window, cx),
             "enter" | "return" => {

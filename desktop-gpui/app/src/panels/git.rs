@@ -452,6 +452,7 @@ impl Workbench {
             entries,
             selected,
             files_expanded: false,
+            drawer_motion: Default::default(),
             loading: true,
             error: None,
             diff: None,

@@ -5,10 +5,9 @@ use crate::{
     ui::{HoverTipExt, icon},
 };
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, ClickEvent, Context, Div, FontWeight,
-    IntoElement, MouseButton, MouseDownEvent, PathBuilder, Render, Role, SharedString, Window,
-    canvas, div, ease_out_quint, fill, point, prelude::*, px, rgb, size as gpui_size,
-    transparent_black, uniform_list,
+    AnyElement, AnyView, App, ClickEvent, Context, Div, FontWeight, IntoElement, MouseButton,
+    MouseDownEvent, PathBuilder, Render, Role, SharedString, Window, canvas, div, fill, point,
+    prelude::*, px, rgb, size as gpui_size, transparent_black, uniform_list,
 };
 use qterm_protocol::git::GitCommitDto;
 use std::ops::Range;
@@ -62,11 +61,9 @@ struct CommitTooltip {
 }
 
 impl Render for CommitTooltip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let commit = &self.commit;
-        let duration =
-            crate::design::motion::duration(crate::design::motion::TOOLTIP, cx.reduce_motion());
         let avatar_char = commit
             .author
             .trim()
@@ -213,11 +210,6 @@ impl Render for CommitTooltip {
                             .text_color(rgb(t.accent))
                             .child(short_oid),
                     ),
-            )
-            .with_animation(
-                "commit-tooltip-in",
-                Animation::new(duration).with_easing(ease_out_quint()),
-                |d, p| d.opacity(0.45 + 0.55 * p),
             )
     }
 }
@@ -1300,7 +1292,7 @@ impl Workbench {
                     .flex()
                     .items_stretch()
                     .cursor_pointer()
-                    .tooltip(commit_tooltip(tooltip_commit, tooltip_file_count, t))
+                    .hover_tip_view(commit_tooltip(tooltip_commit, tooltip_file_count, t))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |v, e: &MouseDownEvent, _, cx| {

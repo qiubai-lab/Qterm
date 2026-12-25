@@ -52,8 +52,10 @@ impl Workbench {
         let dialog = Dialog::new(format!("关于 Qterm GPUI  v{version}"))
             .about_mode()
             .footer()
+            .action("refresh", "重新引导", |v, _, _, cx| v.guide(cx))
             .action("settings", "系统设置", |v, _, _, cx| v.settings(cx))
-            .primary_action("check", "关闭", |_, _, _, _| {});
+            .primary_action("check", "关闭", |_, _, _, _| {})
+            .initial(2);
         self.show(dialog, cx);
     }
 
@@ -196,8 +198,26 @@ impl Workbench {
                     ),
             )
             .child(
-                tool("dialog-dismiss", "close", "", t, false)
-                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .child(
+                        action_button(
+                            "about-replay",
+                            "refresh",
+                            "重新引导",
+                            ButtonTone::Default,
+                            t,
+                            d.selected == 0,
+                        )
+                        .on_click(cx.listener(|v, _, w, cx| v.finish(Some(0), w, cx))),
+                    )
+                    .child(
+                        tool("dialog-dismiss", "close", "", t, false)
+                            .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+                    ),
             );
 
         // 2. Environment & Config Metadata Card
@@ -478,16 +498,20 @@ impl Workbench {
                             "系统设置",
                             ButtonTone::Default,
                             t,
-                            false,
+                            d.selected == 1,
                         )
-                        .on_click(cx.listener(|v, _, w, cx| {
-                            v.dismiss(w, cx);
-                            v.settings(cx);
-                        })),
+                        .on_click(cx.listener(|v, _, w, cx| v.finish(Some(1), w, cx))),
                     )
                     .child(
-                        action_button("about-close", "check", "关闭", ButtonTone::Primary, t, true)
-                            .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+                        action_button(
+                            "about-close",
+                            "check",
+                            "关闭",
+                            ButtonTone::Primary,
+                            t,
+                            d.selected == 2,
+                        )
+                        .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
                     ),
             );
 
@@ -510,61 +534,21 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        let reduced = cx.reduce_motion();
         let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .when(!closing, |el| {
-                    el.on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-                    )
-                })
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "about-dialog-out"
-                    } else {
-                        "about-dialog-in"
-                    },
-                    closing,
-                    reduced,
-                )),
-            if closing {
-                "about-scrim-out"
-            } else {
-                "about-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
-    }
-
-    pub fn guide(&mut self, cx: &mut Context<Self>) {
-        let modifier = if cfg!(target_os = "macos") {
-            "⌘"
-        } else {
-            "Ctrl+Shift+"
-        };
-        let close = if cfg!(target_os = "macos") {
-            "⌘W"
-        } else {
-            "Ctrl+W"
-        };
-        let version = env!("CARGO_PKG_VERSION");
-        self.show(Dialog::new(format!("Qterm GPUI  {version}")).description(format!(
-            "顶部标签切换工作区，右侧工具栏打开面板。拖动面板标题可以调整布局。\n\n{modifier}T    新建工作区\n{modifier}D    左右分屏\n{close}    关闭面板\nShift+F10    终端菜单\n\n本机和每台服务器独立保存连接、凭证与工作区。"))
-            .action("terminal","进入工作区",|_,_,_,_|{})
-            .action("connect","选择或添加 SSH 连接",|v,_,_,cx|v.connections(cx))
-            .action("server","连接 Qterm 服务器",|v,_,_,cx|v.servers(cx))
-            .action("key","管理凭证库",|v,_,_,cx|v.credentials(cx)),cx)
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .when(!closing, |el| {
+                el.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                )
+            })
+            .child(panel)
+            .into_any_element()
     }
 }

@@ -3,6 +3,8 @@ mod create_view;
 mod detail_view;
 mod dialogs;
 pub mod editor;
+mod key_generation;
+pub(crate) use key_generation::KeyAlgorithmPicker;
 mod view;
 
 use crate::{dialogs::Dialog, workbench::Workbench};

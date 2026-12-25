@@ -1,12 +1,11 @@
 //! Tauri-faithful compact vault dialogs: MasterPassword, ChangeMasterPassword,
-//! RecoveryMasterPassword, GeneratePrivateKey, DeleteCredential, and ClearVault.
-use super::editor::{CredentialView, PrivateKeyDraft};
+//! RecoveryMasterPassword, DeleteCredential, and ClearVault.
 use crate::{
     dialogs::{Dialog, Field},
     workbench::Workbench,
 };
 use gpui::Context;
-use qterm_core::domain::{auth::SecretText, credential::GeneratedPrivateKeyAlgorithm as Algorithm};
+use qterm_core::domain::auth::SecretText;
 use qterm_runtime::account::vault::{Action, CONFIRM_CLEAR};
 use std::path::PathBuf;
 
@@ -79,42 +78,6 @@ impl Workbench {
                 }),
             cx,
         );
-    }
-
-    pub(crate) fn show_generate_key_dialog(&mut self, cx: &mut Context<Self>) {
-        let mut form = Dialog::new("生成新私钥")
-            .subtitle("先生成候选密钥，确认后再保存")
-            .description(
-                "私钥只在 Rust 后端内存中生成；返回添加页确认名称并保存前，不会写入凭证库。",
-            )
-            .field("公钥注释（可选，如 deploy@example）", "");
-        for (label, algorithm) in [
-            ("Ed25519（推荐）", Algorithm::Ed25519),
-            ("ECDSA P-256", Algorithm::EcdsaP256),
-            ("ECDSA P-384", Algorithm::EcdsaP384),
-            ("ECDSA P-521", Algorithm::EcdsaP521),
-        ] {
-            form = form.action(
-                "key",
-                format!("选择并生成 · {label}"),
-                move |v, f, _, cx| {
-                    let comment = f[0].take();
-                    if let Some(m) = v
-                        .dialogs
-                        .last_mut()
-                        .and_then(|d| d.credential_manager.as_mut())
-                    {
-                        m.private_key_draft =
-                            Some(PrivateKeyDraft::Generated { algorithm, comment });
-                        m.passphrase_field.take();
-                        m.view = CredentialView::CreatePrivateKey;
-                        m.feedback = None;
-                    }
-                    cx.notify();
-                },
-            );
-        }
-        self.show(form, cx);
     }
 
     pub(crate) fn show_delete_credential_dialog(

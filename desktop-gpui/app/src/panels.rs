@@ -1,8 +1,10 @@
 pub(crate) mod files;
+mod folder_navigation;
 pub(crate) mod git;
 mod jobs;
 pub mod network;
 mod targets;
+use crate::ui::HoverTipExt;
 use crate::{
     dialogs::Dialog,
     ui::{icon, tool},
@@ -65,6 +67,8 @@ impl Render for PanelSurface {
 
 #[derive(Default)]
 pub struct ToolState {
+    phase_motion: crate::ui::transition::Presence<Phase>,
+    error_motion: crate::ui::transition::Presence<String>,
     pub running: Option<Uuid>,
     pub initialized: bool,
     pub error: Option<String>,
@@ -448,7 +452,7 @@ impl Workbench {
                             .id(SharedString::from(format!("{id}-endpoint")))
                             .role(Role::Button)
                             .aria_label("查看主机概要")
-                            .tooltip(crate::ui::tip("查看主机概要并复制地址", t))
+                            .hover_tip("查看主机概要并复制地址", t)
                             .h(px(20.))
                             .px(px(5.))
                             .rounded(px(crate::design::radius::SM))
@@ -549,23 +553,37 @@ impl Workbench {
                 cx.listener(move |v, _, _, cx| v.change(Action::Focus(focus.clone()), cx)),
             )
             .child(head);
-        let error_banner = state.error.as_ref().map(|err| {
-            let clear = id.to_owned();
-            crate::ui::block_banner(crate::ui::BannerTone::Danger, "alertCircle", err.clone(), t)
-                .child(
-                    tool(format!("clear-{id}"), "close", "", t, false).on_click(cx.listener(
-                        move |v, _, _, cx| {
-                            if let Some(t) = v.env.tools.get_mut(&clear) {
-                                t.error = None;
-                                cx.notify()
-                            }
-                        },
-                    )),
+        let reduced = cx.reduce_motion();
+        let timing = crate::ui::transition::BANNER;
+        let phase_banner = state
+            .phase_motion
+            .frame(
+                (phase != Phase::Ready).then_some(phase.clone()),
+                timing,
+                reduced,
+            )
+            .map(|(phase, motion)| self.phase_view(id, phase, motion, cx));
+        let error_banner = state
+            .error_motion
+            .frame(state.error.clone(), timing, reduced)
+            .map(|(err, motion)| {
+                let clear = id.to_owned();
+                motion.apply(
+                    crate::ui::block_banner(crate::ui::BannerTone::Danger, "alertCircle", err, t)
+                        .bottom(px(crate::design::space::MD - motion.offset))
+                        .child(tool(format!("clear-{id}"), "close", "", t, false).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                if let Some(t) = v.env.tools.get_mut(&clear) {
+                                    t.error = None;
+                                    cx.notify()
+                                }
+                            }),
+                        )),
                 )
-        });
+            });
         if phase != Phase::Ready {
             return body
-                .child(self.phase_view(id, phase, cx))
+                .children(phase_banner)
                 .when_some(error_banner, |d, banner| d.child(banner))
                 .into_any_element();
         }
@@ -588,6 +606,7 @@ impl Workbench {
                     body = body.child(div().p_3().child("正在读取服务端草稿"))
                 }
                 return body
+                    .children(phase_banner)
                     .when_some(error_banner, |d, banner| d.child(banner))
                     .into_any_element();
             }
@@ -601,6 +620,7 @@ impl Workbench {
             _ => div().into_any_element(),
         };
         body.child(content_elem)
+            .children(phase_banner)
             .when_some(error_banner, |d, banner| d.child(banner))
             .into_any_element()
     }

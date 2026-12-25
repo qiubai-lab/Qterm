@@ -8,7 +8,6 @@ use crate::{
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use std::time::Duration;
 
 pub enum NetworkDialog {
     ChooseType {
@@ -273,7 +272,7 @@ impl Workbench {
                             ),
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        v.dialogs.pop();
+                        v.close_top_dialog(cx);
                         v.open_network_rule_dialog(
                             bid.clone(),
                             Row::new(kind, pid.clone()),
@@ -294,7 +293,7 @@ impl Workbench {
             )
             .child(grid);
 
-        self.modal_backdrop("net-type-in", panel)
+        self.modal_backdrop(panel)
     }
 
     fn network_access_dialog_view(
@@ -531,7 +530,7 @@ impl Workbench {
             )
             .child(content);
 
-        self.modal_backdrop("net-access-in", panel)
+        self.modal_backdrop(panel)
     }
 
     pub(super) fn network_modal_shell(
@@ -614,28 +613,15 @@ impl Workbench {
             )
     }
 
-    pub(super) fn modal_backdrop(&self, id: &'static str, panel: Stateful<Div>) -> AnyElement {
+    pub(super) fn modal_backdrop(&self, panel: Stateful<Div>) -> AnyElement {
         div()
             .absolute()
             .inset_0()
             .flex()
             .items_center()
             .justify_center()
-            .bg(self.theme().scrim_bg())
             .occlude()
-            .child(
-                panel.with_animation(
-                    id,
-                    Animation::new(Duration::from_millis(crate::design::motion::DIALOG))
-                        .with_easing(crate::design::motion::ease_out_cubic),
-                    |el, p| {
-                        el.relative().top(px(6.0 * (1.0 - p))).opacity(
-                            crate::design::opacity::ENTER_FROM
-                                + (1. - crate::design::opacity::ENTER_FROM) * p,
-                        )
-                    },
-                ),
-            )
+            .child(panel)
             .into_any_element()
     }
 }

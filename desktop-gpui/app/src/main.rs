@@ -120,7 +120,10 @@ fn run() -> anyhow::Result<()> {
                 titlebar: Some(TitlebarOptions {
                     title: Some("Qterm GPUI".into()),
                     appears_transparent: cfg!(any(windows, target_os = "macos")),
-                    traffic_light_position: Some(point(px(13.), px(12.))),
+                    traffic_light_position: Some(point(
+                        px(design::size::MAC_TRAFFIC_LIGHT_LEFT),
+                        px(design::size::MAC_TRAFFIC_LIGHT_TOP),
+                    )),
                 }),
                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
                 app_id: Some(APP_ID.into()),

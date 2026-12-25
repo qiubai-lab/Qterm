@@ -345,7 +345,7 @@ impl Workbench {
                         .h(px(30.))
                         .on_click(cx.listener(move |v, _, w, cx| {
                             if can_back {
-                                v.dialogs.pop();
+                                v.close_top_dialog(cx);
                                 v.new_rule(back_block.clone(), back_profile.clone(), cx);
                             } else {
                                 v.dismiss(w, cx);
@@ -381,6 +381,6 @@ impl Workbench {
             .child(form)
             .child(footer);
 
-        self.modal_backdrop("net-rule-in", panel)
+        self.modal_backdrop(panel)
     }
 }

@@ -1,6 +1,7 @@
 //! Tauri-faithful Connection Manager sidebar (210px): fixed two-button toolbar,
 //! cyan-rimmed collapsible group headings with drag-and-drop & context menu, and dense 30px items.
 use super::manager::{ConnectionEditor, ProfileDrag, UNGROUPED_KEY, auth_short_label};
+use crate::ui::HoverTipExt;
 use crate::{theme::mono, ui::icon, workbench::Workbench};
 use gpui::{prelude::*, *};
 
@@ -221,7 +222,7 @@ impl Workbench {
                                 .id(SharedString::from(format!("conn-item-{pid}")))
                                 .role(Role::Tab)
                                 .aria_selected(selected)
-                                .tooltip(crate::ui::tip(format!("{} · {}", p.name(), endpoint), t))
+                                .hover_tip(format!("{} · {}", p.name(), endpoint), t)
                                 .relative()
                                 .overflow_hidden()
                                 .min_h(px(30.))

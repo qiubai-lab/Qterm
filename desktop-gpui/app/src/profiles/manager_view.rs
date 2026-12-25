@@ -8,7 +8,6 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use qterm_runtime::account::profiles::Edit;
-use std::time::Duration;
 
 const TAB_SPRING: SpringConfig = SpringConfig::new(560.0, 44.0, 1.0);
 const TONE_SPRING: SpringConfig = SpringConfig::new(480.0, 42.0, 1.0);
@@ -176,37 +175,16 @@ impl Workbench {
                     .child(editor_pane),
             );
 
-        let reduced = cx.reduce_motion();
-        let closing = d.closing;
-        crate::ui::animate_backdrop(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim_bg())
-                .occlude()
-                .child(crate::ui::animate_modal_panel(
-                    panel,
-                    if closing {
-                        "connections-out"
-                    } else {
-                        "connections-in"
-                    },
-                    closing,
-                    reduced,
-                ))
-                .when(ed.saving, |d| d.child(div().absolute().inset_0().occlude())),
-            if closing {
-                "connections-scrim-out"
-            } else {
-                "connections-scrim-in"
-            },
-            closing,
-            reduced,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .child(panel)
+            .when(ed.saving, |d| d.child(div().absolute().inset_0().occlude()))
+            .into_any_element()
     }
 
     fn connection_detail(
@@ -333,19 +311,20 @@ impl Workbench {
             .border_color(rgb(t.border))
             .child(tab_track);
 
-        let body = match ed.tab {
-            EditorTab::Basic => self.connection_basic_tab(ed, a11y, cx),
-            EditorTab::Auth => self.connection_auth_tab(ed, cx),
-            EditorTab::Jump => self.connection_jump_tab(ed, cx),
-        };
-        let dir = ed.tab_dir;
-        let animated_body = div().relative().child(body).with_animation(
-            ("conn-tab-stage", ed.tab_seq as usize),
-            Animation::new(Duration::from_millis(crate::design::motion::BASE))
-                .with_easing(crate::design::motion::ease_out_cubic),
-            move |el, p| el.left(px(dir * 7.0 * (1.0 - p))).opacity(0.35 + 0.65 * p),
+        let animated_body = ed.pages.pages(
+            ed.tab,
+            point(ed.tab_dir, 0.),
+            cx.reduce_motion(),
+            |tab, active| {
+                let a11y = a11y && active;
+                let body = match tab {
+                    EditorTab::Basic => self.connection_basic_tab(ed, a11y, cx),
+                    EditorTab::Auth => self.connection_auth_tab(ed, cx),
+                    EditorTab::Jump => self.connection_jump_tab(ed, cx),
+                };
+                body.into_any_element()
+            },
         );
-
         let scroll = div()
             .id("conn-editor-scroll")
             .flex_1()
@@ -376,7 +355,7 @@ impl Workbench {
                                 .footer()
                                 .action("close", "取消", |_, _, _, _| {})
                                 .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
-                                    v.dialogs.pop();
+                                    v.close_top_dialog(cx);
                                     v.edit_directory(Edit::Remove(id), cx);
                                 }),
                             cx,

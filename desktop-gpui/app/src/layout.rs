@@ -14,6 +14,35 @@ pub struct Divider {
 }
 
 impl Workbench {
+    pub(crate) fn overlay_layer(
+        id: u64,
+        frame: crate::ui::transition::Frame,
+        content: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let layer = div().id(("overlay", id)).absolute().inset_0().occlude();
+        if !frame.closing {
+            return frame.apply(layer.child(content)).into_any_element();
+        }
+
+        // Text controls publish the IME caret during prepaint. Preserve the
+        // focused surface's geometry while painting a retired subtree.
+        let view = cx.entity();
+        let mut surface = div().size_full().child(content).into_any_element();
+        let outgoing = canvas(
+            move |bounds, window, cx| {
+                let caret = view.read(cx).caret;
+                surface.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                view.update(cx, |view, _| view.caret = caret);
+                surface
+            },
+            |_, mut surface, window, cx| surface.paint(window, cx),
+        )
+        .absolute()
+        .inset_0();
+        frame.apply(layer.child(outgoing)).into_any_element()
+    }
+
     pub fn layout(
         &mut self,
         node: &Node,
@@ -260,18 +289,14 @@ impl Render for Workbench {
                 .child(stage)
                 .child(self.rail(window.viewport_size().height.into(), cx)),
         );
-        if self.dialogs.is_empty()
-            && !self.env.locked
-            && let Some(text) = &self.notice
+        if !self.env.locked
+            && let Some((text, frame)) = self.notice_motion.frame(
+                self.notice.clone(),
+                crate::ui::transition::TOAST,
+                cx.reduce_motion(),
+            )
         {
-            let closing = self.notice_closing;
             let seq = self.notice_seq;
-            let reduced = cx.reduce_motion();
-            let toast_id = SharedString::from(format!(
-                "notice-{}-{}",
-                seq,
-                if closing { "out" } else { "in" }
-            ));
             let notice_card =
                 div()
                     .id(("notice-bar", seq))
@@ -288,7 +313,7 @@ impl Render for Workbench {
                     .shadow(t.tooltip_shadow())
                     .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
                         v.notice_hovered = *hovered;
-                        if !*hovered && v.notice.is_some() && !v.notice_closing {
+                        if !*hovered && v.notice.is_some() {
                             v.schedule_notice_dismiss(
                                 v.notice_seq,
                                 crate::design::motion::NOTICE_HOVER_GRACE_MS,
@@ -320,29 +345,21 @@ impl Render for Workbench {
                             .on_click(cx.listener(|v, _, _, cx| v.dismiss_notice(cx))),
                     );
             root = root.child(
-                div()
-                    .absolute()
-                    .bottom(px(space::LG))
-                    .left(px(space::LG))
-                    .right(px(size::RAIL_WIDTH + space::LG))
-                    .child(crate::ui::animate_toast(
-                        notice_card,
-                        toast_id,
-                        closing,
-                        reduced,
-                    )),
+                frame.apply(
+                    div()
+                        .absolute()
+                        .bottom(px(space::LG - frame.offset))
+                        .left(px(space::LG))
+                        .right(px(size::RAIL_WIDTH + space::LG))
+                        .child(notice_card),
+                ),
             );
         }
-        if !self.dialogs.is_empty() {
-            root = root.child(self.dialog_view(window.is_a11y_active(), cx));
-        } else if !self.closing_dialogs.is_empty() {
-            root = root.child(self.closing_dialog_view(cx));
-        }
-        if self.popover.is_some() {
-            root = root.child(self.popover_view(window.viewport_size(), cx));
-        } else if self.closing_popover.is_some() {
-            root = root.child(self.closing_popover_view(window.viewport_size(), cx));
-        }
+        let (below, above) = self.popover_layers(window.viewport_size(), cx);
+        root = root
+            .children(below)
+            .children(self.dialog_layers(window.is_a11y_active(), cx))
+            .children(above);
         root = root.child(self.hover_tip.clone());
         for env in std::iter::once(&mut self.env).chain(&mut self.parked) {
             let visible = model::all(&model::current(&env.doc).layout);

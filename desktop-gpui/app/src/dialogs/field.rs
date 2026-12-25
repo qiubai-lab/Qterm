@@ -4,6 +4,7 @@ use zeroize::Zeroizing;
 
 pub struct Field {
     pub label: String,
+    pub placeholder: Option<&'static str>,
     pub text: Zeroizing<String>,
     pub secret: bool,
     pub required: bool,
@@ -17,6 +18,7 @@ impl Field {
         let len = text.len();
         Self {
             label: label.to_owned(),
+            placeholder: None,
             text: Zeroizing::new(text),
             secret,
             required: false,
@@ -24,6 +26,21 @@ impl Field {
             cursor: len,
             anchor: len,
         }
+    }
+    pub(super) fn presentation(&self) -> Self {
+        let mut field = Self::new(&self.label, self.visible(0..self.text.len()), self.secret);
+        field.required = self.required;
+        field.placeholder = self.placeholder;
+        let offset = |i| {
+            if self.secret {
+                self.text[..i].chars().count() * '•'.len_utf8()
+            } else {
+                i
+            }
+        };
+        field.cursor = offset(self.cursor);
+        field.anchor = offset(self.anchor);
+        field
     }
     pub fn search(text: String) -> Self {
         let mut field = Self::new("搜索终端输出", text, false);
@@ -141,6 +158,16 @@ mod tests {
         f.insert(&"x".repeat(4096));
         assert_eq!(f.value().len(), 4096);
     }
+    #[test]
+    fn fading_field_keeps_the_selection_but_not_the_original_password() {
+        let mut field = Field::new("密码", "文🔒xyz".into(), true);
+        field.anchor = "文🔒".len();
+        let copy = field.presentation();
+        assert_eq!(field.take(), "文🔒xyz");
+        assert_eq!(copy.value(), "•••••");
+        assert_eq!(copy.visible(copy.range()), "•••");
+    }
+
     #[test]
     fn edits_keep_combining_marks_together_and_secrets_masked() {
         let mut f = Field::new("密码", "中文e\u{301}".into(), true);
