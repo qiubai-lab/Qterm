@@ -29,7 +29,7 @@ Run direct Cargo commands **from `desktop-gpui/`**, including in Windows PowerSh
 | Lint the desktop workspace | `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` |
 | Test the desktop workspace | `cargo test --locked --workspace --all-targets --all-features` |
 
-For packaging, run `python scripts/package-gpui.py --verify-window` from the repository root. Add `--msi` on Windows for an installer with WiX 3. The [GPUI workflow](.github/workflows/gpui.yml) produces candidate artifacts on manual dispatch without publishing a release.
+For packaging, run `python scripts/package-gpui.py --verify-window` from the repository root. Add `--msi` on Windows for an installer with WiX 3. The [GPUI workflow](.github/workflows/build-desktop.yml) builds for Apple Silicon and Windows x64. Manual runs only upload artifacts. Matching `v*` tag pushes publish a release.
 
 ## Coding Style & Naming Conventions
 

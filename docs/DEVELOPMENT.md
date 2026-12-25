@@ -69,7 +69,7 @@ Apple Silicon 设备使用 Rust 目标 `aarch64-apple-darwin`。
 
 ### Linux（Ubuntu / Debian）
 
-安装当前 GitHub Actions 构建所需依赖：
+在本地构建 Tauri 兼容桌面时安装以下依赖。
 
 ```bash
 sudo apt-get update
@@ -178,9 +178,9 @@ cargo install cargo-audit --version 0.22.2 --locked
 pnpm audit:rust
 ```
 
-在仓库根目录运行 `pnpm audit:rust`，依次审计 `crates/Cargo.lock`、`src-tauri/Cargo.lock` 和 `desktop-gpui/Cargo.lock`。发现漏洞会阻断 CI。审计也会列出间接依赖的维护状态和健全性警告，供跟踪上游修复。
+在仓库根目录运行 `pnpm audit:rust`，依次审计 `crates/Cargo.lock`、`src-tauri/Cargo.lock` 和 `desktop-gpui/Cargo.lock`。GPUI 流水线只审计共享工作区和原生桌面的锁文件。发现漏洞会阻断桌面发布。
 
-## 构建安装包
+## 在本地构建 Tauri 兼容安装包
 
 生成当前平台的 release 安装包：
 
@@ -207,7 +207,7 @@ pnpm package:desktop --platform windows # 显式校验平台
 
 macOS/Linux 对应的 `--platform` 值为 `macos`、`linux`。`make package` 保留 Tauri 原生参数透传，例如 `make package ARGS='--target aarch64-apple-darwin'`；显式 target 的产物位于 `target/<target>/release/bundle/`，需要先安装对应 Rust target 与平台构建依赖。平台命名入口和本地安装入口只支持本机默认架构，不支持 `CARGO_BUILD_TARGET`；自定义 `CARGO_TARGET_DIR` 时以构建输出为准。
 
-版本号由用户维护 `src-tauri/Cargo.toml` 中的 `[package].version`，修改后运行 `cargo check --manifest-path src-tauri/Cargo.toml` 同步 `Cargo.lock`。构建命令不会修改版本、生成时间戳、改名或额外生成开发版。macOS 标准构建优先使用 SDK 27.0，也支持 SDK 26.5，详见[发布流程](release.md)。底层参数和平台包格式见 [Tauri CLI](https://v2.tauri.app/reference/cli/) 与 [Windows 安装器说明](https://v2.tauri.app/distribute/windows-installer/)。
+本地兼容包使用 `src-tauri/Cargo.toml` 的 `[package].version`，修改后运行 `cargo check --manifest-path src-tauri/Cargo.toml` 同步 `Cargo.lock`。macOS 兼容包优先使用 SDK 27.0，也支持 SDK 26.5。底层参数和平台包格式见 [Tauri CLI](https://v2.tauri.app/reference/cli/) 与 [Windows 安装器说明](https://v2.tauri.app/distribute/windows-installer/)。
 
 ### 从本地源码安装和更新
 
@@ -242,7 +242,7 @@ pnpm install:local --dry-run
 
 本地安装不创建发布标签或上传产物。macOS 构建与临时目录安装由本机验证；Windows/Linux 的命令分流、产物选择及失败处理有自动化覆盖，安装器本身仍需在相应系统验证。
 
-仓库的 `.github/workflows/build-desktop.yml` 在版本标签或手动触发时分别使用原生 runner 构建 macOS ARM64、Windows x64 和 Linux x64 产物；推送 `v*` 标签时会额外发布 GitHub Release。涉及原生依赖、Tauri 配置或发布打包的改动，应至少验证对应平台构建。标签发布的完整流程见[发布流程](release.md)。
+自动化构建仅分发 Apple Silicon 和 Windows x64 的 GPUI 包，版本来自 `desktop-gpui/Cargo.toml`。分支验证与标签发布见[发布流程](release.md)。
 
 ## 清理本地构建缓存
 

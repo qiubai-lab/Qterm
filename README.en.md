@@ -41,7 +41,9 @@ Run Claude Code, Codex or another CLI agent on your SSH server. Qterm does **not
 
 ## Install
 
-See the [installation guide](https://qiubai-lab.github.io/Qterm/en/download/) or download from [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases/latest).
+New GPUI builds target Apple Silicon Macs (ZIP) and Windows x64 (ZIP and MSI). Look for `Qterm-GPUI-` assets on [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases). For branch builds, see the [workflow guide](docs/release.md) (Chinese).
+
+The Homebrew, DMG, NSIS and Linux desktop instructions below apply to older Tauri releases.
 
 ### macOS
 
@@ -65,11 +67,11 @@ brew upgrade --cask qterm
 
 ### Windows and Linux
 
-Choose an x64 `.msi` or NSIS `.exe` installer for Windows. On Linux, use `.deb`, `.rpm`, or an `.AppImage` with executable permission. New versions are published as release assets.
+Choose an x64 `.msi` or NSIS `.exe` installer for Windows. On Linux, use `.deb`, `.rpm`, or an `.AppImage` with executable permission.
 
 ### Native desktop candidate
 
-Run `cargo run --locked -p qterm-desktop` from [desktop-gpui](desktop-gpui/README.md). The GPUI candidate uses its own Rust toolchain and configuration directory (`~/.qterm-gpui`). It connects to local shells, SSH hosts and Qterm Server without a WebView. Legacy browser panels appear as removable placeholders. Test migration on a copy. The existing desktop release channel remains available while platform validation continues. See the [verification record](docs/qb-spec/evidence/QB-20261224-gpui-terminal/README.md) for platform coverage, screenshots and upgrade tests.
+Run `cargo run --locked -p qterm-desktop` from [desktop-gpui](desktop-gpui/README.md). The GPUI candidate uses its own Rust toolchain and configuration directory (`~/.qterm-gpui`). It connects to local shells, SSH hosts and Qterm Server without a WebView. Legacy browser panels appear as removable placeholders. Test migration on a copy.
 
 ### Self-hosted API server
 

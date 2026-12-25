@@ -52,7 +52,7 @@ Files 的创建、复制、重命名、删除、图片读取、上传下载，�
 
 ## GitHub Pages 发布
 
-工作流 `.github/workflows/site.yml` 对 main 推送、指向 main 的 PR 和手动触发运行站点验证。main 推送或在 main 上手动触发时，验证成功后自动发布；PR 和其他分支只验证，不发布。网站发布独立于桌面 Release，不由版本 tag 触发。
+工作流 `.github/workflows/site.yml` 在站点、共享前端或相关构建配置变化时验证 main 推送和指向 main 的 PR，也支持手动运行。main 上验证成功后自动发布。PR 和其他分支只验证。纯原生桌面改动和版本标签不会触发网站发布。
 
 准备正式发布时：
 

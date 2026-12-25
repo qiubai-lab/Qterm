@@ -45,7 +45,9 @@ Qterm 不内置 AI 模型或专属 Agent，而是面向在 SSH 服务器中运�
 
 ## 📥 安装
 
-各平台最新安装包统一发布在 [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases/latest)：macOS `.dmg`、Windows `.msi`/NSIS `.exe`、Linux `.AppImage`/`.deb`/`.rpm`。
+新桌面构建使用 GPUI，首期提供 **macOS Apple Silicon** 的 ZIP 和 **Windows x64** 的 ZIP、MSI。请从 [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases) 选择 `Qterm-GPUI-` 开头的文件，按[安装说明](desktop-gpui/README.md)校验和启动。分支测试产物见[构建和发布](docs/release.md)。
+
+以下 Homebrew、DMG、NSIS 和 Linux 桌面包说明适用于旧版 Tauri。旧版可在[历史版本](https://github.com/qiubai-lab/Qterm/releases)中查找。
 
 ### macOS
 
@@ -168,7 +170,7 @@ Qterm 只提供搜索当前终端和切换到指定 Workspace 两类工作台快
 
 ## 🚀 从源码运行
 
-**GPUI 原生桌面候选版**使用独立的 Rust 工作区，默认将数据写入 `~/.qterm-gpui`。它可直接连接本地终端、SSH 和 Qterm Server。旧版布局中的浏览器面板只显示可关闭的占位。正式发布仍保留原桌面渠道。
+**GPUI 原生桌面**使用独立的 Rust 工作区，默认将数据写入 `~/.qterm-gpui`。它可直接连接本地终端、SSH 和 Qterm Server。旧版布局中的浏览器面板只显示可关闭的占位。
 
 ```sh
 cd desktop-gpui

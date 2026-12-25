@@ -59,7 +59,7 @@ Compose 将 `QTERM_BIND_HOST` 与 `QTERM_PORT` 组合为容器内的 `QTERM_LIST
 
 从旧 bridge 配置迁移时，删除原 `ports`。若同时从命名卷切换为 `./data`，先按下文迁移原数据；已有自定义绑定目录也应先复制数据或保留其原映射，避免启动到空目录。同步更新到包含动态健康检查的新镜像；旧镜像仍探测固定的 `8080`，使用自定义端口时可能被误判为 unhealthy。host 模式下容器内 `localhost` 可访问宿主机网络服务，网络转发规则也直接占用宿主机端口。
 
-默认使用 `latest` 标签，必须先发布成功才可拉取。推送源码到 `main` 后，流水线会在质量与容器验收通过后自动更新 `main`、`latest` 和提交 SHA 标签，也可以在 `main` 手动发布。`dev`、`dev-webruntime` 和 PR 只做质量与运行时检查，不构建或发布容器镜像。已有 `.env` 若仍指定开发分支标签，需将 `QTERM_IMAGE` 改为 `ghcr.io/qiubai-lab/qterm:latest` 或已发布的 digest。
+默认使用 `latest` 标签，必须先发布成功才可拉取。服务端相关改动推送到 `main` 后，流水线会在质量与容器验收通过后自动更新 `main`、`latest` 和提交 SHA 标签。`dev`、`dev-webruntime` 推送和 PR 只做质量与运行时检查。任意分支均可[手动构建和验收](release.md#先在分支上验证)，仅在 `main` 勾选 `publish_image` 后才会手动发布。已有 `.env` 若仍指定开发分支标签，需将 `QTERM_IMAGE` 改为 `ghcr.io/qiubai-lab/qterm:latest` 或已发布的 digest。
 
 ## 2. 拉取并启动
 
