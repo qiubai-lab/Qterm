@@ -267,14 +267,24 @@ async fn forwarding(e: Endpoint, profile: String, echo: u32) -> u16 {
                     .running
                     .is_empty()
             );
+            // Stop signals the listener task asynchronously. Wait for its
+            // socket to close before restarting the rule on the same port.
+            released(port).await;
         }
     }
     port
 }
 async fn released(port: u16) {
-    while std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
-        sleep(Duration::from_millis(20)).await;
-    }
+    timeout(Duration::from_secs(5), async {
+        while tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .is_err()
+        {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("forwarding listener did not release its port");
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires Python with asyncssh==2.25.0"]
