@@ -90,6 +90,7 @@ impl Workbench {
             .and_then(|p| p.session.as_ref())
             .and_then(|s| s.status().cwd);
         let osc_enabled = self.env.settings.terminal.remote_shell_integration_enabled;
+        let notifications_enabled = self.notifications.preferences.enabled;
         let history_free = self.env.settings.terminal.history_free_bash_enabled;
         let trigger_color = if active { t.selection_marker } else { t.text };
         let endpoint_color = if active && remote_connected {
@@ -191,35 +192,48 @@ impl Workbench {
                                 .child(endpoint_meta),
                         )
                     })
-                    .when(
-                        osc_enabled && layout.show_protocol && phase == Phase::Ready,
-                        |row| {
-                            row.child(
-                                div()
-                                    .flex_shrink_0()
-                                    .id(SharedString::from(format!("osc-{id}")))
-                                    .tooltip(crate::ui::tip(
-                                        directory.map_or_else(
-                                            || "OSC 7 已启用，等待终端报告当前目录".into(),
-                                            |cwd| format!("OSC 7 · 当前目录 {cwd}"),
-                                        ),
-                                        t,
-                                    ))
-                                    .h(px(13.))
-                                    .px(px(4.))
-                                    .rounded(px(3.))
-                                    .border_1()
-                                    .border_color(rgb(t.osc_tag_border(active)))
-                                    .flex()
-                                    .items_center()
-                                    .font_family(mono())
-                                    .text_size(px(7.5))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(t.osc_tag_text(active)))
-                                    .child("OSC"),
-                            )
-                        },
-                    )
+                    .when(layout.show_protocol && phase == Phase::Ready, |row| {
+                        let ready = !osc_enabled || directory.is_some();
+                        let tag_border = if ready {
+                            t.osc_tag_border(active)
+                        } else {
+                            t.border
+                        };
+                        let tag_text = if ready { t.osc_tag_text(active) } else { t.dim };
+                        let cwd_for_tip = directory.clone();
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .id(SharedString::from(format!("osc-{id}")))
+                                .tooltip(move |_, cx| {
+                                    cx.new(|_| super::protocol::ProtocolTooltip {
+                                        osc7_enabled: osc_enabled,
+                                        directory: cwd_for_tip.clone(),
+                                        notifications_enabled,
+                                        theme: t,
+                                    })
+                                    .into()
+                                })
+                                .h(px(13.))
+                                .px(px(4.))
+                                .rounded(px(3.))
+                                .border_1()
+                                .border_color(rgb(tag_border))
+                                .when(ready && active, |d| d.bg(rgb(t.selection_surface)))
+                                .hover(move |s| {
+                                    s.bg(rgb(t.selection_surface))
+                                        .border_color(rgb(t.osc_tag_border(true)))
+                                        .text_color(rgb(t.osc_tag_text(true)))
+                                })
+                                .flex()
+                                .items_center()
+                                .font_family(mono())
+                                .text_size(px(7.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(tag_text))
+                                .child("osc"),
+                        )
+                    })
                     .when(history_free && width >= 470., |row| {
                         row.child(
                             div()

@@ -157,6 +157,12 @@ impl Workbench {
         if let Some(nd) = &d.network_dialog {
             return self.network_dialog_view(d, nd, a11y, cx);
         }
+        if let Some(sm) = &d.server_manager {
+            return self.server_manager_view(d, sm, a11y, cx);
+        }
+        if let Some(em) = &d.env_menu {
+            return self.env_menu_view(em, cx);
+        }
         if let Some(settings) = &d.settings_editor {
             return self.settings_dialog_view(d, settings, a11y, cx);
         }

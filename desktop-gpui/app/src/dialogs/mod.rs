@@ -34,6 +34,8 @@ pub struct Dialog {
     pub connection_editor: Option<crate::profiles::manager::ConnectionEditor>,
     pub credential_manager: Option<crate::vault::editor::CredentialManager>,
     pub network_dialog: Option<crate::panels::network::dialogs::NetworkDialog>,
+    pub server_manager: Option<crate::servers::manager::ServerManager>,
+    pub env_menu: Option<crate::servers::env_menu::EnvMenu>,
     pub settings_editor: Option<crate::settings::editor::SettingsEditor>,
     pub merge_wizard: Option<crate::settings::merge::MergeWizard>,
 }
@@ -58,6 +60,8 @@ impl Dialog {
             connection_editor: None,
             credential_manager: None,
             network_dialog: None,
+            server_manager: None,
+            env_menu: None,
             settings_editor: None,
             merge_wizard: None,
             scroll: Default::default(),
@@ -100,6 +104,14 @@ impl Dialog {
         dialog: crate::panels::network::dialogs::NetworkDialog,
     ) -> Self {
         self.network_dialog = Some(dialog);
+        self
+    }
+    pub fn server_manager(mut self, manager: crate::servers::manager::ServerManager) -> Self {
+        self.server_manager = Some(manager);
+        self
+    }
+    pub fn env_menu(mut self, menu: crate::servers::env_menu::EnvMenu) -> Self {
+        self.env_menu = Some(menu);
         self
     }
     pub fn settings_editor(mut self, editor: crate::settings::editor::SettingsEditor) -> Self {
@@ -181,6 +193,9 @@ impl Dialog {
         }
         if let Some(nd) = self.network_dialog.as_mut() {
             return nd.current_field_mut();
+        }
+        if let Some(sm) = self.server_manager.as_mut() {
+            return sm.current_field_mut(false);
         }
         if let Some(ed) = self.settings_editor.as_mut() {
             return ed.current_field_mut();
@@ -364,6 +379,67 @@ impl Workbench {
                     if !cm.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
                         return false;
                     }
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if dialog.env_menu.is_some() {
+            if matches!(key, "escape" | "tab") {
+                self.dismiss(window, cx);
+                return true;
+            }
+            return false;
+        }
+        if let Some(selected_origin) = dialog
+            .server_manager
+            .as_ref()
+            .map(|m| m.selected_entry().map(|e| e.origin.clone()))
+        {
+            let locked_endpoint = selected_origin
+                .as_deref()
+                .is_some_and(|o| self.server_origin_connected(o));
+            let Some(sm) = self
+                .dialogs
+                .last_mut()
+                .and_then(|d| d.server_manager.as_mut())
+            else {
+                return false;
+            };
+            if sm.busy {
+                return true;
+            }
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => {
+                    self.submit_server_manager(true, cx);
+                    return true;
+                }
+                "tab" => {
+                    sm.cycle_field(locked_endpoint);
+                    self.marked.abandon();
+                }
+                "up" | "down" if !sm.entries.is_empty() => {
+                    let len = sm.entries.len();
+                    let next = match sm.selected {
+                        None => 0,
+                        Some(cur) if key == "up" => (cur + len - 1) % len,
+                        Some(cur) => (cur + 1) % len,
+                    };
+                    sm.select(Some(next));
+                    sm.list_scroll.scroll_to_item(next);
+                    self.marked.abandon();
+                }
+                _ if !e.prefer_character_input => {
+                    if !sm
+                        .current_field_mut(locked_endpoint)
+                        .is_some_and(|f| f.key(key, m, cx))
+                    {
+                        return false;
+                    }
+                    sm.status = None;
                     window.notify_text_input_changed(&self.focus);
                 }
                 _ => return false,

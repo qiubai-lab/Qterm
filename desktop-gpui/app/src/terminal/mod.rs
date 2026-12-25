@@ -4,6 +4,7 @@ pub mod input;
 pub mod paint;
 pub mod paste;
 mod pointer;
+mod protocol;
 mod refresh;
 mod view;
 

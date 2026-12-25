@@ -1,4 +1,8 @@
-use crate::{dialogs::Dialog, workbench::Workbench};
+use super::env_menu::EnvMenu;
+use crate::{
+    dialogs::{Dialog, Field},
+    workbench::Workbench,
+};
 use gpui::Context;
 use qterm_client::{Access, Client, Error};
 use std::sync::Arc;
@@ -7,102 +11,97 @@ use zeroize::Zeroizing;
 
 impl Workbench {
     pub fn servers(&mut self, cx: &mut Context<Self>) {
-        let mut menu = Dialog::new("服务环境")
-            .action("plus", "连接 Qterm Server", |v, _, _, cx| {
-                v.login_form(String::new(), cx)
-            })
-            .action("server", "已保存的服务器", |v, _, _, cx| v.book(cx));
-        for e in std::iter::once(&self.env).chain(&self.parked) {
-            let id = e.id;
-            let name = e.title();
-            let label = if e.locked {
-                format!("{name}  ·  已遮蔽")
-            } else {
-                name
-            };
-            let icon = if id == self.env.id {
-                "check"
-            } else if e.remote.is_none() {
-                "computer"
-            } else {
-                "server"
-            };
-            menu = menu.action(icon, label, move |v, _, _, cx| v.switch(id, cx))
+        if self.dialogs.last().is_some_and(|d| d.env_menu.is_some()) {
+            self.dialogs.pop();
+            cx.notify();
+            return;
         }
-        if let Some(client) = self.remote_client() {
-            if client.access() == Access::Ready {
-                menu = menu.action(
-                    "refresh",
-                    "重新加载服务端工作区",
-                    |v, _, _, cx| {
-                        v.show(
-                            Dialog::new("重新加载工作区？")
-                                .description("会丢弃本地尚未保存的布局，服务器上的终端仍会保留。")
-                                .action("close", "取消", |_, _, _, _| {})
-                                .action("refresh", "重新加载", |v, _, _, cx| {
-                                    if v.env
-                                        .queue
-                                        .as_ref()
-                                        .is_some_and(|q| q.pending() && q.error.is_none())
-                                    {
-                                        v.message("正在保存工作区，请稍后重试", cx);
-                                        return;
-                                    }
-                                    if v.env
-                                        .tools
-                                        .values()
-                                        .any(|t| t.files.dirty() || t.files.unsent())
-                                    {
-                                        return v
-                                            .message("请先保存或放弃文件修改并确认草稿已同步", cx);
-                                    }
-                                    v.access_epoch = v.access_epoch.wrapping_add(1);
-                                    v.pasting = None;
-                                    v.env.locked = true;
-                                    v.env.panes.clear();
-                                    v.env.pause_tools();
-                                    v.load_server(v.env.id, true, cx);
-                                }),
-                            cx,
-                        )
-                    },
-                );
-                if !self.env.locked {
-                    menu = menu
-                        .action("terminal", "保留会话", |v, _, _, cx| {
-                            v.session_inventory(cx)
-                        })
-                        .action("history", "访问记录", |v, _, _, cx| {
-                            v.access_log(Default::default(), cx)
-                        });
-                }
-            }
-            menu = menu.action("logout", "断开当前服务", |v, _, _, cx| {
-                v.leave_server(false, cx)
-            });
+        if !self.device_unlocked() {
+            self.show(
+                Dialog::new("切换运行环境").env_menu(EnvMenu { saved: Vec::new() }),
+                cx,
+            );
+            return;
         }
-        self.show(menu, cx)
+        self.io(
+            cx,
+            |host| host.saved_servers(),
+            |v, saved, cx| {
+                v.show(Dialog::new("切换运行环境").env_menu(EnvMenu { saved }), cx);
+            },
+        );
+    }
+
+    pub(super) fn confirm_reload_server_workspace(&mut self, cx: &mut Context<Self>) {
+        self.show(
+            Dialog::new("重新加载工作区？")
+                .subtitle(self.env.title())
+                .description("会丢弃本地尚未保存的布局，服务器上的终端仍会保留。")
+                .footer()
+                .action("close", "取消", |_, _, _, _| {})
+                .primary_action("refresh", "重新加载", |v, _, _, cx| {
+                    if v.env
+                        .queue
+                        .as_ref()
+                        .is_some_and(|q| q.pending() && q.error.is_none())
+                    {
+                        v.message("正在保存工作区，请稍后重试", cx);
+                        return;
+                    }
+                    if v.env
+                        .tools
+                        .values()
+                        .any(|t| t.files.dirty() || t.files.unsent())
+                    {
+                        return v.message("请先保存或放弃文件修改并确认草稿已同步", cx);
+                    }
+                    v.access_epoch = v.access_epoch.wrapping_add(1);
+                    v.pasting = None;
+                    v.env.locked = true;
+                    v.env.panes.clear();
+                    v.env.pause_tools();
+                    v.load_server(v.env.id, true, cx);
+                }),
+            cx,
+        );
     }
 
     pub(super) fn login_form(&mut self, address: String, cx: &mut Context<Self>) {
+        let mut dialog = Dialog::new("连接 Qterm Server")
+            .subtitle("验证访问密码以接入远程工作台")
+            .description("登录密码仅用于当前会话认证，不会保存在服务器列表中。")
+            .footer();
+        let initial_focus = usize::from(!address.is_empty());
+        dialog
+            .fields
+            .push(Field::new("服务器地址", address, false).required());
+        dialog
+            .fields
+            .push(Field::new("登录密码", String::new(), true).required());
         self.show(
-            Dialog::new("连接 Qterm Server")
-                .field("服务器地址", address)
-                .secret("登录密码")
-                .action("connect", "登录", |v, f, _, cx| {
+            dialog
+                .initial(initial_focus)
+                .action("close", "取消", |_, _, _, _| {})
+                .primary_action("connect", "登录", |v, f, _, cx| {
                     let address = f[0].take();
                     let password = Zeroizing::new(f[1].take());
                     match qterm_client::endpoint(&address, false) {
                         Ok(_) => v.initialize_server(address, password, false, cx),
                         Err(Error::Unencrypted) => v.show(
                             Dialog::new("连接未加密的服务器？")
+                                .subtitle(address.clone())
                                 .description(
                                     "HTTP 将明文传送密码和会话凭证。仅在已确认安全的网络使用。",
                                 )
+                                .footer()
                                 .action("close", "取消", |_, _, _, _| {})
-                                .action("connect", "继续使用 HTTP", move |v, _, _, cx| {
-                                    v.initialize_server(address, password, true, cx)
-                                }),
+                                .danger_filled_action(
+                                    "connect",
+                                    "继续使用 HTTP",
+                                    move |v, _, _, cx| {
+                                        v.initialize_server(address, password, true, cx)
+                                    },
+                                ),
                             cx,
                         ),
                         Err(e) => v.message(e.to_string(), cx),
@@ -167,11 +166,13 @@ impl Workbench {
                         let origin = client.origin();
                         v.show(
                             Dialog::new("已有客户端在线")
+                                .subtitle(origin.clone())
                                 .description(format!(
                                     "接管 {origin} 会立即撤销另一客户端的访问权，保留服务器会话。"
                                 ))
+                                .footer()
                                 .action("close", "取消", |_, _, _, _| {})
-                                .action("connect", "确认接管", move |v, _, _, cx| {
+                                .primary_action("connect", "确认接管", move |v, _, _, cx| {
                                     v.admission(client, None, cx)
                                 }),
                             cx,
@@ -203,11 +204,15 @@ impl Workbench {
             if self.env.locked {
                 self.show(
                     Dialog::new("仍有本机草稿")
+                        .subtitle(self.env.title())
                         .description("断开后，未能同步到服务器的草稿将丢失。")
+                        .footer()
                         .action("back", "取消", |_, _, _, _| {})
-                        .action("logout", "放弃本机更改并断开", |v, _, _, cx| {
-                            v.leave_server(true, cx)
-                        }),
+                        .danger_filled_action(
+                            "logout",
+                            "放弃本机更改并断开",
+                            |v, _, _, cx| v.leave_server(true, cx),
+                        ),
                     cx,
                 );
             } else {
@@ -219,9 +224,11 @@ impl Workbench {
             if q.error.is_some() {
                 self.show(
                     Dialog::new("有未保存的工作区更改")
+                        .subtitle(self.env.title())
                         .description("断开后将丢弃未保存的本地更改。")
-                        .action("save", "重试保存", |v, _, _, _| v.save())
-                        .action("logout", "丢弃并断开", |v, _, _, cx| {
+                        .footer()
+                        .primary_action("save", "重试保存", |v, _, _, _| v.save())
+                        .danger_filled_action("logout", "丢弃并断开", |v, _, _, cx| {
                             v.leave_server(true, cx)
                         }),
                     cx,

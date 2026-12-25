@@ -4,8 +4,12 @@ mod admission;
 mod book;
 mod catalog;
 mod disconnect;
+mod editor_view;
+pub mod env_menu;
 mod inventory;
 mod log;
+pub mod manager;
+mod manager_view;
 use crate::{
     workbench::{Environment, Workbench},
     workspace::{Results, model},

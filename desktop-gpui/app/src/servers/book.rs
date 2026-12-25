@@ -1,134 +1,181 @@
+//! Saved Qterm Server management actions backing the Tauri-faithful `ServerManager` dialog.
+use super::manager::ServerManager;
 use crate::{dialogs::Dialog, workbench::Workbench};
 use gpui::Context;
 use qterm_runtime::servers::{Change, Entry};
 
 impl Workbench {
-    fn device_unlocked(&self) -> bool {
+    pub(super) fn device_unlocked(&self) -> bool {
         std::iter::once(&self.env)
             .chain(&self.parked)
             .any(|e| e.remote.is_none() && !e.locked)
     }
 
-    pub(super) fn book(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn open_server_manager(
+        &mut self,
+        initial_new: bool,
+        preferred_origin: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.device_unlocked() {
             return self.message("请先解锁本机工作区", cx);
         }
         self.io(
             cx,
             |host| host.saved_servers(),
-            |v, entries, cx| v.saved_menu(entries, cx),
-        )
+            move |v, entries, cx| {
+                if !v.device_unlocked() {
+                    return;
+                }
+                let mgr = ServerManager::open(entries, initial_new, preferred_origin.as_deref());
+                if let Some(existing) = v
+                    .dialogs
+                    .iter_mut()
+                    .rev()
+                    .find(|d| d.server_manager.is_some())
+                {
+                    existing.error = None;
+                    existing.server_manager = Some(mgr);
+                    cx.notify();
+                } else {
+                    v.show(Dialog::new("服务器管理").server_manager(mgr), cx);
+                }
+            },
+        );
     }
 
-    fn saved_menu(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+    pub(crate) fn submit_server_manager(&mut self, connect: bool, cx: &mut Context<Self>) {
         if !self.device_unlocked() {
+            return self.message("请先解锁本机工作区", cx);
+        }
+        let prepared = {
+            let Some(m) = self
+                .dialogs
+                .last_mut()
+                .and_then(|d| d.server_manager.as_mut())
+            else {
+                return;
+            };
+            if m.busy {
+                return;
+            }
+            let previous = m.selected_entry().cloned();
+            let raw_endpoint = m.endpoint_field.value().to_owned();
+            let raw_name = m.name_field.value().to_owned();
+            match Entry::new(&raw_name, &raw_endpoint) {
+                Ok(entry) => {
+                    m.busy = true;
+                    m.status = None;
+                    Ok((previous, entry))
+                }
+                Err(err) => {
+                    m.status = Some((err, true));
+                    Err(())
+                }
+            }
+        };
+        let Ok((previous, entry)) = prepared else {
+            cx.notify();
             return;
-        }
-        let mut menu = Dialog::new("已保存的服务器")
-            .description("仅在这台设备上保存名称和地址。选择后可以登录、修改或删除。")
-            .action("plus", "添加服务器", |v, _, _, cx| {
-                v.edit_entry(None, String::new(), String::new(), cx);
-            });
-        for entry in entries {
-            let label = format!("{}  ·  {}", entry.name, entry.origin);
-            menu = menu.action("server", label, move |v, _, _, cx| v.entry_menu(entry, cx));
-        }
-        self.show(menu, cx)
-    }
+        };
+        cx.notify();
 
-    fn entry_menu(&mut self, entry: Entry, cx: &mut Context<Self>) {
-        if !self.device_unlocked() {
+        let target_origin = entry.origin.clone();
+        // If unchanged and already saved, skip write and connect directly when requested.
+        if connect && previous.as_ref() == Some(&entry) {
+            self.finish_server_connect(target_origin, cx);
             return;
         }
-        let dialog = Dialog::new(entry.name.clone()).description(entry.origin.clone());
-        if let Some(env) = std::iter::once(&self.env).chain(&self.parked).find(|e| {
-            e.remote
-                .as_ref()
-                .is_some_and(|r| r.client.origin() == entry.origin)
-        }) {
-            let id = env.id;
-            return self.show(
-                dialog.action("server", "切换到服务环境", move |v, _, _, cx| {
-                    v.switch(id, cx)
-                }),
-                cx,
-            );
-        }
-        let address = entry.origin.clone();
-        let old = entry.clone();
-        self.show(
-            dialog
-                .action("connect", "登录", move |v, _, _, cx| {
-                    v.login_form(address, cx)
-                })
-                .action("edit", "修改名称或地址", move |v, _, _, cx| {
-                    v.edit_entry(Some(old.clone()), old.name, old.origin, cx)
-                })
-                .action("trash", "删除记录", move |v, _, _, cx| {
-                    v.show(
-                        Dialog::new("删除这条服务器记录？")
-                            .description(format!(
-                                "仅删除本机保存的 {}，服务器上的数据和任务不受影响。",
-                                entry.origin
-                            ))
-                            .action("back", "取消", |v, _, _, cx| v.book(cx))
-                            .action("trash", "确认删除", move |v, _, _, cx| {
-                                v.io(
-                                    cx,
-                                    move |host| host.change_server(Change::Delete(entry)),
-                                    |v, list, cx| v.saved_menu(list, cx),
-                                )
-                            }),
-                        cx,
-                    )
-                }),
+        let change = Change::Save {
+            previous,
+            entry: entry.clone(),
+        };
+        self.io(
             cx,
-        )
-    }
-
-    fn edit_entry(
-        &mut self,
-        previous: Option<Entry>,
-        name: String,
-        address: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.show(
-            Dialog::new(if previous.is_some() {
-                "编辑服务器"
-            } else {
-                "添加服务器"
-            })
-            .description("输入完整的 HTTP 或 HTTPS 地址。保存地址不会发起连接。")
-            .field("名称", name)
-            .field("服务器地址", address)
-            .action("save", "保存", move |v, fields, _, cx| {
-                let name = fields[0].take();
-                let address = fields[1].take();
-                let entry = match Entry::new(&name, &address) {
-                    Ok(entry) => entry,
-                    Err(error) => {
-                        v.edit_entry(previous, name, address, cx);
-                        return v.message(error, cx);
+            move |host| Ok(host.change_server(change)),
+            move |v, result, cx| match result {
+                Ok(entries) => {
+                    if connect {
+                        v.finish_server_connect(target_origin, cx);
+                    } else if let Some(d) = v.dialogs.last_mut()
+                        && let Some(m) = d.server_manager.as_mut()
+                    {
+                        let mut next = ServerManager::open(entries, false, Some(&target_origin));
+                        next.status = Some(("服务器配置已保存".to_owned(), false));
+                        *m = next;
+                        d.error = None;
+                        cx.notify();
                     }
-                };
-                let change = Change::Save {
-                    previous: previous.clone(),
-                    entry,
-                };
-                v.io(
-                    cx,
-                    move |host| Ok(host.change_server(change)),
-                    move |v, result, cx| match result {
-                        Ok(entries) => v.saved_menu(entries, cx),
-                        Err(error) => {
-                            v.edit_entry(previous, name, address, cx);
-                            v.message(error, cx)
-                        }
-                    },
-                )
-            }),
+                }
+                Err(error) => {
+                    if let Some(d) = v.dialogs.last_mut()
+                        && let Some(m) = d.server_manager.as_mut()
+                    {
+                        m.busy = false;
+                        m.status = Some((error, true));
+                    }
+                    cx.notify();
+                }
+            },
+        );
+    }
+
+    fn finish_server_connect(&mut self, origin: String, cx: &mut Context<Self>) {
+        if let Some(env_id) = std::iter::once(&self.env)
+            .chain(&self.parked)
+            .find(|e| {
+                e.remote
+                    .as_ref()
+                    .is_some_and(|r| r.client.origin() == origin)
+            })
+            .map(|e| e.id)
+        {
+            self.dialogs.pop();
+            self.switch(env_id, cx);
+            return;
+        }
+        self.dialogs.pop();
+        self.login_form(origin, cx);
+    }
+
+    pub(crate) fn confirm_delete_server_entry(&mut self, cx: &mut Context<Self>) {
+        let Some(entry) = self
+            .dialogs
+            .last()
+            .and_then(|d| d.server_manager.as_ref())
+            .and_then(|m| m.selected_entry().cloned())
+        else {
+            return;
+        };
+        if self.server_origin_connected(&entry.origin) {
+            return;
+        }
+        let name = entry.name.clone();
+        self.show(
+            Dialog::new("删除服务器记录")
+                .subtitle(name)
+                .description("仅删除这台电脑保存的服务器地址，不删除服务器上的配置或任务。")
+                .footer()
+                .action("close", "取消", |_, _, _, _| {})
+                .danger_filled_action("trash", "删除记录", move |v, _, _, cx| {
+                    let target = entry.clone();
+                    v.io(
+                        cx,
+                        move |host| host.change_server(Change::Delete(target)),
+                        move |v, entries, cx| {
+                            if let Some(d) = v.dialogs.last_mut()
+                                && let Some(m) = d.server_manager.as_mut()
+                            {
+                                let mut next = ServerManager::open(entries, false, None);
+                                next.status = Some(("已删除服务器记录".to_owned(), false));
+                                *m = next;
+                                d.error = None;
+                            }
+                            cx.notify();
+                        },
+                    );
+                }),
             cx,
-        )
+        );
     }
 }
