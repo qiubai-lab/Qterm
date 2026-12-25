@@ -99,14 +99,14 @@ secrets:
   qterm_password:
     file: ${QTERM_PASSWORD_SOURCE_FILE:-./.server-secrets/password}
 COMPOSE
-    printf '\n部署目录：%s\n镜像：%s\n访问地址：%s\n' "$install_dir" "$image" "$origin"
+    printf '\n部署目录：%s\n镜像：%s\n服务地址：%s\n' "$install_dir" "$image" "$origin"
     printf '正在拉取镜像并启动，等待健康检查（最多 90 秒，不含镜像下载）……\n'
     if ! compose config --quiet || ! compose pull qterm || ! compose up -d --no-build --wait --wait-timeout 90; then
         printf '\n配置与数据已保留在 %s；未重置密码。\n' "$install_dir" >&2
         printf '进入该目录后，可执行 docker compose logs --tail 100 qterm 排查，或 docker compose up -d --wait 重试。\n' >&2
         fail '镜像拉取或启动未成功，请检查 Docker 输出、镜像访问权限和端口占用。'
     fi
-    printf '\nQterm 已启动，容器健康检查通过。\n\n访问地址：%s\n登录密码：%s\n' "$origin" "$password"
+    printf '\nQterm 已启动，容器健康检查通过。\n\n服务地址：%s\n登录密码：%s\n' "$origin" "$password"
     printf '\n目录与文件：\n  %s\n' "$install_dir"
     printf '  data/                     持久化配置、凭证库和容器用户文件；升级时保留\n'
     printf '  .server-secrets/password   16 位随机登录密码（权限 600），请妥善保存\n'
@@ -115,13 +115,13 @@ COMPOSE
     printf '\n请进入上述目录执行管理命令：\n'
     printf '  docker compose ps\n  docker compose logs --tail 100 -f qterm\n  docker compose stop\n'
     printf '  docker compose pull && docker compose up -d --wait    # 升级，保留 data/\n'
-    printf '\n浏览器地址必须与 .env 中的 QTERM_PUBLIC_ORIGIN 完全一致。\n'
+    printf '\n请在 Qterm 桌面客户端中添加服务器。地址必须与 .env 中的 QTERM_PUBLIC_ORIGIN 完全一致。服务不提供网页。\n'
     printf '自动检测的地址可能是内网地址；公网/NAT/域名访问需设置实际入口并放行相应端口。\n'
     case "$origin" in
         https://*) printf 'HTTPS 仍需自行配置反向代理和证书；当前健康检查仅确认容器后端就绪。\n' ;;
         *) printf '当前使用 HTTP，请在受信任内网/VPN 中访问；公网请按文档配置 HTTPS。\n' ;;
     esac
-    printf '首次登录后需另行设置凭证库主密码，它与上述 Web 登录密码不同。\n'
+    printf '首次登录后需另行设置凭证库主密码，它与上述服务登录密码不同。\n'
 }
 
 main "$@"

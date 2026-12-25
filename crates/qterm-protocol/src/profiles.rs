@@ -30,7 +30,7 @@ pub enum AuthPreferenceDto {
     Manual,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileDto {
     id: String,
@@ -184,6 +184,26 @@ impl From<AuthPreference> for AuthPreferenceDto {
         }
     }
 }
+impl ProfileDto {
+    pub fn into_profile(self) -> Option<ConnectionProfile> {
+        let id = qterm_core::domain::profile::ProfileId::parse(self.id).ok()?;
+        qterm_core::application::profile_service::build_profile(
+            id,
+            ProfileInput {
+                name: self.name,
+                host: self.host,
+                port: self.port.into(),
+                username: self.username,
+                auth_preference: self.auth_preference.into(),
+                credential_id: self.credential_id,
+                group_id: self.group_id,
+                jump_profile_ids: self.jump_profile_ids,
+            },
+        )
+        .ok()
+    }
+}
+
 impl From<&ConnectionProfile> for ProfileDto {
     fn from(profile: &ConnectionProfile) -> Self {
         Self {

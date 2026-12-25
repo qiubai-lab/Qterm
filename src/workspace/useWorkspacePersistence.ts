@@ -11,8 +11,6 @@ import { registerCurrentWindowCloseFlush } from "../lib/tauri/window";
 import type { WorkspaceDocument } from "./model";
 import type { WorkspaceAction } from "./reducer";
 import { workspaceErrorMessage } from "./workspaceRuntime";
-import { loadWebTabCache, saveWebTabCache } from "../lib/tauri/webTabs";
-import { createWebTabSessionStore } from "../web/webTabSessionStore";
 import { createWorkspaceSaveQueue } from "./workspaceSaveQueue";
 
 export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: Dispatch<WorkspaceAction>) {
@@ -23,17 +21,12 @@ export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: D
   const [profiles, setProfiles] = useState<ConnectionProfile[]>([]);
   const [profileGroups, setProfileGroups] = useState<ProfileGroup[]>([]);
   const [storageNotice, setStorageNotice] = useState("");
-  const [webTabSessions] = useState(createWebTabSessionStore);
-  const [save] = useState(() => createWorkspaceSaveQueue(saveWorkspaces, saveWebTabCache));
+  const [save] = useState(() => createWorkspaceSaveQueue(saveWorkspaces));
   const documentRef = useRef(document);
   const previousScheduled = useRef<WorkspaceDocument | null>(null);
   useLayoutEffect(() => {
     documentRef.current = document;
   }, [document]);
-  useLayoutEffect(() => {
-    if (hydrated) webTabSessions.reconcile(documentRef.current);
-  }, [document.workspaces, hydrated, webTabSessions]);
-
   const refreshProfiles = useCallback(async () => {
     if (!active || !hasWorkspaceRuntime()) return;
     const [items, groups] = await Promise.all([listProfiles(), listProfileGroups()]);
@@ -51,14 +44,9 @@ export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: D
     if (!active || hydrated || !hasWorkspaceRuntime()) return;
     let live = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const cache = loadWebTabCache().catch((error: unknown) => {
-      if (live) setStorageNotice(`无法恢复浏览器标签：${workspaceErrorMessage(error)}`);
-      return null;
-    });
-    void Promise.all([loadWorkspaces(), listProfiles(), listProfileGroups(), cache]).then(
-      ([stored, items, groups, tabs]) => {
+    void Promise.all([loadWorkspaces(), listProfiles(), listProfileGroups()]).then(
+      ([stored, items, groups]) => {
         if (!live) return;
-        if (tabs) webTabSessions.restore(tabs, stored ?? documentRef.current);
         if (loadAttempt) setStorageNotice("");
         save.restored(stored);
         if (stored) dispatch({ type: "hydrate", document: stored });
@@ -78,15 +66,14 @@ export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: D
       },
     );
     return () => { live = false; clearTimeout(retry); };
-  }, [active, hydrated, dispatch, loadAttempt, save, webTabSessions]);
+  }, [active, hydrated, dispatch, loadAttempt, save]);
 
   const flush = useCallback(async () => {
     if (!active) return;
-    webTabSessions.reconcile(documentRef.current);
-    await save(documentRef.current, webTabSessions.snapshot()).catch((error: unknown) => {
-      setStorageNotice(`无法保存工作区或浏览器标签：${workspaceErrorMessage(error)}`);
+    await save(documentRef.current).catch((error: unknown) => {
+      setStorageNotice(`无法保存工作区：${workspaceErrorMessage(error)}`);
     });
-  }, [active, save, webTabSessions]);
+  }, [active, save]);
 
   useEffect(() => {
     if (!hydrated || !hasWorkspaceRuntime()) return;
@@ -95,9 +82,8 @@ export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: D
     previousScheduled.current = document;
     const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void flush(); }, isServer && !selectionOnly ? 0 : 180); };
     schedule();
-    const stop = webTabSessions.subscribe(schedule);
-    return () => { window.clearTimeout(timer); stop(); };
-  }, [document, hydrated, flush, webTabSessions]);
+    return () => { window.clearTimeout(timer); };
+  }, [document, hydrated, flush]);
 
   useEffect(() => {
     if (!hydrated || !hasWorkspaceRuntime()) return;
@@ -119,15 +105,13 @@ export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: D
       if (isServer && !save.confirmed(documentRef.current)) throw new Error("工作区布局尚未同步，请恢复连接并解锁后再试");
       return;
     }
-    webTabSessions.reconcile(documentRef.current);
-    await save(documentRef.current, webTabSessions.snapshot());
-  }), [hydrated, active, save, webTabSessions]);
+    await save(documentRef.current);
+  }), [hydrated, active, save]);
 
   const dismissStorageNotice = useCallback(() => setStorageNotice(""), []);
 
   return {
     hydrated,
-    webTabSessions,
     profiles,
     profileGroups,
     refreshProfiles,

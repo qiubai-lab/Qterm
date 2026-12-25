@@ -1,6 +1,6 @@
 # 发布流程
 
-本文说明桌面安装包与 Web 容器镜像的发布。桌面流水线定义在 `.github/workflows/build-desktop.yml`；Web 流水线定义在 `.github/workflows/server.yml`。
+本文说明兼容桌面安装包、GPUI 独立候选包和远程 API 镜像的发布。正式桌面流水线为 `.github/workflows/build-desktop.yml`，原生候选流水线为 `.github/workflows/gpui.yml`，服务端流水线为 `.github/workflows/server.yml`。
 
 ## 触发方式
 
@@ -111,12 +111,22 @@ macOS 用户可以通过 Homebrew tap [qiubai-lab/homebrew-tap](https://github.c
 - workflow artifacts 仅用于调试，14 天后自动删除；对外分发一律以 GitHub Release 为准。
 - 涉及原生依赖、Tauri 配置或打包的改动，发布前应先用手动触发验证三平台构建。
 
-## Web 容器镜像发布
+## GPUI 候选包
 
-Web 镜像与桌面 `v*` 标签发布相互独立。推送到 `main` 后，先执行质量与运行时检查，再构建、验收容器并自动发布到 GHCR。`dev`、`dev-webruntime` 的 push 和所有 PR 只执行 **Linux quality and runtime acceptance**，跳过容器构建与发布。维护者也可以在 `main` 手动触发：
+正式 `v*` 标签暂时继续分发兼容桌面。GPUI 以 `dev.qterm.gpui` 标识和独立配置目录运行，不触发自动替换或数据覆盖。候选包的验证记录见[实施证据](qb-spec/evidence/QB-20261224-gpui-terminal/README.md)。
+
+1. 在对应平台从干净的工作树执行 `python scripts/package-gpui.py --verify-window`。脚本核对版本、依赖图与打包内容，解包后使用临时配置测试真实窗口。无屏幕环境参照 [GPUI 工作流](../.github/workflows/gpui.yml) 运行。
+2. Windows 另可使用 `python scripts/package-gpui.py --msi --verify-window` 同时生成每用户安装包。需要 WiX 3.14.1，可通过 `--wix-bin` 指定工具目录。安装包使用独立的预览升级系列，安装在 `%LOCALAPPDATA%\Qterm GPUI Preview`。相同版本号可更新，较早版本需先卸载再装。程序与 ZIP 内容一致。卸载保留配置。用专用测试机按[安装验收说明](qb-spec/evidence/QB-20261224-gpui-terminal/reproduce.md#Windows-安装与回装)检查快捷方式、覆盖和回装。
+3. 手动运行 **GPUI preview** 可构建 Windows x64、Linux x64 和 macOS 两种架构的独立候选包。下载与平台匹配的归档及 SHA-256 校验文件。它们只作为内部构建保留 14 天，不发布到 Release。手动开启 `desktop_smoke` 可在支持图形会话的 Windows 和 macOS 机器上启动候选包并验证窗口。Windows 的剪贴板测试需要创建私有窗口站的权限。macOS 会在临时应用目录验证安装、替换、回装和移除，详见[测试步骤](qb-spec/evidence/QB-20261224-gpui-terminal/reproduce.md)。默认打包仅为 macOS 使用临时签名。[独立签名与公证流程](gpui-signing.md)须由获授权的发布人员显式启用。
+4. 在含基线提交的副本运行 `python scripts/test-gpui-migration.py`。该脚本提取旧版核心，在临时目录验证双向读取、目录互斥、备份和未来版本保护，不接触用户的目录。另在各目标平台验证安装、升级、卸载与回装，记录真实输入法、缩放及 GPU 结果。
+5. 退出候选版前保存编辑并关闭不再需要的本地会话，保留快照。回退时使用旧桌面自己的配置或停机备份。更早版本没有目录锁，禁止同时打开同一个目录。正式标签切换需完成[发布门槛](qb-spec/plans/QB-20261224-gpui-terminal.md)后再单独评审。
+
+## API 容器镜像发布
+
+API 镜像与桌面 `v*` 标签发布相互独立。推送到 `main` 后，先执行质量与运行时检查，再构建、验收容器并自动发布到 GHCR。`dev`、`dev-webruntime` 的 push 和所有 PR 只执行 **Linux quality and runtime acceptance**，跳过容器构建与发布。维护者也可以在 `main` 手动触发：
 
 1. 将待发布代码及 `.github/workflows/server.yml` 合入 `main`（合并产生的 push 会自动发布，无需再手动运行）。
-2. 需要重新发布时，打开仓库 Actions → **Web server runtime** → **Run workflow**，选择 **main**。
+2. 需要重新发布时，打开仓库 Actions → **Remote API server** → **Run workflow**，选择 **main**。
 3. 保持 `publish_image` 勾选并启动。取消勾选则执行完整验收但不发布。
 4. 全部 job 成功后，从 **Container (linux/amd64)** 的 Summary 取得标签及 digest。使用该 digest 可以固定本地部署版本。
 
@@ -139,21 +149,11 @@ GitHub 要求 workflow 文件存在于默认分支，才会提供网页的 **Run
 
 不再发布 `dev`、`dev-webruntime` 或其他分支标签，也不支持直接发布 Git tag；最终标签以 Summary 为准。GHCR 仓库路径自动转为小写，fork 仓库会发布到自己的 owner/repository，需要相应修改部署的 `QTERM_IMAGE`。
 
-Web 运行时 CI 仅针对 **Linux AMD64**，只有两个 job：
+服务端 CI 仅发布 **Linux AMD64** 镜像。
 
-1. **Linux quality and runtime acceptance**：源码尺寸检查、lint、共享工作台测试、`test:web` 和 `build:web`，以及 Rust fmt、test、Clippy 和真实 HTTP/WebSocket/SSH 验收。类型检查由 `build:web` 执行一次，不生成桌面前端 `dist/`。本地与 SSH 的 Git 实时观察、凭证状态及访问记录也纳入验收。前端构建产物保留 7 天供排查。
-2. **Container (linux/amd64)**：仅在 `main` 的 push 或手动运行中执行。等待质量检查通过，构建并确认镜像为 `linux/amd64`，运行 PTY、会话保留、接管、文件/Git Block、剪贴板与 Compose 冒烟测试。Compose 验收包含健康检查、静态 JS、登录、精简 Ubuntu/root 环境、apt 安装、UID 切换、host 网络、自定义监听端口与健康检查及重建后数据持久化。push 或手动触发且勾选 `publish_image` 时，在同一个 job 中将已测试镜像直接推送 GHCR，并输出标签和 digest。
+1. **Linux quality and runtime acceptance** 在 `crates/` 运行 Rust 格式检查、测试和 Clippy，构建服务并验证 HTTP、WebSocket、PTY、真实 OpenSSH、SFTP、Git、剪贴板、访问日志、所有权与画面进程恢复。所需 Python 客户端属于验收工具。
+2. **Container (linux/amd64)** 在 `main` 的 push 或手动运行中构建镜像。验证容器入口、PTY 保留、画面进程退出恢复、接管、文件与 Git、剪贴板、Compose 健康检查、网页路径 404、无私有 Node、root/跨 UID、端口配置及持久化。只推送同一个已验收的镜像。推送失败后重跑需要重新构建和验收，固定部署版本请使用 digest。
 
-不构建 Windows/macOS 原生 Web 服务，也不构建 ARM64 镜像；不再上传单架构临时标签、传递 digest artifacts 或执行多架构 manifest 汇总。推送使用验收过的本地镜像，不在验收后重新构建。开发分支不会覆盖 `latest`。
+服务端完全由 Cargo 构建。兼容桌面与官网仍需前端质量检查，`pnpm test:remote` 覆盖兼容桌面的远程服务适配，`pnpm test:protocol` 用 xterm 验证 Rust 快照。二者均不为服务镜像生成网页。
 
-若构建或测试失败，推送步骤不会执行；修复后对新提交触发 workflow。如果推送中途失败，部分标签可能已更新，可重跑失败的容器 job；它会重新构建和验收，成功后再次推送。手动运行不会被同分支的普通 push 取消，同一分支的手动运行串行执行。
-
-部署步骤见 [本地容器部署](container-deployment.md)。
-
-### Web 流水线范围与重复检查
-
-- `dev-webruntime` 的普通推送只匹配 `server.yml`；桌面 `ci.yml` 的 push 范围为 `main/dev`，站点 `site.yml` 的 push 范围为 `main`，桌面安装包仅由 `v*` 标签或手动触发。
-- 提交到 `main` 的 PR 会同时运行 Web、桌面和站点检查，其中共享前端测试有重叠；这是不同产品入口的独立闸门。本次仅收敛 Web 运行时范围，桌面和站点流程继续负责各自产物。
-- `pnpm test` 与 `pnpm test:web` 使用不同服务适配器：前者验证共享组件的桌面适配，后者验证 Web 适配，不能仅因测试文件重叠就删除其中一项。
-- Linux 原生验收验证服务行为和真实 SSH；AMD64 容器验收额外验证 release 二进制、Ubuntu 运行依赖、root/跨 UID 使用及持久化卷，因此保留这两层验收。
-- Dockerfile 为独立源码构建保留了前端构建步骤，因此镜像 job 仍会再构建一次 Web 资源。以后可通过消费同一次 CI 的前端 artifact 减少此部分重复；当前上传的 artifact 用于排查，不是镜像构建输入。
+部署、清理旧网页缓存与回滚见[本地容器部署](container-deployment.md)。

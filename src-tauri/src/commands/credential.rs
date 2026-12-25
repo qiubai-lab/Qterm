@@ -1,6 +1,6 @@
 mod commands;
 mod dto;
-mod files;
+use crate::infrastructure::ssh::key_file as files;
 mod recovery;
 #[cfg(test)]
 mod tests;
@@ -26,8 +26,8 @@ use crate::{
     domain::{
         auth::{AuthRequest, SecretBytes, SecretText},
         credential::{
-            CredentialError, CredentialKind, CredentialMaterial, CredentialSummary,
-            GeneratedPrivateKeyAlgorithm, GeneratedPrivateKeyComment,
+            CredentialError, CredentialMaterial, CredentialSummary, GeneratedPrivateKeyAlgorithm,
+            GeneratedPrivateKeyComment,
         },
     },
     infrastructure::{
@@ -35,16 +35,11 @@ use crate::{
         ssh::auth::{generate_private_key_bytes, load_private_key_bytes},
     },
 };
-use files::{private_key_algorithm_name, read_private_key};
+use files::{PrivateKeyImportOutcome, private_key_algorithm_name, read_private_key};
 
 pub struct CredentialState {
     lifecycle: CredentialLifecycle<JsonCredentialVault>,
     workflow: CredentialWorkflowState,
-}
-
-pub(crate) struct PrivateKeyImportOutcome {
-    pub summary: CredentialSummary,
-    pub created: bool,
 }
 
 impl CredentialState {
@@ -183,54 +178,8 @@ impl CredentialState {
         path: &Path,
         passphrase: Option<String>,
     ) -> Result<PrivateKeyImportOutcome, IpcError> {
-        let bytes = read_private_key(path)?;
-        let passphrase = passphrase.map(SecretText::new);
-        let loaded = load_private_key_bytes(&bytes, passphrase.as_ref())
-            .map_err(crate::application::error::ApplicationError::from)?;
-        let public_key_fingerprint = loaded.public_key_fingerprint();
-
-        for summary in self.lifecycle.list().map_err(IpcError::from)? {
-            if summary.kind != CredentialKind::PrivateKey {
-                continue;
-            }
-            let existing = self
-                .lifecycle
-                .load(summary.id.as_str())
-                .map_err(IpcError::from)?;
-            let CredentialMaterial::PrivateKey {
-                data,
-                passphrase: existing_passphrase,
-            } = existing
-            else {
-                continue;
-            };
-            let Ok(existing_key) =
-                load_private_key_bytes(data.expose(), existing_passphrase.as_ref())
-            else {
-                continue;
-            };
-            if existing_key.public_key_fingerprint() == public_key_fingerprint {
-                return Ok(PrivateKeyImportOutcome {
-                    summary,
-                    created: false,
-                });
-            }
-        }
-
-        let algorithm = private_key_algorithm_name(loaded.algorithm());
-        let summary = self
-            .lifecycle
-            .import_private_key(
-                name,
-                SecretBytes::new(bytes.to_vec()),
-                passphrase,
-                algorithm.into(),
-            )
-            .map_err(IpcError::from)?;
-        Ok(PrivateKeyImportOutcome {
-            summary,
-            created: true,
-        })
+        files::import_or_reuse_private_key(&self.lifecycle, name, path, passphrase)
+            .map_err(IpcError::from)
     }
 
     pub(crate) fn delete_imported_credential(&self, credential_id: &str) {

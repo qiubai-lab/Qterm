@@ -1,5 +1,12 @@
 # Troubleshooting
 
+## GPUI 候选版与远程服务
+
+- 进入 `desktop-gpui/` 后再运行 Cargo，核对 `rustc -V` 为 1.100.1。用 `cargo run --locked -p qterm-desktop -- --smoke` 区分图形环境问题和配置问题。Linux 检查 X11 或 Wayland 会话、Vulkan 驱动、字体和 D-Bus。失败时保留原桌面与配置。
+- 服务端根路径、网页、图标和静态脚本返回 404 是预期结果。检查 `/healthz`，再在桌面输入与 `QTERM_PUBLIC_ORIGIN` 一致的地址。反代需透传 WebSocket 升级，旧静态站点与缓存清理见[部署说明](container-deployment.md)。
+- 旧 Web Block 显示停用提示，可以手动关闭。旧缓存不导入，配置打不开时不要覆盖原文件，先用副本排查[兼容性](browser-storage.md)。
+
+
 ## Homebrew 升级提示"已是最新"
 
 `brew upgrade --cask qterm` 提示 `the latest version is already installed`，但 tap 中已有新版本时，通常是本地 tap 克隆没有同步：第三方 tap 不走 Homebrew 官方 API，只能靠 `brew update` 做 git pull。先执行 `brew update` 再升级即可：
@@ -41,7 +48,7 @@ git -C "$(brew --repository qiubai-lab/tap)" pull
 
 ## 开发与预览
 
-- 完整功能必须使用 `pnpm tauri dev`。该命令会自动加载开发身份配置并显示为 `Qterm Dev`；`pnpm dev` 只预览 Web UI，不具备 Tauri IPC，因此不能连接 SSH。
+- 调试兼容桌面的 IPC 使用 `pnpm tauri dev`。该命令会自动加载开发身份配置并显示为 `Qterm Dev`；`pnpm dev` 只预览 Web UI，不具备 Tauri IPC，因此不能连接 SSH。
 - 本机真实链路验证需要 `/usr/sbin/sshd`、`ssh-keygen` 和 SFTP server；运行 README 中的 ignored 集成测试即可。
 
 ### `pnpm tauri dev` 只显示启动命令

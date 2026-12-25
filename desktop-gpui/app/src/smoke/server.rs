@@ -1,0 +1,160 @@
+use super::{Action, Workbench, type_text};
+use gpui::{AnyWindowHandle, AsyncApp, WeakEntity};
+use qterm_client::Access;
+use qterm_runtime::Phase;
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
+    let mut input = Zeroizing::new(String::new());
+    let _ = std::io::stdin().read_line(&mut input);
+    let parts = input.split_whitespace().collect::<Vec<_>>();
+    let [address, password, master] = parts.as_slice() else {
+        cx.update(|cx| cx.quit());
+        return;
+    };
+    if !address.starts_with("http://127.0.0.1:") {
+        cx.update(|cx| cx.quit());
+        return;
+    }
+    let mut client = None;
+    let mut step = 0;
+    let mut original = None;
+    let mut local = None;
+    let mut retained = None;
+
+    for _ in 0..500 {
+        cx.background_executor()
+            .timer(Duration::from_millis(60))
+            .await;
+        let result = this.update(cx, |v, cx| {
+            let ready = v
+                .terminal()
+                .is_some_and(|s| s.status().phase == Phase::Ready);
+            let found = v
+                .env
+                .pane()
+                .and_then(|p| p.frame.as_ref())
+                .is_some_and(|f| (0..f.size.rows).any(|y| f.text(y).trim() == "viewer-ready"));
+            let saved = v.env.queue.as_ref().is_some_and(|q| !q.pending());
+            if client.is_none() {
+                client = v.remote_client();
+            }
+            let access = client.as_ref().map(|client| client.access());
+            match step {
+                0 if ready => {
+                    original = Some(v.terminal().unwrap().generation);
+                    local = Some(v.env.id);
+                    v.servers(cx);
+                    step = 8;
+                    return Some("enter");
+                }
+                8 if v
+                    .dialogs
+                    .last()
+                    .is_some_and(|d| d.title == "连接 Qterm Server") =>
+                {
+                    let prompt = v.dialogs.last_mut().unwrap();
+                    prompt.current_field().unwrap().insert(address);
+                    cx.notify();
+                    step = 9;
+                    return Some("tab");
+                }
+                9 if v.dialogs.last().is_some_and(|d| d.selected == 1) => {
+                    let prompt = v.dialogs.last_mut().unwrap();
+                    assert_eq!(prompt.title, "连接 Qterm Server");
+                    prompt.current_field().unwrap().insert(password);
+                    cx.notify();
+                    step = 1;
+                    return Some("enter");
+                }
+                1 if access == Some(Access::Locked) && v.env.locked => {
+                    v.unlock(cx);
+                    step = 11;
+                }
+                11 | 12
+                    if v.dialogs
+                        .last()
+                        .is_some_and(|d| d.title == "解锁服务端工作区") =>
+                {
+                    let prompt = v.dialogs.last_mut().unwrap();
+                    prompt.current_field().unwrap().insert(master);
+                    cx.notify();
+                    step = if step == 11 { 10 } else { 4 };
+                    return Some("enter");
+                }
+                1 | 10 if ready && v.env.remote.is_some() => {
+                    v.change(
+                        Action::Rename(
+                            v.env.doc.active_workspace_id.clone(),
+                            "API workspace".into(),
+                        ),
+                        cx,
+                    );
+                    step = 2;
+                    return Some("type");
+                }
+                2 if found && saved => {
+                    retained = v.terminal().unwrap().status().session_id;
+                    v.lock(cx);
+                    step = 3;
+                }
+                3 if access == Some(Access::Locked) && v.env.locked && v.env.panes.is_empty() => {
+                    v.unlock(cx);
+                    step = 12;
+                }
+                4 if ready
+                    && found
+                    && !v.env.locked
+                    && v.terminal().unwrap().status().session_id == retained
+                    && v.env.doc.workspaces[0].name == "API workspace" =>
+                {
+                    v.restart(cx);
+                    step = 5;
+                }
+                5 if ready && v.terminal().unwrap().status().session_id != retained && saved => {
+                    v.leave_server(false, cx);
+                    step = 6;
+                }
+                6 if ready
+                    && Some(v.env.id) == local
+                    && Some(v.terminal().unwrap().generation) == original
+                    && access == Some(Access::Closed) =>
+                {
+                    std::fs::write(v.host.root.join("smoke.ok"), "server").unwrap();
+                    step = 7;
+                }
+                _ => {}
+            }
+            None
+        });
+        if result.is_err() || step == 7 {
+            break;
+        }
+        if let Ok(Some(key)) = result {
+            if key != "type" {
+                let _ = handle.update(cx, |_, w, cx| {
+                    w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+                });
+                continue;
+            }
+            type_text(
+                handle,
+                cx,
+                if cfg!(windows) {
+                    "set QTERM_SIGNAL=viewer\recho %QTERM_SIGNAL%-ready\r"
+                } else {
+                    "printf 'viewer-%s\\n' ready\r"
+                },
+            );
+        }
+    }
+    eprintln!(
+        "GPUI server workflow {step}/7 · {:?}",
+        client.as_ref().map(|c| c.access())
+    );
+    let _ = this.update(cx, |v, cx| {
+        v.env.panes.clear();
+        cx.quit()
+    });
+}

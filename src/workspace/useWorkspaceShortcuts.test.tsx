@@ -4,10 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LayoutLeaf, Workspace } from "./model";
 import { useWorkspaceShortcuts } from "./useWorkspaceShortcuts";
 
-const native = vi.hoisted(() => ({ subscribe: vi.fn<(receive: (source: string | null) => void) => () => void>(() => () => undefined), available: vi.fn(() => false), sourceBlock: vi.fn<(label: string) => string | null>(() => null) }));
+const native = vi.hoisted(() => ({ subscribe: vi.fn<(receive: (source: string | null) => void) => () => void>(() => () => undefined), available: vi.fn(() => false) }));
 vi.mock("../lib/tauri/blockClose", () => ({ subscribeNativeBlockClose: native.subscribe, hasNativeBlockClose: native.available }));
 
-vi.mock("../web/surface/nativeSurfaceCoordinator", () => ({ nativeSurfaceBlockId: native.sourceBlock }));
 
 const workspace: Workspace = {
   id: "workspace", name: "Workspace", activeBlockId: "terminal-2",
@@ -18,7 +17,7 @@ const workspace: Workspace = {
   },
 };
 
-afterEach(() => { cleanup(); document.body.replaceChildren(); native.subscribe.mockClear(); native.available.mockReturnValue(false); native.sourceBlock.mockReset(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); document.body.replaceChildren(); native.subscribe.mockClear(); native.available.mockReturnValue(false); vi.restoreAllMocks(); });
 
 describe("workspace close shortcut protection", () => {
   it.each(["repeat", "modal", "dialog", "menu", "locked", "input"])("consumes Ctrl+W without closing during %s", (state) => {
@@ -60,7 +59,7 @@ describe("workspace close shortcut protection", () => {
     { type: "git", blockId: "current", target: { type: "local", path: "/repo" } },
     { type: "web", blockId: "current", profileId: null },
   ];
-  it.each(leaves)("routes active $type block shortcuts while reserving browser Ctrl+W for tabs", (leaf) => {
+  it.each(leaves)("routes active $type block shortcuts including retired layout leaves", (leaf) => {
     const onCloseBlock = vi.fn();
     const current: Workspace = { ...workspace, activeBlockId: "current", layout: {
       type: "split", id: "split", direction: "horizontal", ratio: 0.5,
@@ -71,10 +70,9 @@ describe("workspace close shortcut protection", () => {
       modalOpen: false, terminalLocked: false, onCloseBlock, onSelectWorkspace: vi.fn(),
     }));
     fireEvent.keyDown(window, { key: "w", ctrlKey: true });
-    if (leaf.type === "web") expect(onCloseBlock).not.toHaveBeenCalled();
-    else expect(onCloseBlock).toHaveBeenCalledExactlyOnceWith("current");
+    expect(onCloseBlock).toHaveBeenCalledExactlyOnceWith("current");
     act(() => native.subscribe.mock.calls[0][0](null));
-    expect(onCloseBlock).toHaveBeenCalledTimes(leaf.type === "web" ? 1 : 2);
+    expect(onCloseBlock).toHaveBeenCalledTimes(2);
     expect(onCloseBlock).toHaveBeenLastCalledWith("current");
   });
 
@@ -111,31 +109,6 @@ describe("workspace close shortcut protection", () => {
     const deliver = native.subscribe.mock.calls[0][0] as unknown as () => void;
     act(() => deliver());
     expect(onCloseBlock).not.toHaveBeenCalled();
-  });
-
-  it("rejects stale guest sources and ignores stale host input focus while a web guest is active", () => {
-    const onCloseBlock = vi.fn();
-    const current: Workspace = { ...workspace, activeBlockId: "browser", layout: {
-      type: "split", id: "split", direction: "horizontal", ratio: 0.5,
-      first: { type: "terminal", blockId: "kept", profileId: null, restoreDirectory: null },
-      second: { type: "web", blockId: "browser", profileId: null },
-    } };
-    renderHook(() => useWorkspaceShortcuts({ platform: "windows", activeWorkspace: current, workspaces: [current],
-      modalOpen: false, terminalLocked: false, onCloseBlock, onSelectWorkspace: vi.fn() }));
-    const input = document.createElement("input"); document.body.append(input); input.focus();
-    vi.spyOn(document, "hasFocus").mockReturnValue(false);
-    const deliver = native.subscribe.mock.calls[0][0];
-    native.sourceBlock.mockReturnValue(null);
-    act(() => deliver("web-stale"));
-    native.sourceBlock.mockReturnValue("other");
-    act(() => deliver("web-other"));
-    expect(onCloseBlock).not.toHaveBeenCalled();
-    native.sourceBlock.mockReturnValue("browser");
-    act(() => deliver("web-current"));
-    expect(onCloseBlock).toHaveBeenCalledExactlyOnceWith("browser");
-    vi.mocked(document.hasFocus).mockReturnValue(true);
-    act(() => deliver(null));
-    expect(onCloseBlock).toHaveBeenCalledOnce();
   });
 
   it("uses the latest active workspace and removes its listener on unmount", () => {

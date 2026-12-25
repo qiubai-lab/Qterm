@@ -1,0 +1,126 @@
+#[path = "../../../crates/qterm-client/tests/support/mod.rs"]
+mod support;
+
+use qterm_client::Open;
+use qterm_runtime::{Phase, Session};
+use qterm_terminal::Size;
+use std::time::Duration;
+use support::Fixture;
+use tokio::{
+    runtime::Handle,
+    time::{sleep, timeout},
+};
+
+async fn ready(s: &Session, marker: bool) {
+    loop {
+        match s.status().phase {
+            Phase::Failed(e) => panic!("server viewer: {e}"),
+            Phase::Ready
+                if !marker
+                    || s.try_frame().is_some_and(|f| {
+                        (0..f.size.rows).any(|i| f.text(i).trim() == "remote-restored")
+                    }) =>
+            {
+                return;
+            }
+            _ => sleep(Duration::from_millis(20)).await,
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "build qterm-server first"]
+async fn viewer_replays_retained_screen_and_waits_for_explicit_termination() {
+    timeout(Duration::from_secs(70), async {
+        let server = Fixture::start().await;
+        let client = server.login().await;
+        let connect = |open| {
+            Session::remote(
+                &Handle::current(),
+                client.clone(),
+                "same-key".into(),
+                open,
+                Size::new(97, 24),
+            )
+            .unwrap()
+        };
+        let local = || Open::Local {
+            cwd: Some(server.tmp.path().display().to_string()),
+            osc7: true,
+        };
+        let s = connect(local());
+        ready(&s, false).await;
+        let initial = s.status().session_id.unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let path = source.path().join("private clipboard label.png");
+        std::fs::write(&path, b"known file data").unwrap();
+        let get_files =
+            || qterm_runtime::paste::read(source.path().to_owned(), Some(vec![path.clone()]));
+        for cancel in [true, false] {
+            use qterm_runtime::paste::{Payload, Target};
+            let Payload::Files(files) = get_files().await.unwrap() else {
+                panic!()
+            };
+            let scope = qterm_client::Scope::new();
+            if cancel {
+                scope.cancel()
+            }
+            let output = files
+                .stage(
+                    Target::Server(client.clone(), initial.clone(), client.scope().unwrap()),
+                    scope,
+                    std::sync::Arc::new(|_, _| {}),
+                )
+                .await;
+            if cancel {
+                assert!(output.is_err());
+                continue;
+            }
+            let staged = output.unwrap();
+            let dest = std::path::Path::new(staged.text.trim_matches(['\'', '"']));
+            assert!(
+                dest.canonicalize()
+                    .unwrap()
+                    .starts_with(server.tmp.path().canonicalize().unwrap())
+            );
+            assert!(!staged.text.contains("private clipboard label"));
+            assert_eq!(std::fs::read(dest).unwrap(), b"known file data");
+            staged.accepted();
+        }
+        assert!(path.is_file());
+        assert!(s.resize(Size::new(123, 31)));
+        let cmd = if cfg!(windows) {
+            "set SAVED=remote\recho %SAVED%-restored\r"
+        } else {
+            "printf 'remote-%s\\n' restored\r"
+        };
+        s.write(cmd).unwrap();
+        ready(&s, true).await;
+        drop(s);
+        let again = connect(Open::Attach {
+            session_id: initial.clone(),
+        });
+        ready(&again, true).await;
+        assert_eq!(again.try_frame().unwrap().size, Size::new(123, 31));
+        again.terminate().unwrap().await.unwrap().unwrap();
+        assert!(client.sessions().await.unwrap().is_empty());
+        let new = connect(local());
+        ready(&new, false).await;
+        assert_ne!(new.status().session_id.as_ref(), Some(&initial));
+        new.write("exit\r").unwrap();
+        while !new.status().phase.ended() {
+            sleep(Duration::from_millis(10)).await
+        }
+        new.terminate().unwrap().await.unwrap().unwrap();
+        assert!(client.sessions().await.unwrap().is_empty());
+        for delay in [0, 1, 4, 15, 40] {
+            let racing = connect(local());
+            sleep(Duration::from_millis(delay)).await;
+            racing.terminate().unwrap().await.unwrap().unwrap();
+            assert!(client.sessions().await.unwrap().is_empty());
+        }
+        client.logout().await.unwrap();
+    })
+    .await
+    .expect("remote viewer timeout")
+}

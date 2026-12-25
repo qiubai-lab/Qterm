@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["qterm-core", "qterm-protocol", "qterm-server"]
+members = ["qterm-core", "qterm-protocol", "qterm-server", "qterm-terminal", "qterm-client"]
 
 [workspace.package]
 edition = "2024"

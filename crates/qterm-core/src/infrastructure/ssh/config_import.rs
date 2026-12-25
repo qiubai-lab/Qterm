@@ -338,6 +338,41 @@ fn local_username() -> String {
         .unwrap_or_default()
 }
 
+pub fn import_candidate(
+    candidate: SshConfigCandidate,
+) -> crate::application::ssh_config_import::SshConfigCandidate {
+    use crate::application::ssh_config_import::{
+        ImportIdentity, ImportIdentityStatus, SshConfigCandidate,
+    };
+    SshConfigCandidate {
+        alias: candidate.alias,
+        host: candidate.host,
+        port: candidate.port,
+        username: candidate.username,
+        identity_files: candidate
+            .identity_files
+            .into_iter()
+            .map(|identity| {
+                let reuse_key =
+                    dunce::canonicalize(&identity.path).unwrap_or_else(|_| identity.path.clone());
+                ImportIdentity {
+                    index: identity.index,
+                    path: identity.path,
+                    reuse_key,
+                    file_name: identity.file_name,
+                    status: match identity.status {
+                        IdentityFileStatus::Available => ImportIdentityStatus::Available,
+                        IdentityFileStatus::Unavailable => ImportIdentityStatus::Unavailable,
+                        IdentityFileStatus::TooLarge => ImportIdentityStatus::TooLarge,
+                        IdentityFileStatus::DynamicPath => ImportIdentityStatus::DynamicPath,
+                    },
+                }
+            })
+            .collect(),
+        warnings: candidate.warnings,
+    }
+}
+
 pub fn candidates_by_alias(preview: SshConfigImportPreview) -> HashMap<String, SshConfigCandidate> {
     preview
         .candidates

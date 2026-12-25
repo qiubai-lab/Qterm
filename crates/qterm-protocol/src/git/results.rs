@@ -12,7 +12,7 @@ pub struct GitIpcError {
     pub retryable: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitSnapshotDto {
     pub repository_path: String,
@@ -27,7 +27,7 @@ pub struct GitSnapshotDto {
     pub merge_head_oid: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHeadDto {
     pub name: Option<String>,
@@ -39,7 +39,7 @@ pub struct GitHeadDto {
     pub behind: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitChangeDto {
     pub path: String,
@@ -51,7 +51,7 @@ pub struct GitChangeDto {
     pub submodule: Option<GitSubmoduleChangeDto>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitSubmoduleChangeDto {
     pub commit_changed: bool,
@@ -59,7 +59,7 @@ pub struct GitSubmoduleChangeDto {
     pub untracked_content: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitSubmoduleDto {
     pub name: String,
@@ -74,7 +74,7 @@ pub struct GitSubmoduleDto {
     pub issue: Option<GitSubmoduleIssueDto>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitSubmoduleIssueDto {
     MissingConfiguration,
@@ -84,7 +84,7 @@ pub enum GitSubmoduleIssueDto {
     Unreadable,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitConflictKindDto {
     BothModified,
@@ -95,7 +95,7 @@ pub enum GitConflictKindDto {
     Other,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitConflictContentKindDto {
     Missing,
@@ -104,7 +104,7 @@ pub enum GitConflictContentKindDto {
     Unsupported,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitConflictVersionDto {
     pub kind: GitConflictContentKindDto,
@@ -113,7 +113,7 @@ pub struct GitConflictVersionDto {
     pub mode: Option<u32>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitConflictResultDto {
     pub kind: GitConflictContentKindDto,
@@ -123,7 +123,7 @@ pub struct GitConflictResultDto {
     pub mode: Option<u32>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitConflictDetailDto {
     pub path: String,
@@ -136,14 +136,14 @@ pub struct GitConflictDetailDto {
     pub unsupported_reason: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitDiffScopeDto {
     Staged,
     Unstaged,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitDiffSourceDto {
     Head,
@@ -151,7 +151,7 @@ pub enum GitDiffSourceDto {
     Worktree,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitChangeDiffDto {
     pub path: String,
@@ -164,7 +164,7 @@ pub struct GitChangeDiffDto {
     pub after: GitConflictVersionDto,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitCommitFileDiffDto {
     pub commit_oid: String,
@@ -176,7 +176,7 @@ pub struct GitCommitFileDiffDto {
     pub after: GitConflictVersionDto,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitBranchDto {
     pub ref_name: String,
@@ -188,14 +188,14 @@ pub struct GitBranchDto {
     pub upstream_ref: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitBranchKindDto {
     Local,
     Remote,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitCommitDto {
     pub oid: String,
@@ -207,7 +207,7 @@ pub struct GitCommitDto {
     pub timestamp: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitCommitFileDto {
     pub path: String,

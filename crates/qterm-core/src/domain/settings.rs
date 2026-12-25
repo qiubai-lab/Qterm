@@ -44,6 +44,12 @@ impl TryFrom<u8> for TerminalFontSize {
     }
 }
 
+impl TerminalFontSize {
+    pub fn pixels(self) -> u8 {
+        self.0
+    }
+}
+
 impl Default for TerminalFontSize {
     fn default() -> Self {
         Self(13)
@@ -63,6 +69,12 @@ impl TryFrom<u8> for PanelFontSize {
         } else {
             Err("panel font size must be between 10 and 20 pixels")
         }
+    }
+}
+
+impl PanelFontSize {
+    pub fn pixels(self) -> u8 {
+        self.0
     }
 }
 

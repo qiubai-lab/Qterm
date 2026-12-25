@@ -1,0 +1,195 @@
+//! Native Qterm v1 transport. A client is bound to exactly one origin, one
+//! in-memory cookie jar and one owner proof. It never serves or fetches HTML.
+mod access;
+mod git;
+mod http;
+pub use git::Changes;
+mod socket;
+mod terminal;
+pub mod transfers;
+mod workspace;
+pub use workspace::WorkspaceWrite;
+
+use reqwest::{Client as HttpClient, Url, cookie::Jar};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
+
+pub use http::endpoint;
+pub use reqwest::Method;
+pub use terminal::{Channel, Open, Packet, Retained};
+pub use tokio_util::sync::CancellationToken as Scope;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Anonymous,
+    Occupied,
+    Checking,
+    Ready,
+    Locked,
+    Offline,
+    Replaced,
+    Expired,
+    Closed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    InvalidEndpoint,
+    Unencrypted,
+    InvalidRequest,
+    Unauthorized,
+    Occupied,
+    Locked,
+    Cancelled,
+    Initialization,
+    Disconnected,
+    Protocol,
+    TooLarge,
+    LocalFile,
+    Server {
+        status: u16,
+        code: String,
+        message: String,
+    },
+}
+pub type Result<T> = std::result::Result<T, Error>;
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidEndpoint => "服务地址仅允许 HTTP 或 HTTPS、主机和端口",
+            Self::Unencrypted => "非本机 HTTP 会明文发送凭证，默认仅允许 HTTPS",
+            Self::InvalidRequest => "无效的服务器请求",
+            Self::Unauthorized => "授权已过期，请重新登录",
+            Self::Occupied => "当前服务有其他客户端在线",
+            Self::Locked => "服务端工作区锁定中",
+            Self::Cancelled => "连接已变更，操作已取消",
+            Self::Initialization => "网络客户端初始化失败，请检查系统证书库和网络配置",
+            Self::Disconnected => "服务器连接中断",
+            Self::Protocol => "服务器协议不兼容或响应无效",
+            Self::LocalFile => "本机文件写入失败",
+            Self::TooLarge => "响应超过大小限制",
+            Self::Server { message, .. } => message,
+        })
+    }
+}
+impl std::error::Error for Error {}
+
+struct State {
+    access: Access,
+    key: Zeroizing<String>,
+    ticket: Zeroizing<String>,
+    data: Scope,
+}
+
+pub struct Client {
+    endpoint: Url,
+    client_id: String,
+    client: HttpClient,
+    jar: Arc<Jar>,
+    state: Mutex<State>,
+    changes: watch::Sender<Access>,
+    vault: watch::Sender<Option<serde_json::Value>>,
+    shutdown: Scope,
+    identity: String,
+}
+
+impl Client {
+    pub fn new(address: &str, allow_cleartext: bool) -> Result<Arc<Self>> {
+        let endpoint = endpoint(address, allow_cleartext)?;
+        let jar = Arc::new(Jar::default());
+        let identity = format!(
+            "Qterm Desktop/{} ({}; {})",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        let client = HttpClient::builder()
+            .user_agent(identity.clone())
+            .cookie_provider(jar.clone())
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(660))
+            .build()
+            .map_err(|_| Error::Initialization)?;
+        let shutdown = CancellationToken::new();
+        let data = shutdown.child_token();
+        data.cancel();
+        Ok(Arc::new(Self {
+            endpoint,
+            jar,
+            client,
+            identity,
+            client_id: uuid::Uuid::new_v4().to_string(),
+            state: Mutex::new(State {
+                access: Access::Anonymous,
+                key: Default::default(),
+                ticket: Default::default(),
+                data,
+            }),
+            changes: watch::channel(Access::Anonymous).0,
+            vault: watch::channel(None).0,
+            shutdown,
+        }))
+    }
+    pub fn origin(&self) -> String {
+        self.endpoint.origin().ascii_serialization()
+    }
+    pub fn access(&self) -> Access {
+        self.state.lock().unwrap().access
+    }
+    pub fn observe(&self) -> watch::Receiver<Access> {
+        self.changes.subscribe()
+    }
+    pub fn vault_status(&self) -> watch::Receiver<Option<serde_json::Value>> {
+        self.vault.subscribe()
+    }
+
+    /// Acquire a cancellation boundary that becomes permanently invalid at the
+    /// next lock, takeover, disconnection or logout, even after the next unlock.
+    pub fn scope(&self) -> Result<Scope> {
+        let s = self.state.lock().unwrap();
+        match s.access {
+            Access::Ready => Ok(s.data.child_token()),
+            Access::Locked => Err(Error::Locked),
+            Access::Occupied => Err(Error::Occupied),
+            Access::Offline => Err(Error::Disconnected),
+            _ => Err(Error::Unauthorized),
+        }
+    }
+
+    fn transition(&self, next: Access) {
+        let mut state = self.state.lock().unwrap();
+        if state.access == next || state.access == Access::Closed {
+            return;
+        }
+        if matches!(state.access, Access::Replaced | Access::Expired) && next != Access::Closed {
+            return;
+        }
+        state.data.cancel();
+        if next == Access::Ready {
+            state.data = self.shutdown.child_token();
+        } else {
+            self.vault.send_replace(None);
+        }
+        if matches!(next, Access::Closed | Access::Expired | Access::Replaced) {
+            state.key = Default::default();
+            state.ticket = Default::default();
+            self.shutdown.cancel();
+        }
+        state.access = next;
+        self.changes.send_replace(next);
+    }
+    pub fn disconnect(&self) {
+        self.transition(Access::Closed);
+    }
+}
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+    }
+}

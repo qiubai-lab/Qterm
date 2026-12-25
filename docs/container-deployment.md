@@ -1,6 +1,6 @@
 # 本地容器部署
 
-Qterm Web 运行时是单用户服务，镜像基于 Ubuntu 24.04 LTS，默认以 root 运行。容器内包含 Web 静态资源、Rust 服务、Node.js 屏幕组件、Git 和 OpenSSH 客户端，无需在宿主机安装 Node/Rust。GHCR 仅发布 **`linux/amd64`** 镜像，Compose 显式指定该平台。Apple Silicon/ARM64 主机需要 Docker 的 AMD64 模拟执行支持，可能较慢；当前不提供原生 ARM64 镜像。
+Qterm Server 是单用户远程 API 服务。镜像基于 Ubuntu 24.04 LTS，默认以 root 运行，包含 Rust 服务、Git 和 OpenSSH 客户端。桌面客户端直接连接 HTTP 与 WebSocket。服务端不托管网页，画面由同一 Rust 二进制的 `screen-worker` 子进程维护。GHCR 仅发布 **`linux/amd64`** 镜像，Compose 显式指定该平台。Apple Silicon/ARM64 主机需要 Docker 的 AMD64 模拟执行支持，可能较慢；当前不提供原生 ARM64 镜像。
 
 本文以 AMD64 Linux 宿主机上的 Docker Engine 和带 `up --wait` 的 Docker Compose v2 或更新版本为部署目标。默认 `network_mode: host`，容器与宿主机共享网络，不使用 `ports` 映射。Docker Desktop 需要 4.34 或更新版本，并在设置中显式开启 host networking；详见 [Docker host 网络说明](https://docs.docker.com/engine/network/drivers/host/)。
 
@@ -28,7 +28,7 @@ vi .server-secrets/password
 chmod 600 .server-secrets/password
 ```
 
-密码文件接受单行 12–1024 字节明文或完整 `$argon2id$...` PHC 哈希，允许末尾换行。明文在启动时转换为随机盐哈希，只在内存中保留哈希，原文件不会改写。镜像默认以 root 运行，因此密码文件使用 `600`、父目录使用 `700`。若改为非 root 服务账户，需显式授予该 UID 读取密码文件的权限；不要提交 `.server-secrets/`。Web 登录密码和凭证库主密码是两套独立密码。
+密码文件接受单行 12–1024 字节明文或完整 `$argon2id$...` PHC 哈希，允许末尾换行。明文在启动时转换为随机盐哈希，只在内存中保留哈希，原文件不会改写。镜像默认以 root 运行，因此密码文件使用 `600`、父目录使用 `700`。若改为非 root 服务账户，需显式授予该 UID 读取密码文件的权限；不要提交 `.server-secrets/`。服务登录密码和凭证库主密码是两套独立密码。
 
 `.env` 默认内容：
 
@@ -51,11 +51,11 @@ QTERM_PASSWORD_SOURCE_FILE=./.server-secrets/password
 | `QTERM_PORT` | 服务实际监听端口，默认 `8080`；host 模式下直接占用宿主机同一端口，HTTP 直连时同步修改公开地址 |
 | `QTERM_BIND_HOST` | 服务监听地址，默认 `0.0.0.0`；可指定服务器内网 IP，同机 HTTPS 代理建议设为 `127.0.0.1`。IPv6 地址需带方括号，如 `[::]` |
 | `QTERM_ALLOW_INSECURE_HTTP` | Compose 默认 `true`，允许内网 HTTP；HTTPS 示例显式设置 `false`。直接运行二进制或仅 `docker run` 时仍默认 `false` |
-| `QTERM_PUBLIC_ORIGIN` | 浏览器实际访问的 origin，协议、主机名、端口必须匹配，不带路径或结尾 `/` |
+| `QTERM_PUBLIC_ORIGIN` | 桌面客户端连接的 origin，协议、主机名、端口必须匹配，不带路径或结尾 `/` |
 | `QTERM_PASSWORD_SOURCE_FILE` | 宿主机密码文件；可改为已有的 `.server-secrets/password.hash` |
 | `QTERM_MEMORY_LIMIT` / `QTERM_CPU_LIMIT` / `QTERM_PIDS_LIMIT` | 默认注释，不限制内存、CPU、进程数；按需取消注释设置，如 `4g` / `2` / `1024` |
 
-Compose 将 `QTERM_BIND_HOST` 与 `QTERM_PORT` 组合为容器内的 `QTERM_LISTEN`，健康检查跟随该地址和端口。`QTERM_PUBLIC_ORIGIN` 只定义浏览器入口，不修改监听地址或自动启用 TLS。`.env` 用于 Compose 插值，变量必须通过 `environment` 显式传入容器；部署时应同时更新 `compose.yaml` 和 `.env`。修改配置后使用 `up -d --force-recreate`，仅 `restart` 不会更新环境变量。
+Compose 将 `QTERM_BIND_HOST` 与 `QTERM_PORT` 组合为容器内的 `QTERM_LISTEN`，健康检查跟随该地址和端口。`QTERM_PUBLIC_ORIGIN` 只定义客户端连接的来源，不修改监听地址或自动启用 TLS。`.env` 用于 Compose 插值，变量必须通过 `environment` 显式传入容器；部署时应同时更新 `compose.yaml` 和 `.env`。修改配置后使用 `up -d --force-recreate`，仅 `restart` 不会更新环境变量。
 
 从旧 bridge 配置迁移时，删除原 `ports`。若同时从命名卷切换为 `./data`，先按下文迁移原数据；已有自定义绑定目录也应先复制数据或保留其原映射，避免启动到空目录。同步更新到包含动态健康检查的新镜像；旧镜像仍探测固定的 `8080`，使用自定义端口时可能被误判为 unhealthy。host 模式下容器内 `localhost` 可访问宿主机网络服务，网络转发规则也直接占用宿主机端口。
 
@@ -71,7 +71,7 @@ docker compose ps
 curl --fail http://localhost:8080/healthz
 ```
 
-默认监听宿主机所有 IPv4 接口的 `8080` 端口，但默认浏览器入口仍是 **http://localhost:8080**。先根据下面两种案例设置实际访问地址，再用密码文件中的密码登录。不要将地址换为 `http://127.0.0.1:8080`，除非同时修改 `QTERM_PUBLIC_ORIGIN`。健康检查只表示服务就绪；CI 还会实际检查 Web 资源、登录、PTY、接管、文件操作和持久化。
+默认监听宿主机所有 IPv4 接口的 `8080` 端口，默认公开来源是 `http://localhost:8080`。在桌面端连接该地址并输入登录密码。使用 `127.0.0.1`、局域网 IP 或域名时同步调整 `QTERM_PUBLIC_ORIGIN`。检查 `/healthz` 应返回 200，`/`、`/index.html` 和旧资源路径应返回 404。
 
 GHCR 包首次创建通常是 private。仓库维护者如需允许匿名拉取，应在 GitHub 包设置中将包设为 public；公开仓库不等于公开镜像。若包保持 private，先使用拥有该包 `read:packages` 权限的 classic PAT 登录：
 
@@ -115,9 +115,9 @@ docker compose up -d --no-build --force-recreate --wait --wait-timeout 90
 curl --fail http://127.0.0.1:1425/healthz
 ```
 
-浏览器打开 **http://192.168.1.10:1425**。host 模式不需要发布端口；确保宿主机该端口没有被其他进程占用，且防火墙允许目标内网访问。如只允许某张网卡监听，可将 `QTERM_BIND_HOST` 设为 `192.168.1.10`，此时健康检查地址也改为 `http://192.168.1.10:1425/healthz`。
+在桌面「服务环境」中连接 **http://192.168.1.10:1425**。host 模式不需要发布端口；确保宿主机该端口没有被其他进程占用，且防火墙允许目标内网访问。如只允许某张网卡监听，可将 `QTERM_BIND_HOST` 设为 `192.168.1.10`，此时健康检查地址也改为 `http://192.168.1.10:1425/healthz`。
 
-HTTP 不加密登录密码、会话 Cookie、文件和终端流量。浏览器主动剪贴板读取/写入 API 可能不可用，可使用键盘复制粘贴、文件选择或拖放。HTTP Cookie 保留 HttpOnly / SameSite=Strict；登录、主密码、严格 Origin 校验和会话所有权仍然生效。
+HTTP 不加密登录密码、会话 Cookie、文件和终端流量。GPUI 连接非回环 HTTP 时会要求确认。HTTP Cookie 保留 HttpOnly / SameSite=Strict；登录、主密码、严格 Origin 校验和会话所有权仍然生效。
 
 ### 案例二：域名 HTTPS 与同机 Nginx
 
@@ -188,9 +188,9 @@ sudo systemctl reload nginx
 curl --fail https://qterm.example.com/healthz
 ```
 
-浏览器打开 **https://qterm.example.com**。不要改用后端的 `http://服务器IP:8080` 登录：公开 origin 已配置为 HTTPS，Cookie 将带 Secure / `__Host-` 属性。端口 `8080` 无需对外开放；若更改后端端口，应同步调整 Nginx 的 `proxy_pass`。WebSocket 必须转发 Upgrade/Connection，详见 [Nginx WebSocket 代理说明](https://nginx.org/en/docs/http/websocket.html)。
+在桌面「服务环境」中连接 **https://qterm.example.com**。不要改用后端的 `http://服务器IP:8080` 登录：公开 origin 已配置为 HTTPS，Cookie 将带 Secure / `__Host-` 属性。端口 `8080` 无需对外开放；若更改后端端口，应同步调整 Nginx 的 `proxy_pass`。WebSocket 必须转发 Upgrade/Connection，详见 [Nginx WebSocket 代理说明](https://nginx.org/en/docs/http/websocket.html)。
 
-两种案例都要求浏览器地址与 `QTERM_PUBLIC_ORIGIN` 完全一致，不使用通配 origin。HTTPS 由代理终止，设置 origin 为 `https://...` 本身不会让 Rust 服务加载证书。
+两种案例都要求桌面客户端的服务器地址与 `QTERM_PUBLIC_ORIGIN` 完全一致，不使用通配 origin。HTTPS 由代理终止，设置 origin 为 `https://...` 本身不会让 Rust 服务加载证书。
 
 ### 精简运行环境
 
@@ -198,7 +198,7 @@ curl --fail https://qterm.example.com/healthz
 
 容器启动时会为当前 HOME 和内置 `qterm` 用户补齐缺失的 `.profile`、`.bashrc`（使用 Ubuntu 的 `/etc/skel` 模板），已有数据卷同样适用；不会覆盖已有文件或符号链接。默认 `.profile` 会加载 `.bashrc`，工具的交互式初始化（如 mise 的 Bash activation）应写入 `~/.bashrc`，之后新建终端即可加载。已经打开的终端仍需执行一次 `source ~/.bashrc`。如果自行创建了 `.bash_profile` 或 `.bash_login`，请确保它加载 `.bashrc` 或 `.profile`，因为 Bash 会优先读取这些登录配置；已有自定义配置不会被自动改写。
 
-Qterm 屏幕组件内部依赖的 Node 保留在 `/opt/qterm/bin/node`，该目录不加入用户 PATH；开发者自行安装或切换 Node 版本不会影响屏幕组件。
+画面进程只通过管道与服务通信，不监听端口。镜像不包含私有 Node、JavaScript 画面程序或网页资源。
 
 `/data` 绑定到部署目录的 `./data`，不再由 Docker 命名卷管理。root HOME `/data/home` 对应宿主机 `./data/home`，内置 `qterm` 用户（UID/GID 10001）的 HOME `/data/users/qterm` 对应 `./data/users/qterm`。其他路径默认属于容器层。手动安装的系统软件在重建后消失；长期依赖应写入派生 Dockerfile，自行安装的工具若需持久化，应明确把其数据目录放入 `/data` 或另挂数据卷。
 
@@ -245,6 +245,8 @@ docker compose up -d --no-build --wait
 开发者可在构建 `qterm-server:local` 后运行 `python3 scripts/test-server-compose.py` 验证实际 Compose 配置；它使用随机项目名、临时密码和临时项目目录下的 `data/`，不会挂载仓库或日常部署的 `./data`，结束时仅清理测试资源。
 
 ## 4. 升级与回滚
+
+从托管网页的旧版本升级时，先保存正在编辑的文件并排空会话。容器替换会终止内存中的终端进程。删除反向代理中指向旧 `dist-web` 的静态映射、首页回退和缓存规则，清理代理或 CDN 中旧页面与资源缓存，移除 `QTERM_ASSETS_DIR`。保留 `/healthz` 和 `/api/v1/` 的代理及 WebSocket 升级。旧页面副本仍可能请求代理上的 API，认证与来源校验仍须开启。若退回带页面的旧镜像，限制直连并仅通过代理开放上述两个入口。
 
 先备份数据，并从当前容器记录镜像 digest（本地源码构建镜像可能没有 registry digest）：
 
@@ -353,4 +355,4 @@ docker compose up -d --no-build --wait --wait-timeout 90
 | 更新后仍是旧版本 | 先 `pull` 再 `up`，确认没有加载 `compose.build.yaml` 或遗留 `COMPOSE_FILE` 环境变量 |
 | 主目录写入报权限错误 | 当前账户的 HOME 是否可写；切换服务 UID 后需同步调整宿主机 `./data` 相关目录的所有权 |
 
-跨机器访问可按上文选择内网 HTTP 或域名 HTTPS；Compose 默认允许 HTTP，公网访问应采用 HTTPS。HTTPS、WebSocket 代理和转发端口配置见 [Web 运行时](server-runtime.md#容器启动)；GHCR 自动/手动发布与 CI 闸门见 [发布流程](release.md#web-容器镜像发布)。
+跨机器访问可按上文选择内网 HTTP 或域名 HTTPS；Compose 默认允许 HTTP，公网访问应采用 HTTPS。HTTPS、WebSocket 代理和转发端口配置见 [Server 远程 API](server-runtime.md#容器启动)；GHCR 自动/手动发布与 CI 闸门见 [发布流程](release.md#api-容器镜像发布)。

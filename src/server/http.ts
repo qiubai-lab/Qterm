@@ -32,4 +32,4 @@ export async function api<T>(path: string, method = "GET", body?: unknown, signa
   return value;
 }
 export function message(error: unknown): string { return error instanceof Error ? error.message : "操作失败，请重试"; }
-export function unsupported(): never { throw new Error("此功能暂不支持 Web 运行时"); }
+export function unsupported(): never { throw new Error("远程服务器不支持此功能"); }

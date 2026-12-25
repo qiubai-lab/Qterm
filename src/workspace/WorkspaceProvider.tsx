@@ -11,16 +11,13 @@ import { workspaceReducer, type WorkspaceAction } from "./reducer";
 import { useWorkspacePersistence } from "./useWorkspacePersistence";
 import { useWorkspaceRuntimeController } from "./useWorkspaceRuntimeController";
 import { useWorkspaceRuntimeState } from "./useWorkspaceRuntimeState";
-import { useWebOpenController } from "./useWebOpenController";
 import type { FileRuntime, GitRuntime, NetworkRuntime, TerminalRuntime } from "./workspaceRuntime";
-import type { WebTabSessionStore } from "../web/webTabSessionStore";
 
 export type { FileRuntime, GitRuntime, HostKeyPrompt, NetworkRuntime, TerminalRuntime } from "./workspaceRuntime";
 
 import type { RetainedSession } from "@qterm/services/runtimeSessions";
 
-export interface WorkspaceContextValue extends ReturnType<typeof useWebOpenController> {
-  webTabSessions?: WebTabSessionStore;
+export interface WorkspaceContextValue {
   restoreTerminalBlock: (session: RetainedSession) => Promise<void>;
   restoreGitBlock: (session: RetainedSession) => Promise<void>;
   restoreNetworkBlock: (session: RetainedSession) => Promise<void>;
@@ -88,20 +85,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const persistence = useWorkspacePersistence(document, dispatch);
   const runtimeState = useWorkspaceRuntimeState(document, persistence.setStorageNotice);
   const runtime = useWorkspaceRuntimeController(runtimeState, document, dispatch);
-  const web = useWebOpenController(document, persistence.profiles, dispatch);
   const value = useMemo<WorkspaceContextValue>(() => ({
     hydrated: persistence.hydrated,
-    webTabSessions: persistence.webTabSessions,
     document,
     dispatch,
     profiles: persistence.profiles,
     profileGroups: persistence.profileGroups,
     refreshProfiles: persistence.refreshProfiles,
     ...runtime,
-    ...web,
     storageNotice: persistence.storageNotice,
     dismissStorageNotice: persistence.dismissStorageNotice,
-  }), [document, persistence.dismissStorageNotice, persistence.hydrated, persistence.profileGroups, persistence.profiles, persistence.refreshProfiles, persistence.storageNotice, persistence.webTabSessions, runtime, web]);
+  }), [document, persistence.dismissStorageNotice, persistence.hydrated, persistence.profileGroups, persistence.profiles, persistence.refreshProfiles, persistence.storageNotice, runtime]);
 
   const blocks = useWorkspaceBlockValue(value);
   return <WorkspaceContext value={value}><WorkspaceBlockContext value={blocks}>{children}</WorkspaceBlockContext></WorkspaceContext>;

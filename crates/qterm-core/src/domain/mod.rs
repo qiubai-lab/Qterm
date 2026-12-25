@@ -16,12 +16,4 @@ pub mod workspace;
 
 pub mod configuration_merge;
 
-pub mod web;
-pub mod web_library;
-
-pub mod web_storage;
-pub mod web_tabs;
-
 pub mod session_route;
-#[cfg(any(target_os = "macos", test))]
-pub mod web_tunnel;

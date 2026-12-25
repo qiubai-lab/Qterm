@@ -6,9 +6,7 @@ import { resolveAppShortcut } from "../app/shortcuts";
 import { hasNativeBlockClose, subscribeNativeBlockClose } from "../lib/tauri/blockClose";
 import type { DesktopPlatform } from "../lib/tauri/window";
 import { openTerminalSearch } from "../terminal/terminalViewRegistry";
-import { findLeaf } from "./layout";
 import { canCloseBlock } from "./workspaceClose";
-import { nativeSurfaceBlockId } from "../web/surface/nativeSurfaceCoordinator";
 import type { Workspace } from "./model";
 
 interface WorkspaceShortcutsOptions {
@@ -25,9 +23,7 @@ export function useWorkspaceShortcuts({ platform, activeWorkspace, workspaces, m
   const desktop = useDesktopHost();
   const closeCurrentBlock = (source: string | null = null) => {
     if (modalOpen || terminalLocked) return;
-    if (source !== null && nativeSurfaceBlockId(source) !== activeWorkspace.activeBlockId) return;
-    const nativeWebFocus = findLeaf(activeWorkspace.layout, activeWorkspace.activeBlockId)?.type === "web" && !document.hasFocus();
-    if (!nativeWebFocus && isEditableOutsideTerminal(document.activeElement)) return;
+    if (source !== null || isEditableOutsideTerminal(document.activeElement)) return;
     if (document.querySelector('[role="dialog"], [role="menu"]')) return;
     if (canCloseBlock(activeWorkspace, activeWorkspace.activeBlockId)) onCloseBlock(activeWorkspace.activeBlockId);
   };
@@ -41,12 +37,6 @@ export function useWorkspaceShortcuts({ platform, activeWorkspace, workspaces, m
       if (!command || !environmentForeground()) return;
       if (command.type === "selectWorkspace" && desktop && desktop.snapshot().environments.length > 1) return;
       const closing = command.type === "closeBlock";
-      // WebTabs owns Ctrl+W in browsers, regardless of listener mount order.
-      // Consume the browser default even if tab controls are not ready yet.
-      if (closing && event.ctrlKey && findLeaf(activeWorkspace.layout, activeWorkspace.activeBlockId)?.type === "web") {
-        event.preventDefault();
-        return;
-      }
       // Never let the close chord fall through to the shell or native window,
       // including repeats and states where closing the block is unavailable.
       if (closing) {

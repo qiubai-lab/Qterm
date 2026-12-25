@@ -1,0 +1,356 @@
+{
+  "scene": "idle",
+  "platform": "win32",
+  "runs": [
+    [
+      {
+        "event": "ready",
+        "atMs": 1177.656,
+        "rss": 427151360,
+        "cpuSeconds": 2.78125,
+        "threads": 226,
+        "contextSwitches": 13052,
+        "processes": 9,
+        "dedicatedBytes": 23465984.0,
+        "sharedBytes": 2228224.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 1,
+        "atMs": 2965.584,
+        "rss": 438730752,
+        "cpuSeconds": 4.3125,
+        "threads": 231,
+        "contextSwitches": 19273,
+        "processes": 9,
+        "dedicatedBytes": 70877184.0,
+        "sharedBytes": 1372160.0,
+        "enginePctSum": 0.178
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 1,
+        "atMs": 62969.189,
+        "rss": 438804480,
+        "cpuSeconds": 4.703125,
+        "threads": 233,
+        "contextSwitches": 22123,
+        "processes": 9,
+        "dedicatedBytes": 67796992.0,
+        "sharedBytes": 1302528.0,
+        "enginePctSum": 0.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 20,
+        "atMs": 67390.199,
+        "rss": 922910720,
+        "cpuSeconds": 8.40625,
+        "threads": 480,
+        "contextSwitches": 48107,
+        "processes": 47,
+        "dedicatedBytes": 129372160.0,
+        "sharedBytes": 2592768.0,
+        "enginePctSum": 1.09
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 20,
+        "atMs": 127393.439,
+        "rss": 873500672,
+        "cpuSeconds": 8.703125,
+        "threads": 381,
+        "contextSwitches": 50432,
+        "processes": 47,
+        "dedicatedBytes": 126083072.0,
+        "sharedBytes": 2166784.0,
+        "enginePctSum": 0.0
+      }
+    ],
+    [
+      {
+        "event": "ready",
+        "atMs": 1138.879,
+        "rss": 425254912,
+        "cpuSeconds": 2.6875,
+        "threads": 227,
+        "contextSwitches": 13291,
+        "processes": 9,
+        "dedicatedBytes": 23470080.0,
+        "sharedBytes": 2359296.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 1,
+        "atMs": 2913.191,
+        "rss": 439148544,
+        "cpuSeconds": 4.046875,
+        "threads": 232,
+        "contextSwitches": 18982,
+        "processes": 9,
+        "dedicatedBytes": 70889472.0,
+        "sharedBytes": 2174976.0,
+        "enginePctSum": 0.177
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 1,
+        "atMs": 62917.112,
+        "rss": 440033280,
+        "cpuSeconds": 4.4375,
+        "threads": 233,
+        "contextSwitches": 21919,
+        "processes": 9,
+        "dedicatedBytes": 67416064.0,
+        "sharedBytes": 1974272.0,
+        "enginePctSum": 0.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 20,
+        "atMs": 67464.045,
+        "rss": 922312704,
+        "cpuSeconds": 9.015625,
+        "threads": 480,
+        "contextSwitches": 49767,
+        "processes": 47,
+        "dedicatedBytes": 125693952.0,
+        "sharedBytes": 2281472.0,
+        "enginePctSum": 1.044
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 20,
+        "atMs": 127467.554,
+        "rss": 875134976,
+        "cpuSeconds": 9.71875,
+        "threads": 382,
+        "contextSwitches": 52409,
+        "processes": 47,
+        "dedicatedBytes": 119926784.0,
+        "sharedBytes": 2232320.0,
+        "enginePctSum": 0.0
+      }
+    ],
+    [
+      {
+        "event": "ready",
+        "atMs": 1283.881,
+        "rss": 419414016,
+        "cpuSeconds": 2.84375,
+        "threads": 227,
+        "contextSwitches": 12947,
+        "processes": 9,
+        "dedicatedBytes": 23470080.0,
+        "sharedBytes": 2351104.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 1,
+        "atMs": 2993.442,
+        "rss": 428748800,
+        "cpuSeconds": 4.484375,
+        "threads": 232,
+        "contextSwitches": 18081,
+        "processes": 9,
+        "dedicatedBytes": 69894144.0,
+        "sharedBytes": 1462272.0,
+        "enginePctSum": 0.192
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 1,
+        "atMs": 62996.989,
+        "rss": 437473280,
+        "cpuSeconds": 4.96875,
+        "threads": 231,
+        "contextSwitches": 21831,
+        "processes": 9,
+        "dedicatedBytes": 66813952.0,
+        "sharedBytes": 1396736.0,
+        "enginePctSum": 0.001
+      },
+      {
+        "event": "idle-start",
+        "sessions": 20,
+        "atMs": 67443.395,
+        "rss": 920899584,
+        "cpuSeconds": 9.34375,
+        "threads": 478,
+        "contextSwitches": 49256,
+        "processes": 47,
+        "dedicatedBytes": 124252160.0,
+        "sharedBytes": 2150400.0,
+        "enginePctSum": 1.047
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 20,
+        "atMs": 127445.948,
+        "rss": 874844160,
+        "cpuSeconds": 9.765625,
+        "threads": 380,
+        "contextSwitches": 52071,
+        "processes": 47,
+        "dedicatedBytes": 118345728.0,
+        "sharedBytes": 1921024.0,
+        "enginePctSum": 0.0
+      }
+    ],
+    [
+      {
+        "event": "ready",
+        "atMs": 1159.022,
+        "rss": 423133184,
+        "cpuSeconds": 2.4375,
+        "threads": 226,
+        "contextSwitches": 11940,
+        "processes": 9,
+        "dedicatedBytes": 23470080.0,
+        "sharedBytes": 2351104.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 1,
+        "atMs": 2926.572,
+        "rss": 442765312,
+        "cpuSeconds": 4.234375,
+        "threads": 231,
+        "contextSwitches": 17969,
+        "processes": 9,
+        "dedicatedBytes": 69697536.0,
+        "sharedBytes": 1994752.0,
+        "enginePctSum": 0.191
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 1,
+        "atMs": 62931.081,
+        "rss": 442839040,
+        "cpuSeconds": 4.625,
+        "threads": 232,
+        "contextSwitches": 21188,
+        "processes": 9,
+        "dedicatedBytes": 66224128.0,
+        "sharedBytes": 1843200.0,
+        "enginePctSum": 0.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 20,
+        "atMs": 68158.197,
+        "rss": 928481280,
+        "cpuSeconds": 11.296875,
+        "threads": 478,
+        "contextSwitches": 53222,
+        "processes": 47,
+        "dedicatedBytes": 132845568.0,
+        "sharedBytes": 2494464.0,
+        "enginePctSum": 0.982
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 20,
+        "atMs": 128162.652,
+        "rss": 877387776,
+        "cpuSeconds": 11.71875,
+        "threads": 380,
+        "contextSwitches": 55021,
+        "processes": 47,
+        "dedicatedBytes": 129298432.0,
+        "sharedBytes": 2232320.0,
+        "enginePctSum": 0.0
+      }
+    ],
+    [
+      {
+        "event": "ready",
+        "atMs": 1495.603,
+        "rss": 427347968,
+        "cpuSeconds": 2.984375,
+        "threads": 229,
+        "contextSwitches": 13098,
+        "processes": 9,
+        "dedicatedBytes": 23465984.0,
+        "sharedBytes": 2228224.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 1,
+        "atMs": 3280.188,
+        "rss": 439246848,
+        "cpuSeconds": 4.890625,
+        "threads": 231,
+        "contextSwitches": 19668,
+        "processes": 9,
+        "dedicatedBytes": 68513792.0,
+        "sharedBytes": 1728512.0,
+        "enginePctSum": 0.155
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 1,
+        "atMs": 63283.983,
+        "rss": 440070144,
+        "cpuSeconds": 5.28125,
+        "threads": 233,
+        "contextSwitches": 22829,
+        "processes": 9,
+        "dedicatedBytes": 65433600.0,
+        "sharedBytes": 1564672.0,
+        "enginePctSum": 0.0
+      },
+      {
+        "event": "idle-start",
+        "sessions": 20,
+        "atMs": 68072.969,
+        "rss": 925503488,
+        "cpuSeconds": 11.15625,
+        "threads": 479,
+        "contextSwitches": 55175,
+        "processes": 47,
+        "dedicatedBytes": 126885888.0,
+        "sharedBytes": 2314240.0,
+        "enginePctSum": 0.996
+      },
+      {
+        "event": "idle-end",
+        "paints": 0,
+        "sessions": 20,
+        "atMs": 128077.332,
+        "rss": 878448640,
+        "cpuSeconds": 11.890625,
+        "threads": 381,
+        "contextSwitches": 57940,
+        "processes": 47,
+        "dedicatedBytes": 123338752.0,
+        "sharedBytes": 2084864.0,
+        "enginePctSum": 0.0
+      }
+    ]
+  ],
+  "summary": {
+    "readyMs": 1177.656,
+    "idle1": {
+      "treeRssMiB": 419.65,
+      "cpuCorePct": 0.651,
+      "contextSwitches": 3161,
+      "paints": 0
+    },
+    "idle20": {
+      "treeRssMiB": 834.59,
+      "cpuCorePct": 0.703,
+      "contextSwitches": 2642,
+      "paints": 0
+    }
+  }
+}

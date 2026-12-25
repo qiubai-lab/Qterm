@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated acceptance for Web file, Git and network block services."""
+"""Isolated acceptance for API file, Git and network block services."""
 import argparse, importlib.util, io, json, tempfile, urllib.request, urllib.parse, uuid, tarfile
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('fixture',Path(__file__).with_name('test-server-local.py'))

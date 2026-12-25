@@ -1,5 +1,7 @@
 //! Recoverable headless screens; process failure never owns or terminates a PTY.
+mod engine;
 mod process;
+pub use engine::run;
 mod recovery;
 use crate::error::{ApiError, Result};
 use process::{Config, Failure, Process};

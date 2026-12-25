@@ -50,7 +50,7 @@ test("macOS install resolves Cargo's output directory and keeps standard Qterm i
     installMac: (...args) => { installation = args; },
   });
   assert.deepEqual(calls[0].args.slice(1), ["build", "--bundles", "app"]);
-  assert.deepEqual(installation, ["/tmp/target with spaces/release/bundle/macos/Qterm.app", "/Applications/Qterm.app", "com.qiubai.qterm"]);
+  assert.deepEqual(installation, [path.join("/tmp/target with spaces", "release/bundle/macos/Qterm.app"), "/Applications/Qterm.app", "com.qiubai.qterm"]);
 });
 
 test("installer discovery rejects stale and ambiguous output", async (t) => {

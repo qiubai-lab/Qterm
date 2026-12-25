@@ -9,6 +9,6 @@
   "include": [
     "vite.config.ts",
     "vite.site.config.ts",
-    "vite.web.config.ts"
+    "vitest.remote.config.ts"
   ]
 }

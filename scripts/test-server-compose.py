@@ -7,7 +7,7 @@ loopback port, generated password and temporary bind directory; never reads .env
 import json
 import os
 from pathlib import Path
-import re
+import urllib.error
 import secrets
 import socket
 import subprocess
@@ -66,13 +66,13 @@ def verify(directory):
         assert any(m["Destination"] == "/data" and m["Type"] == "bind"
                    and Path(m["Source"]) == data_directory for m in info["Mounts"])
         get("/healthz")
-        html, headers = get("/")
-        assert "text/html" in headers["Content-Type"]
-        scripts = re.findall(rb'<script[^>]+src="([^"]+)"', html)
-        assert scripts, "web bundle is missing from the image"
-        for script in scripts:
-            asset, headers = get(script.decode())
-            assert asset and "javascript" in headers["Content-Type"]
+        for route in ("/", "/index.html", "/favicon.png", "/assets/index.js", "/api/v1/missing"):
+            try:
+                get(route)
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 404, (route, exc.code)
+            else:
+                raise AssertionError(f"Unexpected public asset: {route}")
         request = urllib.request.Request(endpoint + "/api/v1/login",
             data=json.dumps({"password": password, "clientId": "compose-fixture"}).encode(),
             headers={"Origin": origin, "Content-Type": "application/json"})

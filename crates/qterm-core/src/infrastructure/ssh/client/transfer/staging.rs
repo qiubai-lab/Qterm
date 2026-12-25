@@ -5,9 +5,9 @@ pub(in super::super) async fn run_terminal_staging<S>(
     session_token: &str,
     sources: Vec<StagingSourceEntry>,
     registered_directories: &HashSet<String>,
-    events: TerminalStagingSink,
+    events: &TerminalStagingSink,
     mut cancel: oneshot::Receiver<()>,
-) -> Option<String>
+) -> (Option<String>, TerminalStagingEvent)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -17,14 +17,12 @@ where
         .map(|source| source.path.clone())
         .collect::<Vec<_>>();
     if Uuid::parse_str(session_token).is_err() {
-        events(TerminalStagingEvent::Failed);
         cleanup_local_staging_files(cleanup_paths).await;
-        return None;
+        return (None, TerminalStagingEvent::Failed);
     }
     let Ok(sftp) = SftpSession::new(stream).await else {
-        events(TerminalStagingEvent::Failed);
         cleanup_local_staging_files(cleanup_paths).await;
-        return None;
+        return (None, TerminalStagingEvent::Failed);
     };
     let result = async {
         let (directory, directory_created) =
@@ -49,7 +47,7 @@ where
             }
         };
         let upload =
-            upload_terminal_staging_entries(&sftp, &directory, plan, &events, &mut cancel).await;
+            upload_terminal_staging_entries(&sftp, &directory, plan, events, &mut cancel).await;
         if !matches!(upload, Ok(StagingUploadOutcome::Completed(_))) && directory_created {
             cleanup_one_clipboard_directory(&sftp, &directory, None).await;
         }
@@ -61,18 +59,12 @@ where
     let _ = sftp.close().await;
     cleanup_local_staging_files(cleanup_paths).await;
     match result {
-        Ok((directory, StagingUploadOutcome::Completed(remote_paths))) => {
-            events(TerminalStagingEvent::Completed { remote_paths });
-            Some(directory)
-        }
-        Ok((_, StagingUploadOutcome::Cancelled)) => {
-            events(TerminalStagingEvent::Cancelled);
-            None
-        }
-        Err(_) => {
-            events(TerminalStagingEvent::Failed);
-            None
-        }
+        Ok((directory, StagingUploadOutcome::Completed(remote_paths))) => (
+            Some(directory),
+            TerminalStagingEvent::Completed { remote_paths },
+        ),
+        Ok((_, StagingUploadOutcome::Cancelled)) => (None, TerminalStagingEvent::Cancelled),
+        Err(_) => (None, TerminalStagingEvent::Failed),
     }
 }
 

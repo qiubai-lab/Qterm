@@ -10,7 +10,6 @@ mod session;
 mod session_lifecycle_tests;
 mod shell_integration;
 mod transfer;
-mod web_proxy;
 
 use handler::ClientHandler;
 use network::{NetworkForwardRuntime, run_network_session};
@@ -103,6 +102,11 @@ pub enum SessionPurpose {
     Git,
 }
 
+/// Awaited outside the UI thread, with cancellation while a consumer is full.
+/// The receiver returning false terminates the session.
+pub type AsyncTerminalOutput =
+    Arc<dyn Fn(Vec<u8>) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
+
 type EventSink = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 type TransferSink = Arc<dyn Fn(TransferEvent) + Send + Sync>;
 type KnownHostService = HostKeyService<JsonKnownHostRepository>;
@@ -152,7 +156,6 @@ pub enum TransferRequest {
 }
 
 struct SessionEntry {
-    browser_identity: Option<crate::domain::web_storage::BrowserIdentity>,
     target: RouteNodeMetadata,
     purpose: SessionPurpose,
     profile_id: Option<String>,
@@ -164,6 +167,7 @@ struct SessionEntry {
     clipboard_directories: Mutex<HashSet<String>>,
     clipboard_uploads: Mutex<HashMap<String, Option<oneshot::Sender<()>>>>,
     events: EventSink,
+    async_output: Option<AsyncTerminalOutput>,
 }
 
 impl SessionEntry {
@@ -176,7 +180,6 @@ impl SessionEntry {
         control: mpsc::Sender<SessionControl>,
     ) -> Self {
         Self {
-            browser_identity: None,
             target,
             purpose,
             profile_id,
@@ -188,6 +191,17 @@ impl SessionEntry {
             clipboard_directories: Mutex::new(HashSet::new()),
             clipboard_uploads: Mutex::new(HashMap::new()),
             events,
+            async_output: None,
+        }
+    }
+
+    async fn output(&self, request: &SessionConnectRequest, data: Vec<u8>) -> Result<(), ()> {
+        match self.async_output.as_ref() {
+            Some(send) => send(data).await.then_some(()).ok_or(()),
+            None => {
+                (request.terminal_output)(data);
+                Ok(())
+            }
         }
     }
 
@@ -358,19 +372,18 @@ impl SessionEntry {
             .insert(directory);
     }
 
-    fn register_clipboard_upload(&self, id: String, cancel: oneshot::Sender<()>) {
-        self.clipboard_uploads
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, Some(cancel));
-    }
-
-    fn has_clipboard_uploads(&self) -> bool {
-        !self
+    // Reserve the session slot atomically so concurrent paste requests cannot
+    // both pass the availability check. Cancellation keeps it until cleanup.
+    fn try_register_clipboard_upload(&self, id: String, cancel: oneshot::Sender<()>) -> bool {
+        let mut uploads = self
             .clipboard_uploads
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !uploads.is_empty() {
+            return false;
+        }
+        uploads.insert(id, Some(cancel));
+        true
     }
 
     fn cancel_clipboard_upload(&self, id: &str) -> bool {
@@ -385,6 +398,22 @@ impl SessionEntry {
             let _ = cancel.send(());
         }
         true
+    }
+
+    fn publish_clipboard_result(
+        &self,
+        id: &str,
+        directory: Option<String>,
+        result: TerminalStagingEvent,
+        events: TerminalStagingSink,
+    ) {
+        // A completion handler may immediately start another paste. Make the
+        // directory visible and release the slot before invoking user code.
+        if let Some(directory) = directory {
+            self.register_clipboard_directory(directory);
+        }
+        self.finish_clipboard_upload(id);
+        events(result);
     }
 
     fn finish_clipboard_upload(&self, id: &str) {

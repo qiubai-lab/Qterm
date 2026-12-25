@@ -1,0 +1,235 @@
+[
+  {
+    "name": "split-utf8",
+    "input": "中文 é\r\n└─用户 $ \u001b[6n",
+    "lines": [
+      "中文 é",
+      "└─用户 $ ",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      9,
+      1
+    ],
+    "replies": [
+      "\u001b[2;10R"
+    ],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "editing",
+    "input": "12345678\r\u001b[4C\u001b[2P!\u001b[6n",
+    "lines": [
+      "1234!8",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      5,
+      0
+    ],
+    "replies": [
+      "\u001b[1;6R"
+    ],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "alternate",
+    "input": "normal\r\n\u001b[?1049h\u001b[2J\u001b[3;8H\u001b[31m中文 CLI state\u001b[0m\u001b[6n",
+    "lines": [
+      "",
+      "",
+      "       中文 CLI stat",
+      "e",
+      ""
+    ],
+    "cursor": [
+      1,
+      3
+    ],
+    "replies": [
+      "\u001b[4;2R"
+    ],
+    "alternate": true,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "restore",
+    "input": "history\r\n\u001b[?1049h\u001b[2Jtemp\u001b[?1049lreturn\u001b[6n",
+    "lines": [
+      "history",
+      "return",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      6,
+      1
+    ],
+    "replies": [
+      "\u001b[2;7R"
+    ],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "modes",
+    "input": "\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?25lmouse",
+    "lines": [
+      "mouse",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      5,
+      0
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": true,
+    "appCursor": true,
+    "mouse": "drag"
+  },
+  {
+    "name": "colors",
+    "input": "\u001b[1;31;44mRed\u001b[0m \u001b[38;2;115;230;207mMint\u001b[m",
+    "lines": [
+      "Red Mint",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      8,
+      0
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "wrapping",
+    "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA中文\r\nend",
+    "lines": [
+      "AAAAAAAAAAAAAAAAAAAA",
+      "AAAAAAAAAAAAAAAAAAAA",
+      "AAAAA中文",
+      "end",
+      ""
+    ],
+    "cursor": [
+      3,
+      3
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "scroll",
+    "input": "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7",
+    "lines": [
+      "3",
+      "4",
+      "5",
+      "6",
+      "7"
+    ],
+    "cursor": [
+      1,
+      4
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "region",
+    "input": "top\u001b[2;4r\u001b[4;1Hone\r\ntwo\r\nthree\r\nfour",
+    "lines": [
+      "top",
+      "two",
+      "three",
+      "four",
+      ""
+    ],
+    "cursor": [
+      4,
+      3
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "directory",
+    "input": "\u001b]7;file:///work%20tree\u0007\u001b]8;;https://example.org\u001b\\link\u001b]8;;\u001b\\",
+    "lines": [
+      "link",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      4,
+      0
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  },
+  {
+    "name": "resize",
+    "input": "a very long command that wraps\r\nnext",
+    "resize": [
+      32,
+      6
+    ],
+    "lines": [
+      "a very long command that wraps",
+      "next",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "cursor": [
+      4,
+      1
+    ],
+    "replies": [],
+    "alternate": false,
+    "paste": false,
+    "appCursor": false,
+    "mouse": "none"
+  }
+]

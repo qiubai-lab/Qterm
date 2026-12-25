@@ -3,7 +3,7 @@ use qterm_core::{
     domain::network::{ForwardRule, ForwardRuleKind, ListenerExposure},
 };
 use serde::{Deserialize, Serialize};
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -45,7 +45,7 @@ impl NetworkRuleInputDto {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",

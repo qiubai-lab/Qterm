@@ -75,7 +75,7 @@ LogLevel ERROR
 
     def start_server(self):
         env = dict(os.environ, QTERM_LISTEN=f"127.0.0.1:{self.http_port}", QTERM_PUBLIC_ORIGIN=self.origin,
-                   QTERM_DATA_DIR=str(self.directory / "data"), QTERM_ASSETS_DIR=str(ROOT / "dist-web"),
+                   QTERM_DATA_DIR=str(self.directory / "data"),
                    QTERM_PASSWORD_HASH_FILE=str(self.directory / "password.hash"))
         self.server = self.spawn([BINARY], "server.log", env)
         for _ in range(100):

@@ -41,13 +41,12 @@ fn error(value: files::FileServiceError) -> ApiError {
     )
 }
 fn listing(value: DirectoryListing) -> Value {
-    json!({"path":value.path,"entries":value.entries.into_iter().map(|e|json!({"name":e.name,"path":e.path,"isDirectory":e.is_directory,"isSymlink":e.is_symlink,"size":e.size,"modifiedAt":e.modified_at,"permissionMode":e.permission_mode})).collect::<Vec<_>>()})
+    json!(qterm_protocol::files::Directory::from(value))
 }
 fn document(value: FileDocument) -> Result<Value> {
-    let size = value.bytes.len();
-    Ok(
-        json!({"content":String::from_utf8(value.bytes).map_err(|_|ApiError::invalid())?,"size":size,"revision":value.revision,"modifiedAt":value.modified_at}),
-    )
+    Ok(json!(
+        qterm_protocol::files::Text::try_from(value).map_err(|_| ApiError::invalid())?
+    ))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

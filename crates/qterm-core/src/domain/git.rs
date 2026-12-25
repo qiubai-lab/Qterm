@@ -769,17 +769,18 @@ pub fn plan_discard(snapshot: &GitSnapshot, paths: &[String]) -> Result<GitDisca
 }
 
 #[cfg(test)]
+mod path_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
         GitBranch, GitBranchKind, GitChange, GitConflictKind, GitConflictResolution, GitHead,
         GitSnapshot, GitSubmodule, GitSubmoduleChange, RemoteGitAction, plan_discard,
         validate_branch_name, validate_branch_source_ref, validate_commit_message,
         validate_commit_oid, validate_conflict_resolution, validate_local_branch_ref,
-        validate_local_paths, validate_merge_preconditions, validate_posix_paths,
-        validate_remote_branch_ref, validate_remote_name, validate_stage_all,
-        validate_submodule_stage_paths,
+        validate_merge_preconditions, validate_remote_branch_ref, validate_remote_name,
+        validate_stage_all, validate_submodule_stage_paths,
     };
-    use std::path::Path;
 
     #[test]
     fn discard_plan_accepts_only_current_unstaged_non_conflict_changes() {
@@ -905,82 +906,6 @@ mod tests {
             assert!(validate_branch_name(value).is_err(), "{value}");
         }
         assert!(validate_branch_name("feature/中文-path").is_ok());
-    }
-
-    #[test]
-    fn local_git_paths_follow_host_repository_relative_semantics() {
-        let absolute = env!("CARGO_MANIFEST_DIR").to_owned();
-        assert!(Path::new(&absolute).is_absolute(), "{absolute}");
-        assert!(validate_local_paths(&[absolute]).is_err());
-        assert!(validate_local_paths(&["../outside.txt".into()]).is_err());
-        assert!(validate_local_paths(&["dir/../outside.txt".into()]).is_err());
-        assert!(
-            validate_local_paths(&[
-                "-leading.txt".into(),
-                "dir/空 格.txt".into(),
-                "[ab].txt".into(),
-            ])
-            .is_ok()
-        );
-
-        #[cfg(not(windows))]
-        assert!(validate_local_paths(&["C:/absolute.txt".into()]).is_ok());
-
-        #[cfg(windows)]
-        for path in [
-            "C:/absolute.txt",
-            r"C:\absolute.txt",
-            r"C:drive-relative.txt",
-            r"\rooted.txt",
-            r"\\server\share\file.txt",
-        ] {
-            assert!(validate_local_paths(&[path.into()]).is_err(), "{path}");
-        }
-    }
-
-    #[test]
-    fn remote_git_paths_use_stable_posix_repository_relative_semantics() {
-        assert!(
-            validate_posix_paths(&[
-                "C:/absolute.txt".into(),
-                "-leading.txt".into(),
-                "dir/空 格.txt".into(),
-            ])
-            .is_ok()
-        );
-        for path in ["/absolute.txt", "../outside.txt", "dir/../outside.txt"] {
-            assert!(validate_posix_paths(&[path.into()]).is_err(), "{path}");
-            assert!(
-                RemoteGitAction::Stage {
-                    repository: "/srv/repo".into(),
-                    paths: vec![path.into()],
-                }
-                .validate()
-                .is_err(),
-                "{path}"
-            );
-        }
-        assert!(
-            RemoteGitAction::Stage {
-                repository: "/srv/repo".into(),
-                paths: vec!["C:/absolute.txt".into()],
-            }
-            .validate()
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn git_path_lists_preserve_bounded_payload_rules() {
-        for validate in [
-            validate_local_paths as fn(&[String]) -> Result<(), super::GitError>,
-            validate_posix_paths,
-        ] {
-            assert!(validate(&[]).is_err());
-            assert!(validate(&["bad\0path".into()]).is_err());
-            assert!(validate(&["x".repeat(super::MAX_GIT_PATH_BYTES + 1)]).is_err());
-            assert!(validate(&vec!["path".into(); 10_001]).is_err());
-        }
     }
 
     #[test]

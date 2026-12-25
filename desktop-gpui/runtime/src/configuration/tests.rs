@@ -1,0 +1,103 @@
+use super::*;
+use qterm_core::{
+    application::profile_service::ProfileInput, domain::profile::AuthPreference,
+    ports::settings_repository::SettingsRepository,
+};
+
+fn input(name: &str) -> ProfileInput {
+    ProfileInput {
+        name: name.into(),
+        host: "localhost".into(),
+        port: 22,
+        username: "test".into(),
+        auth_preference: AuthPreference::Manual,
+        credential_id: None,
+        group_id: None,
+        jump_profile_ids: Vec::new(),
+    }
+}
+#[tokio::test]
+async fn locator_is_independent_and_switches_only_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    let locator = root.path().join("location.gpui.json");
+    let launch = || Desktop::located(Handle::current(), locator.clone(), first.clone());
+    let host = launch().unwrap();
+    host.profiles.create(input("First")).unwrap();
+    let other = Desktop::open(second.clone(), Handle::current()).unwrap();
+    assert!(host.change_location(&second).is_err());
+    assert!(other.change_location(&first).is_err());
+    assert!(!locator.exists());
+    assert!(Desktop::open(first.clone(), Handle::current()).is_err());
+    drop(other);
+    host.change_location(&second).unwrap();
+    assert_eq!(host.root, dunce::canonicalize(&first).unwrap());
+    assert!(host.scan(&second).is_err());
+    drop(host);
+    let host = launch().unwrap();
+    assert_eq!(host.root, dunce::canonicalize(&second).unwrap());
+    assert!(host.profiles.list().unwrap().is_empty());
+    host.change_location(&first).unwrap();
+    drop(host);
+    assert_eq!(
+        launch().unwrap().profiles.list().unwrap()[0].name(),
+        "First"
+    );
+    std::fs::write(&locator, b"broken").unwrap();
+    assert!(launch().is_err());
+    assert_eq!(std::fs::read(locator).unwrap(), b"broken");
+}
+#[tokio::test]
+async fn backup_reopens_and_stale_merge_never_replaces_a_previous_generation() {
+    let root = tempfile::tempdir().unwrap();
+    let source = Desktop::open(root.path().join("source"), Handle::current()).unwrap();
+    let target = Desktop::open(root.path().join("target"), Handle::current()).unwrap();
+    source.profiles.create(input("Alpha")).unwrap();
+    source.security.save(Default::default()).unwrap();
+    std::fs::write(source.root.join("cache/ignore"), b"not portable").unwrap();
+    std::fs::write(source.root.join("device/other.json"), b"not portable").unwrap();
+    let backup = source.backup(root.path()).unwrap();
+    assert!(!backup.join(".qterm-desktop.lock").exists());
+    assert!(!backup.join("cache").exists());
+    assert!(!backup.join("device/other.json").exists());
+    let copy = Desktop::open(backup, Handle::current()).unwrap();
+    assert_eq!(
+        copy.profiles.list().unwrap(),
+        source.profiles.list().unwrap()
+    );
+    assert_eq!(
+        copy.security.load().unwrap(),
+        source.security.load().unwrap()
+    );
+    assert!(target.scan(&target.root).is_err());
+    let preview = || {
+        let service = target.scan(&source.root).unwrap();
+        service
+            .preview(
+                &target,
+                MergeOptions {
+                    connections: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+    };
+    let staged = preview();
+    assert!(staged.changed);
+    source.profiles.create(input("Beta")).unwrap();
+    assert!(staged.commit(&target).is_err());
+    assert!(target.profiles.list().unwrap().is_empty());
+    let staged = preview();
+    target.profiles.create(input("Gamma")).unwrap();
+    assert!(staged.commit(&target).is_err());
+    assert_eq!(target.profiles.list().unwrap().len(), 1);
+    let prepared = preview();
+    assert!(prepared.commit(&copy).is_err());
+    assert_eq!(copy.profiles.list().unwrap().len(), 1);
+    preview().commit(&target).unwrap();
+    assert_eq!(target.profiles.list().unwrap().len(), 3);
+    let staged = preview();
+    assert!(!staged.changed);
+}

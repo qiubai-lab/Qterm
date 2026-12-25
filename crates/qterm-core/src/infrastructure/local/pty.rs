@@ -1,5 +1,5 @@
+mod lifecycle;
 use std::{
-    collections::HashMap,
     io::{Read, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -69,9 +69,23 @@ struct LocalSession {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 }
 
+impl LocalSession {
+    fn stop(&self) -> Result<(), LocalSessionError> {
+        // Preserve close's best-effort signal semantics. portable-pty 0.9
+        // WinChildKiller also returns Err for a successful TerminateProcess.
+        // Only the child waiter can confirm exit.
+        let _ = self
+            .killer
+            .lock()
+            .map_err(|_| LocalSessionError::ControlUnavailable)?
+            .kill();
+        Ok(())
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct LocalSessionManager {
-    sessions: Arc<Mutex<HashMap<String, Arc<LocalSession>>>>,
+    sessions: Arc<lifecycle::Registry>,
 }
 
 impl LocalSessionManager {
@@ -103,6 +117,7 @@ impl LocalSessionManager {
         events: EventSink,
         history_free: bool,
     ) -> Result<LocalSessionConnection, LocalSessionError> {
+        let process = self.sessions.begin()?;
         let cwd =
             resolve_start_directory(initial_directory).ok_or(LocalSessionError::StartFailed)?;
         let pair = native_pty_system()
@@ -127,14 +142,18 @@ impl LocalSessionManager {
         })?;
         drop(pair.slave);
 
-        let mut reader = pair
+        let (mut reader, writer) = match pair
             .master
             .try_clone_reader()
-            .map_err(|_| LocalSessionError::StartFailed)?;
-        let writer = pair
-            .master
-            .take_writer()
-            .map_err(|_| LocalSessionError::StartFailed)?;
+            .and_then(|reader| pair.master.take_writer().map(|writer| (reader, writer)))
+        {
+            Ok(streams) => streams,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(LocalSessionError::StartFailed);
+            }
+        };
         if let Some(startup) = startup {
             if let Err(error) =
                 super::history_free::read_until_ready(reader, Arc::clone(&terminal_output), startup)
@@ -160,19 +179,20 @@ impl LocalSessionManager {
             killer: Mutex::new(child.clone_killer()),
         });
         let session_id = Uuid::new_v4().to_string();
-        self.sessions
-            .lock()
-            .map_err(|_| LocalSessionError::ControlUnavailable)?
-            .insert(session_id.clone(), session);
+        if let Err(error) = self.sessions.register(session_id.clone(), session.clone()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        drop(session);
 
         let sessions = Arc::clone(&self.sessions);
         let finished_id = session_id.clone();
         let finished_events = Arc::clone(&events);
         thread::spawn(move || {
             let _ = child.wait();
-            if let Ok(mut entries) = sessions.lock() {
-                entries.remove(&finished_id);
-            }
+            let _ = sessions.remove(&finished_id);
+            drop(process);
             finished_events(LocalSessionEvent::Closed);
         });
 
@@ -206,27 +226,17 @@ impl LocalSessionManager {
     }
 
     pub fn close(&self, session_id: &str) -> Result<(), LocalSessionError> {
-        let session = self
-            .sessions
-            .lock()
-            .map_err(|_| LocalSessionError::ControlUnavailable)?
-            .remove(session_id)
-            .ok_or(LocalSessionError::SessionNotFound)?;
-        let _ = session
-            .killer
-            .lock()
-            .map_err(|_| LocalSessionError::ControlUnavailable)?
-            .kill();
-        Ok(())
+        self.sessions.remove(session_id)?.stop()
+    }
+
+    /// Stop this manager permanently, including connections racing with exit.
+    /// The wait covers children whose controls have already been detached.
+    pub fn shutdown(&self, timeout: std::time::Duration) -> bool {
+        self.sessions.shutdown(timeout)
     }
 
     fn session(&self, session_id: &str) -> Result<Arc<LocalSession>, LocalSessionError> {
-        self.sessions
-            .lock()
-            .map_err(|_| LocalSessionError::ControlUnavailable)?
-            .get(session_id)
-            .cloned()
-            .ok_or(LocalSessionError::SessionNotFound)
+        self.sessions.get(session_id)
     }
 }
 
@@ -289,6 +299,21 @@ mod tests {
 
     use portable_pty::PtySize;
     use tempfile::tempdir;
+
+    #[test]
+    fn shutdown_reaps_active_shells_across_manager_clones() {
+        let manager = LocalSessionManager::default();
+        let settings = PtySize::default();
+        let connect = || manager.connect(settings, false, None, Arc::new(|_| {}), Arc::new(|_| {}));
+        let a = connect().unwrap();
+        let b = connect().unwrap();
+        assert!(manager.clone().shutdown(Duration::from_secs(10)));
+        for session in [a, b] {
+            assert!(manager.write(&session.session_id, vec![b'x']).is_err());
+        }
+        assert!(connect().is_err());
+        assert!(manager.shutdown(Duration::ZERO));
+    }
 
     #[cfg(target_os = "macos")]
     use super::configure_osc7_integration;
@@ -477,7 +502,9 @@ mod tests {
                 .write(&session_id, b"Write-Output (6*7)\r".to_vec())
                 .expect("write PowerShell command after clear");
             let mut powershell_output = Vec::new();
-            for _ in 0..20 {
+            // PSReadLine may emit one or more chunks per character on ConPTY.
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while std::time::Instant::now() < until {
                 if let Ok(chunk) = output_rx.recv_timeout(Duration::from_millis(250)) {
                     powershell_output.extend(chunk);
                     if String::from_utf8_lossy(&powershell_output).contains("42\r\nPS ") {

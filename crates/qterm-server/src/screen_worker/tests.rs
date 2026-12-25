@@ -3,13 +3,14 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::PathBuf;
 
 fn worker() -> ScreenWorker {
-    ScreenWorker {
-        config: Config {
-            worker: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../src/server/screen/worker.mjs"),
-            ..Default::default()
-        },
-        ..Default::default()
+    ScreenWorker::default()
+}
+
+// Run this exact test as a child to exercise the production protocol and supervisor.
+#[test]
+fn child_process() {
+    if std::env::var_os("QTERM_SCREEN_TEST").is_some() {
+        super::run().unwrap();
     }
 }
 fn write(worker: &ScreenWorker, id: &str, data: &[u8]) -> Value {
@@ -115,7 +116,7 @@ fn temporary_startup_failure_retains_offline_output_and_delivers_queries_only_on
         1
     );
     kill(&worker);
-    worker.config.worker = script.with_file_name("missing-worker.mjs");
+    worker.config.worker = Some(PathBuf::from("missing-qterm-test-worker.exe"));
     assert!(
         worker
             .call(json!({"op":"write","id":"first","data":STANDARD.encode(b"new\x1b[6n")}))
@@ -133,11 +134,8 @@ fn temporary_startup_failure_retains_offline_output_and_delivers_queries_only_on
 
 #[test]
 fn timeout_covers_a_worker_that_stops_reading_large_requests() {
-    let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("hung.mjs");
-    std::fs::write(&script, "setInterval(()=>{},1000);").unwrap();
     let config = Config {
-        worker: script,
+        fault: Some("hang".into()),
         timeout: Duration::from_millis(300),
         ..Default::default()
     };
@@ -155,30 +153,7 @@ fn timeout_covers_a_worker_that_stops_reading_large_requests() {
 fn an_operation_completed_before_a_crash_is_replayed_exactly_once() {
     let mut worker = worker();
     let dir = tempfile::tempdir().unwrap();
-    let wrapper = dir.path().join("crash.mjs");
-    let marker = dir.path().join("crashed");
-    let script = url::Url::from_file_path(&worker.config.worker)
-        .unwrap()
-        .to_string();
-    std::fs::write(
-        &wrapper,
-        format!(
-            r#"
-import {{existsSync,writeFileSync}} from 'node:fs';
-const original=process.stdout.write.bind(process.stdout);
-let count=0;
-process.stdout.write=(chunk,...args)=>{{
-  if (++count===2 && !existsSync({marker})) {{ writeFileSync({marker},'once'); process.exit(23); }}
-  return original(chunk,...args);
-}};
-await import({script});
-"#,
-            marker = serde_json::to_string(&marker).unwrap(),
-            script = json!(script)
-        ),
-    )
-    .unwrap();
-    worker.config.worker = wrapper;
+    worker.config.fault = Some(format!("once:{}", dir.path().join("marker").display()));
     create(&worker, "first", 80, 24, None).unwrap();
     let result = write(&worker, "first", b"once\x1b[6n");
     assert_eq!(result["responses"].as_array().unwrap().len(), 1);
@@ -195,23 +170,7 @@ await import({script});
 #[test]
 fn rejected_replay_is_isolated_to_one_screen() {
     let mut worker = worker();
-    let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("reject.mjs");
-    std::fs::write(&script, r#"
-import readline from 'node:readline';
-const screens=new Map();
-for await (const line of readline.createInterface({input:process.stdin})) {
-  const r=JSON.parse(line);let result={ok:true};
-  if(r.op==='create')screens.set(r.id,'');
-  if(r.op==='write') {
-    if(r.id==='bad')result={ok:false};
-    else screens.set(r.id,screens.get(r.id)+Buffer.from(r.data,'base64').toString());
-  }
-  if(r.op==='snapshot')result={ok:true,data:screens.get(r.id),pending:'',columns:80,rows:24,cwd:null};
-  process.stdout.write(JSON.stringify(result)+'\n');
-}
-"#).unwrap();
-    worker.config.worker = script;
+    worker.config.fault = Some("reject".into());
     create(&worker, "bad", 80, 24, None).unwrap();
     create(&worker, "good", 80, 24, None).unwrap();
     write(&worker, "good", b"retained");
@@ -221,7 +180,12 @@ for await (const line of readline.createInterface({input:process.stdin})) {
             .is_err()
     );
     worker.state.lock().unwrap().retry_at = None;
-    assert_eq!(snapshot(&worker, "good")["data"], "retained");
+    assert!(
+        snapshot(&worker, "good")["data"]
+            .as_str()
+            .unwrap()
+            .contains("retained")
+    );
     assert_eq!(
         worker
             .call(json!({"op":"snapshot","id":"bad"}))

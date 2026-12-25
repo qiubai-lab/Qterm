@@ -1,0 +1,168 @@
+name: GPUI preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop_smoke:
+        description: Run Windows and macOS native window checks on graphics-capable runners
+        required: false
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "desktop-gpui/**"
+      - "crates/**"
+      - "scripts/*gpui*"
+      - "scripts/native_package.py"
+      - "src-tauri/icons/**"
+      - "scripts/fixtures/legacy-workspace.rs"
+      - "scripts/fixtures/workspace-actions.json"
+      - "scripts/test-server-screen-recovery.py"
+      - "scripts/native-ssh-fixture.py"
+      - ".github/workflows/gpui.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    name: Native · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "2"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, name: windows-x64 }
+          - { os: ubuntu-24.04, name: linux-x64 }
+          - { os: macos-26, name: macos-arm64 }
+          - { os: macos-26-intel, name: macos-x64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ matrix.name == 'windows-x64' && github.event_name == 'workflow_dispatch' && '0' || '1' }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Prepare Linux display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential cmake pkg-config \
+            libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-dev libwayland-dev libssl-dev fonts-noto-cjk \
+            libvulkan1 mesa-vulkan-drivers xvfb xauth dbus-x11 xclip xdotool tmux vim-tiny openssh-server openssh-client gnupg \
+            fcitx5 fcitx5-pinyin fcitx5-modules libglib2.0-bin desktop-file-utils \
+            xdg-desktop-portal xdg-desktop-portal-gtk
+          sudo mkdir -p /run/sshd
+      - name: Prepare macOS shader compiler
+        if: runner.os == 'macOS'
+        run: |
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk macosx metal --version
+      - name: Resolve pinned toolchains
+        shell: bash
+        run: |
+          set -eu
+          rustc -V
+          (cd desktop-gpui && rustc -V && cargo clippy -V && cargo fmt --version)
+          python -m pip install asyncssh==2.25.0 psutil==7.0.0 websockets==13.1
+          python scripts/test-gpui-macos.py
+          if [[ "$RUNNER_OS" == "Linux" ]]; then export QTERM_TEST_GPG=1; fi
+          python scripts/test-gpui-signing.py
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates
+            desktop-gpui
+          key: gpui-${{ matrix.name }}
+      - name: Check all desktop target dependency graphs
+        if: runner.os == 'Linux'
+        run: python scripts/package-gpui.py --check-graphs
+      - name: Build isolated server and test native API client
+        working-directory: crates
+        run: |
+          cargo build --locked -p qterm-server
+          cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1
+      - name: Recover the screen child after a forced exit
+        if: runner.os != 'macOS'
+        run: python scripts/test-server-screen-recovery.py
+      - name: Format, lint and test GPUI
+        working-directory: desktop-gpui
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo test --locked --workspace --all-targets --all-features
+      - name: Test SSH and remote workflows
+        working-directory: desktop-gpui
+        run: cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
+      - name: Check direct SSH, jumps, reconnect and changed keys with OpenSSH
+        if: runner.os == 'Linux'
+        working-directory: desktop-gpui
+        run: cargo test --locked -p qterm-runtime --test openssh -- --ignored --test-threads=1
+      - name: Test a Linux window on an isolated X server
+        if: runner.os == 'Linux'
+        working-directory: desktop-gpui
+        run: |
+          xvfb-run -a dbus-run-session -- cargo test --locked -p qterm-desktop --test server -- --ignored --test-threads=1
+          xvfb-run -a dbus-run-session -- python ../scripts/test-gpui-ssh.py
+          python ../scripts/test-gpui-picker.py
+          python ../scripts/test-gpui-x11.py
+          python ../scripts/test-gpui-x11.py --pinyin
+          GPUI_X11_SCALE_FACTOR=1.5 python ../scripts/test-gpui-x11.py --pinyin
+          QTERM_SMOKE_SCENE=closing xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
+          QTERM_SMOKE_SCENE=drag xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
+          QTERM_SMOKE_SCENE=notifications xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
+          QTERM_SMOKE_SCENE=narrow xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
+          GPUI_X11_SCALE_FACTOR=1.5 QTERM_SMOKE_SCENE=hidpi xvfb-run -a -s "-screen 0 3840x2160x24" dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
+          LC_ALL=C.UTF-8 QTERM_SMOKE_SCENE=tui xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
+      - name: Verify the historical reader against a temporary layout and its backup
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        run: python scripts/test-gpui-migration.py
+      - name: Test an isolated Windows clipboard and the save dialog
+        if: github.event_name == 'workflow_dispatch' && inputs.desktop_smoke && runner.os == 'Windows'
+        working-directory: desktop-gpui
+        run: |
+          cargo test --locked -p qterm-desktop --test windows_clipboard -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ../scripts/test-gpui-picker.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (Test-Path "$env:SystemRoot/System32/edit.exe") {
+            $env:QTERM_SMOKE_SCENE = "tui"
+            cargo run --locked -p qterm-desktop -- --smoke
+          }
+      - name: Verify independent package
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          VERIFY_DESKTOP: ${{ inputs.desktop_smoke }}
+        run: |
+          set -eu
+          set --
+          if [[ "$VERIFY_DESKTOP" == "true" ]]; then set -- --verify-window; fi
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            xvfb-run -a dbus-run-session -- python scripts/package-gpui.py --verify-window
+            python scripts/test-gpui-linux.py desktop-gpui/target/candidates/Qterm-GPUI-*-linux-x64.tar.gz
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            python scripts/package-gpui.py --msi "$@"
+            python scripts/test-gpui-msi.py desktop-gpui/target/candidates/Qterm-GPUI-*-windows-x64.msi --native
+          else
+            python scripts/package-gpui.py "$@"
+          fi
+      - name: Upload candidate only
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: qterm-gpui-${{ matrix.name }}-${{ github.sha }}
+          path: desktop-gpui/target/candidates/Qterm-GPUI-*-${{ matrix.name }}.*
+          if-no-files-found: error
+          retention-days: 14

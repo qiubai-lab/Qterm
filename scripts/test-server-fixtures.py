@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 spec = importlib.util.spec_from_file_location("local_fixture", Path(__file__).with_name("test-server-local.py"))
 local = importlib.util.module_from_spec(spec)
@@ -32,6 +32,54 @@ class Socket:
             message = json.loads(value)
             if message.get("type") == "ack":
                 self.acks.append(message)
+
+
+class WindowsFixtureCleanupTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = local.Fixture.__new__(local.Fixture)
+        self.fixture.container = False
+        self.fixture.windows = True
+        self.fixture.process = Mock(pid=132)
+        self.fixture.process.poll.return_value = None
+        self.child = SimpleNamespace(pid=213)
+        self.tree = Mock(NoSuchProcess=ProcessLookupError)
+        self.children = self.tree.Process.return_value.children
+        self.children.return_value = [self.child]
+        self.tree.wait_procs.return_value = ([self.child], [])
+
+    def test_observes_only_fixture_descendants_and_waits_after_parent_exits(self):
+        sequence = []
+        self.children.side_effect = lambda **_: sequence.append("snapshot") or [self.child]
+        self.fixture.process.terminate.side_effect = lambda: sequence.append("terminate")
+        self.fixture.process.wait.side_effect = lambda **_: sequence.append("parent")
+        self.tree.wait_procs.side_effect = lambda *_a, **_k: (sequence.append("children"), [])
+        with patch.object(local, "psutil", self.tree, create=True):
+            self.fixture.close()
+        self.assertEqual(sequence, ["snapshot", "terminate", "parent", "children"])
+        self.tree.Process.assert_called_once_with(132)
+        self.children.assert_called_once_with(recursive=True)
+        self.tree.wait_procs.assert_called_once_with([self.child], timeout=5)
+
+    def test_parent_disappearing_before_enumeration_is_reaped(self):
+        self.tree.Process.side_effect = ProcessLookupError()
+        with patch.object(local, "psutil", self.tree, create=True):
+            self.fixture.close()
+        self.fixture.process.wait.assert_called_once()
+        self.tree.wait_procs.assert_not_called()
+
+    def test_cleanup_runs_even_if_enumeration_fails(self):
+        self.children.side_effect = PermissionError()
+        with patch.object(local, "psutil", self.tree, create=True):
+            with self.assertRaises(PermissionError):
+                self.fixture.close()
+        self.fixture.process.terminate.assert_called_once()
+        self.fixture.process.wait.assert_called_once()
+
+    def test_does_not_hide_a_leaked_worker(self):
+        self.tree.wait_procs.return_value = ([], [self.child])
+        with patch.object(local, "psutil", self.tree, create=True):
+            with self.assertRaisesRegex(AssertionError, "children did not exit.*213"):
+                self.fixture.close()
 
 
 class ProcessCleanupTests(unittest.IsolatedAsyncioTestCase):
@@ -83,11 +131,11 @@ class OutputTests(unittest.IsolatedAsyncioTestCase):
                 raise FileChecksComplete
 
         fixture = SimpleNamespace(windows=True, cwd="C:\\fixture", login=lambda: None, api=api)
-        ws = Socket([b"\x1b[4;1Hlocal-", b"pty-proof\x1b[5;1H", b"edited-through-web\x1b[6;1H"])
+        ws = Socket([b"\x1b[4;1Hlocal-", b"pty-proof\x1b[5;1H", b"edited-through-api\x1b[6;1H"])
         with patch.object(local, "open_terminal", new=AsyncMock(return_value=ws)):
             with self.assertRaises(FileChecksComplete):
                 await asyncio.wait_for(local.verify(fixture), 0.5)
-        self.assertEqual(writes[0]["content"], "edited-through-web\n")
+        self.assertEqual(writes[0]["content"], "edited-through-api\n")
         self.assertNotIn(b"local-pty-proof", b"".join(v for v in ws.sent if isinstance(v, bytes)))
         self.assertEqual(ws.sent.count(b"type pty-proof.txt\r"), 2)
 

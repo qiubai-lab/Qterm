@@ -4,13 +4,32 @@
 
 ## 项目结构
 
-- `src/`：React / TypeScript 前端。`workspace/` 管理布局和状态，`terminal/` 负责终端界面，`components/` 放置共享视图与弹窗，`lib/tauri/` 封装后端 IPC。
-- `src-tauri/src/`：Tauri / Rust 后端。业务规则位于 `domain/`，用例编排位于 `application/`，接口定义位于 `ports/`，SSH 与持久化实现位于 `infrastructure/`，Tauri API 位于 `commands/`。
+- `desktop-gpui/` 是独立 Cargo 工作区。`app/src/` 管窗口、面板、输入与界面，`runtime/src/` 管会话、文件、Git、账户和配置，`clipboard/` 是桌面剪贴板适配。`xim/` 与[局部 X11 客户端适配](../desktop-gpui/vendor/zed-xim/README.md)处理输入法握手、焦点切换与上下文回收。
+- `crates/qterm-core/` 保留 `domain → application → ports` 的业务与端口边界，`infrastructure/` 实现 SSH、本地 PTY、Git 和持久化。`qterm-protocol` 保存共享 DTO，`qterm-terminal` 提供不依赖图形框架的终端引擎，`qterm-client` 直连服务器，`qterm-server` 只提供 API 与健康检查。
+- `src/` 和 `src-tauri/src/` 维护 Tauri 兼容桌面。`src/server/` 与 `src/remoteRuntime/` 仍服务于兼容桌面，官网 Demo 继续使用模拟服务。不再构建服务器网页。
 - `docs/qb-spec/`：产品目标、架构决策、任务规格与实施计划。
 
 前端测试与被测模块放在一起，命名为 `*.test.ts` 或 `*.test.tsx`；Rust 测试通常位于对应模块内。
 
-## 开发环境
+## 原生桌面与远程 API
+
+原生桌面使用 `desktop-gpui/rust-toolchain.toml` 固定的 Rust 1.100.1。根目录和 `crates/` 使用 1.97.1。请在相应目录运行 Cargo 以便 rustup 选择版本。原生运行与服务构建都不要求安装 Node.js。详见 [GPUI 平台依赖](../desktop-gpui/README.md) 和 [API 服务配置](server-runtime.md)。
+
+```sh
+make dev-gpui
+make check-gpui
+make check-server
+make package-gpui ARGS=--verify-window
+make package-server
+```
+
+在 Windows PowerShell 也可进入 `desktop-gpui/`，运行 `cargo run --locked -p qterm-desktop -- --smoke`。Windows 输入法改动可另跑[原生 IMM 合成与定位测试](qb-spec/evidence/QB-20261224-gpui-terminal/reproduce.md#windows-输入法)。回到根目录运行 `python scripts/test-gpui-migration.py` 做旧版往返测试，需要能从本地 Git 访问基线提交。
+
+在 Linux 上用 `python scripts/test-gpui-x11.py` 启动隔离的 Xvfb 和 D-Bus，检查系统剪贴板和通知请求。加 `--pinyin` 会启动临时 Fcitx5 进程，验证预编辑、候选位置、确认与取消。`--xim-stress 65` 另验快速启动和窗口切换。Linux 的 `python scripts/test-gpui-picker.py` 验证 GTK 保存框取消和门户缺失时的草稿恢复。`scripts/test-gpui-linux.py` 对已生成的归档做 XDG 安装和回退测试。
+
+在有 Microsoft Edit 的 Windows 机器上，可用 `QTERM_SMOKE_SCENE=tui` 运行上面的窗口测试，验证 ConPTY 缩放、保存和返回命令行。Windows 可用 `python scripts/package-gpui.py --msi --verify-window` 生成和比对安装包，不执行安装。更多复测命令见 [GPUI 与纯 API 验收](qb-spec/evidence/QB-20261224-gpui-terminal/reproduce.md)。使用临时配置做窗口验证。`frame-profile` 仅用于分段计时，按默认特性打包。官网和兼容桌面的 Node 依赖不参与原生客户端与 API 服务的构建。
+
+## 兼容桌面与站点开发环境
 
 - Node.js 22
 - pnpm 11.0.8
@@ -142,7 +161,7 @@ Rust 质量门：
 mise exec -- make check-rust
 ```
 
-此入口同时检查 `crates/` 中的共享核心、协议与 Web 服务，以及 `src-tauri/` 桌面适配层。仅开发容器运行时时，可用 `pnpm check:server`，无需 GTK/WebKit；启动与部署说明见 [Server runtime](server-runtime.md)。
+此入口同时检查 `crates/` 中的共享核心、协议、无窗口终端、原生 API 客户端与服务端，以及 `src-tauri/` 桌面适配层。仅开发容器运行时时，可用 `pnpm check:server`，无需 GTK/WebKit；启动与部署说明见 [Server API](server-runtime.md)。
 
 本机装有 OpenSSH 服务端、`ssh-keygen` 与 SFTP server 时，可运行被忽略的真实 SSH/SFTP 集成测试：
 
@@ -157,7 +176,7 @@ cargo install cargo-audit --version 0.22.2 --locked
 pnpm audit:rust
 ```
 
-在仓库根目录运行 `pnpm audit:rust`，依次审计 `crates/Cargo.lock` 和 `src-tauri/Cargo.lock`。发现漏洞会阻断 CI。审计也会列出间接依赖的维护状态和健全性警告，供跟踪上游修复。
+在仓库根目录运行 `pnpm audit:rust`，依次审计 `crates/Cargo.lock`、`src-tauri/Cargo.lock` 和 `desktop-gpui/Cargo.lock`。发现漏洞会阻断 CI。审计也会列出间接依赖的维护状态和健全性警告，供跟踪上游修复。
 
 ## 构建安装包
 
@@ -252,7 +271,7 @@ cd src-tauri && cargo clean
 
 ## 依赖升级策略
 
-- `pnpm-lock.yaml` 和 `src-tauri/Cargo.lock` 必须提交，CI 使用锁文件安装。
+- 前端与三个 Rust 工作区的锁文件必须提交，CI 使用锁文件安装。
 - JavaScript 直接依赖使用精确版本；安全边界中的 `russh` 和 dialog plugin 使用精确版本，其余 Rust 构建由 lockfile 固定。
 - Dependabot 每月提出 npm、Cargo 和 GitHub Actions 更新；安全更新可以提前处理。
 - 每次依赖升级至少应通过 `pnpm check`、Rust 格式化、Clippy 与测试；原生或打包依赖升级还应验证三平台构建。

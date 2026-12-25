@@ -1,0 +1,417 @@
+use crate::ime::Preedit;
+use crate::{
+    dialogs::Dialog,
+    terminal::{Pane, Selection},
+    theme::Theme,
+    workspace::{
+        SaveQueue,
+        model::{self, Action},
+    },
+};
+use gpui::{App, Context, FocusHandle, Focusable, Window};
+use qterm_core::domain::{
+    profile::ConnectionProfile,
+    workspace::{LayoutNode, WorkspaceDocument},
+};
+use qterm_runtime::{Desktop, Target};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Instant,
+};
+use uuid::Uuid;
+
+pub struct Environment {
+    pub id: Uuid,
+    pub settings: crate::settings::Preferences,
+    pub doc: WorkspaceDocument,
+    pub panes: HashMap<String, Pane>,
+    pub tools: HashMap<String, crate::panels::ToolState>,
+    pub queue: Option<SaveQueue>,
+    pub profiles: Vec<ConnectionProfile>,
+    pub locked: bool,
+    pub remote: Option<crate::servers::Remote>,
+    pub last_input: Instant,
+}
+impl Environment {
+    pub fn active(&self) -> &str {
+        &model::current(&self.doc).active_block_id
+    }
+    pub fn pane(&self) -> Option<&Pane> {
+        self.panes.get(self.active())
+    }
+    pub fn label(&self, profile: &Option<String>) -> String {
+        match profile {
+            None if self.remote.is_some() => "服务器终端".into(),
+            None => "本地终端".into(),
+            Some(id) => self
+                .profiles
+                .iter()
+                .find(|p| p.id().as_str() == id)
+                .map(|p| p.name().to_owned())
+                .unwrap_or_else(|| "SSH · 连接不可用".into()),
+        }
+    }
+}
+
+pub struct Workbench {
+    pub host: Arc<Desktop>,
+    pub display: crate::platform::display::Preferences,
+    pub env: Environment,
+    pub parked: Vec<Environment>,
+    pub focus: FocusHandle,
+    pub active: bool,
+    pub access_epoch: u64,
+    pub dialogs: Vec<Dialog>,
+    pub marked: Preedit,
+    pub caret: Option<gpui::Bounds<gpui::Pixels>>,
+    pub caret_scale: f32,
+    pub notice: Option<String>,
+    pub selection: Option<Selection>,
+    pub editor_selection: Option<uuid::Uuid>,
+    pub divider: Option<crate::layout::Divider>,
+    pub last_input: Instant,
+    pub smoke: bool,
+    pub pasting: Option<crate::terminal::paste::Flight>,
+    pub notifications: crate::terminal::attention::Notifications,
+    pub images: HashMap<gpui::ImageId, Arc<gpui::RenderImage>>,
+}
+
+impl Focusable for Workbench {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+impl Workbench {
+    pub fn new(
+        host: Arc<Desktop>,
+        smoke: bool,
+        high_contrast: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut notice = None;
+        #[cfg(windows)]
+        let marked = crate::ime::windows::observe(window, cx).unwrap_or_else(|| {
+            notice = Some("无法接收输入法结束通知，取消候选词后请检查输入状态".into());
+            Preedit::default()
+        });
+        #[cfg(not(windows))]
+        let marked = Preedit::default();
+        let env_id = Uuid::new_v4();
+        let (doc, queue) = match host.workspaces.load() {
+            Ok(doc) => {
+                let (queue, events) = SaveQueue::local(host.clone());
+                Self::track_save(env_id, queue.id, events, cx);
+                (doc.unwrap_or_else(model::initial), Some(queue))
+            }
+            Err(error) => {
+                notice = Some(format!("工作区读取失败，已禁止覆盖原文件 · {error}"));
+                (model::initial(), None)
+            }
+        };
+        let profiles = host.profiles.list().unwrap_or_else(|error| {
+            notice = Some(error.to_string());
+            Vec::new()
+        });
+        let env = Environment {
+            id: env_id,
+            remote: None,
+            last_input: Instant::now(),
+            doc,
+            settings: crate::settings::Preferences::local(&host, &mut notice),
+            panes: HashMap::new(),
+            tools: HashMap::new(),
+            queue,
+            profiles,
+            locked: false,
+        };
+        cx.observe_window_activation(window, |view, window, cx| {
+            view.active = window.is_window_active();
+            view.report_focus(view.active);
+            if view.active {
+                view.display = crate::platform::display::Preferences::load(view.display.manual);
+                view.display.sync(cx);
+                view.clear_unread();
+            } else {
+                view.cancel_pointer();
+            }
+            cx.notify();
+        })
+        .detach();
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |view, cx| view.request_close(window, cx))
+                .unwrap_or(true)
+        });
+        let notifications =
+            crate::terminal::attention::Notifications::load(&host.root, &mut notice);
+        Self::start_idle(cx);
+        let display = crate::platform::display::Preferences::load(high_contrast);
+        display.sync(cx);
+        let mut view = Self {
+            display,
+            host,
+            focus,
+            access_epoch: 0,
+            notifications,
+            images: Default::default(),
+            pasting: None,
+            active: window.is_window_active(),
+            env,
+            parked: Vec::new(),
+            notice,
+            dialogs: Vec::new(),
+            marked,
+            caret: None,
+            caret_scale: window.scale_factor(),
+            divider: None,
+            selection: None,
+            editor_selection: None,
+            last_input: Instant::now(),
+            smoke,
+        };
+        if !smoke && view.notice.is_none() {
+            let marker = view.host.root.join("device/onboarding-gpui.json");
+            if !marker.exists() {
+                view.guide(cx);
+                view.io(
+                    cx,
+                    move |_| {
+                        use std::io::Write;
+                        let mut file =
+                            std::fs::File::create_new(marker).map_err(|_| "无法保存引导状态")?;
+                        file.write_all(br#"{"schemaVersion":1}"#)
+                            .map_err(|_| "无法保存引导状态".to_string())
+                    },
+                    |_, _, _| {},
+                );
+            }
+        }
+        view
+    }
+    pub fn theme(&self) -> Theme {
+        self.display
+            .apply(self.env.settings.appearance.theme.into())
+    }
+    pub fn message(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        let message = message.into();
+        if let Some(form) = self.dialogs.last_mut() {
+            form.error = Some(message)
+        } else {
+            self.notice = Some(message)
+        }
+        cx.notify();
+    }
+
+    pub fn cancel_pointer(&mut self) {
+        self.selection = None;
+        self.editor_selection = None;
+        self.divider = None;
+    }
+
+    pub fn change(&mut self, action: Action, cx: &mut Context<Self>) {
+        if self.protect_edits(&action, cx) {
+            return;
+        }
+        // Only an explicit close may stop an unmounted, matching server
+        // session. Orphaned or mismatched entries belong to the inventory.
+        let closable: HashSet<String> = self
+            .env
+            .remote
+            .iter()
+            .flat_map(|remote| remote.inventory.iter())
+            .filter(|(key, item)| {
+                model::lookup(&self.env.doc, key)
+                    .is_some_and(|node| crate::panels::matches_retained(node, item))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        let before = self.env.active().to_owned();
+        let replacing = matches!(&action, Action::Replace(_));
+        match model::apply(&mut self.env.doc, action) {
+            Ok(true) => {
+                if replacing || before != self.env.active() {
+                    self.pasting = None;
+                    self.cancel_pointer();
+                    self.marked.abandon();
+                }
+                if before != self.env.active() {
+                    if let Some(old) = self.env.panes.get(&before) {
+                        old.focus(false)
+                    }
+                    self.report_focus(true);
+                    self.clear_unread();
+                }
+                let ids: HashSet<_> = self
+                    .env
+                    .doc
+                    .workspaces
+                    .iter()
+                    .flat_map(|w| model::all(&w.layout))
+                    .map(model::key)
+                    .collect();
+                self.env.tools.retain(|id, _| ids.contains(id.as_str()));
+                self.env.panes.retain(|id, p| {
+                    if ids.contains(id.as_str()) {
+                        return true;
+                    }
+                    if let Some(session) = p.session.take() {
+                        Self::watch_termination(session, self.env.id, cx)
+                    }
+                    false
+                });
+                if let Some(server) = &mut self.env.remote {
+                    let client = server.client.clone();
+                    let env = self.env.id;
+                    server.inventory.retain(|key, item| {
+                        if ids.contains(key.as_str()) || !closable.contains(key) {
+                            return true;
+                        }
+                        let c = client.clone();
+                        let sid = item.session_id.clone();
+                        let job = self.host.handle.spawn(async move { c.stop(&sid).await });
+                        cx.spawn(async move |this, cx| {
+                            if !matches!(job.await, Ok(Ok(()))) {
+                                let _ = this.update(cx, |v, cx| {
+                                    if v.env.id == env {
+                                        v.message("无法结束服务端会话，请检查保留会话列表", cx)
+                                    }
+                                });
+                            }
+                        })
+                        .detach();
+                        false
+                    });
+                }
+                self.save();
+                cx.notify();
+            }
+            Ok(false) => {}
+            Err(e) => self.message(e, cx),
+        }
+    }
+    pub fn save(&mut self) {
+        if let Some(queue) = &mut self.env.queue {
+            queue.enqueue(&self.env.doc)
+        }
+    }
+
+    pub fn reconnect(&mut self, target: Target, cx: &mut Context<Self>) {
+        let id = self.env.active().to_owned();
+        let size = self
+            .env
+            .pane()
+            .and_then(|p| p.grid)
+            .map(|g| g.size())
+            .unwrap_or_else(|| qterm_terminal::Size::new(80, 24));
+        self.env.panes.remove(&id);
+        self.start(&id, target, size, cx);
+    }
+
+    pub fn split(
+        &mut self,
+        direction: qterm_core::domain::workspace::SplitDirection,
+        cx: &mut Context<Self>,
+    ) {
+        let next = match model::block(&self.env.doc) {
+            LayoutNode::Terminal {
+                profile_id,
+                restore_directory,
+                ..
+            } => model::terminal(profile_id.clone(), restore_directory.clone()),
+            _ => model::terminal(None, None),
+        };
+        self.change(Action::Split(next, direction), cx);
+    }
+
+    // Only the active progress dialog authorizes a deferred close. Dismissal,
+    // a lock or an environment switch invalidates that intent. Save results
+    // already notify the view, so there is no polling or timeout-based discard.
+    pub fn finish_close(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.dialogs.last().is_some_and(|d| d.close_after_save)
+            || std::iter::once(&self.env)
+                .chain(&self.parked)
+                .filter_map(|env| env.queue.as_ref())
+                .any(|q| q.pending() && q.error.is_none())
+        {
+            return;
+        }
+        cx.defer_in(window, |v, w, cx| {
+            if v.dialogs.last().is_some_and(|d| d.close_after_save) {
+                v.dismiss(w, cx);
+                if v.request_close(w, cx) {
+                    w.remove_window();
+                }
+            }
+        });
+    }
+
+    pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.dialogs.iter().any(|d| d.close_after_save) {
+            return false;
+        }
+        if let Some(id) = std::iter::once(&self.env)
+            .chain(&self.parked)
+            .find(|e| {
+                e.tools
+                    .values()
+                    .any(|t| t.files.dirty() || t.files.unsent())
+            })
+            .map(|e| e.id)
+        {
+            self.switch(id, cx);
+            if self.env.locked {
+                self.unlock(cx)
+            } else {
+                self.message("请先保存正在编辑的文件，或在编辑器中放弃修改", cx)
+            }
+            return false;
+        }
+        let pending = std::iter::once(&self.env)
+            .chain(&self.parked)
+            .filter_map(|env| {
+                env.queue
+                    .as_ref()
+                    .filter(|q| q.pending())
+                    .map(|q| (env.id, env.title(), q.error.clone()))
+            })
+            .collect::<Vec<_>>();
+        if pending.iter().any(|(_, _, err)| err.is_none()) {
+            let mut progress = Dialog::new("正在保存工作区")
+                .description("保存完成后将自动退出。")
+                .action("back", "取消退出", |_, _, _, _| {});
+            progress.close_after_save = true;
+            self.show(progress, cx);
+            return false;
+        }
+        if let Some((env, title, Some(err))) = pending.first().cloned() {
+            let body = format!("{title} · {err}。退出后将丢弃所有环境尚未保存的布局。");
+            self.show(
+                Dialog::new("工作区未保存")
+                    .description(body)
+                    .action("close", "取消", |_, _, _, _| {})
+                    .action("refresh", "切换并重试保存", move |v, _, _, cx| {
+                        v.switch(env, cx);
+                        if !v.env.locked {
+                            v.save()
+                        }
+                    })
+                    .action(
+                        "logout",
+                        "丢弃未保存的布局并退出",
+                        |v, _, w, _| {
+                            v.save_placement(w);
+                            w.remove_window()
+                        },
+                    ),
+                cx,
+            );
+            return false;
+        }
+        self.save_placement(window);
+        true
+    }
+}

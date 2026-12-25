@@ -5,11 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+qterm-terminal = { path = "../qterm-terminal" }
 qterm-protocol = { path = "../qterm-protocol" }
 qterm-core = { path = "../qterm-core" }
 axum = { version = "0.8", features = ["ws", "multipart"] }
 tokio = { version = "1.53.3", features = ["full"] }
-tower-http = { version = "0.6", features = ["fs", "limit", "set-header"] }
+tower-http = { version = "0.6", features = ["set-header"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1.24.1", features = ["v4"] }

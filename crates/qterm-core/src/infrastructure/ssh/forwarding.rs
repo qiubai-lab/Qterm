@@ -173,9 +173,6 @@ async fn read_socks5_target(stream: &mut TcpStream) -> Result<(String, u16), u8>
     if header[0] != 5 || header[2] != 0 {
         return Err(1);
     }
-    if header[1] != 1 {
-        return Err(7);
-    }
     let host = match header[3] {
         1 => {
             let mut bytes = [0_u8; 4];
@@ -199,6 +196,11 @@ async fn read_socks5_target(stream: &mut TcpStream) -> Result<(String, u16), u8>
         _ => return Err(8),
     };
     let port = stream.read_u16().await.map_err(|_| 1)?;
+    // Read the complete bounded address before rejecting unsupported commands.
+    // Closing a Windows socket with unread bytes can reset the reply itself.
+    if header[1] != 1 {
+        return Err(7);
+    }
     if port == 0 {
         return Err(1);
     }

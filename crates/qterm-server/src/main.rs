@@ -51,8 +51,18 @@ mod verification;
 mod workspace_recovery;
 mod workspace_runtime;
 
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("screen-worker") {
+        if screen_worker::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    run()
+}
+
 #[tokio::main]
-async fn main() {
+async fn run() {
     if std::env::args().nth(1).as_deref() == Some("hash-password") {
         if let Err(error) = hash_password() {
             eprintln!("{error}");

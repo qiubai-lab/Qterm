@@ -5,7 +5,6 @@ import { Icon, type IconName } from "../components/Icon";
 import { ThemedTooltipButton } from "../components/ThemedTooltipButton";
 import { HostIdentity } from "../components/HostIdentity";
 import { ExactTextInput } from "../components/ExactTextInput";
-import { useNativeWebDismiss } from "../components/useNativeWebDismiss";
 import { groupTargetProfiles, recentTargetProfiles, searchTargetProfiles } from "./terminalTargetModel";
 import type { ConnectionProfile, ProfileGroup } from "@qterm/services/profiles";
 import type { SessionState } from "../lib/tauri/sessions";
@@ -142,7 +141,6 @@ export function TerminalTargetPicker({ profiles, groups = [], recentProfileIds =
     setSubmenuPosition(null);
   }, [clearGroupTimers]);
 
-  useNativeWebDismiss(open, closePicker);
 
   useLayoutEffect(() => {
     if (!open) return;

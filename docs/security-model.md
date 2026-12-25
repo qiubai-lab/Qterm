@@ -1,10 +1,11 @@
 # Security Model
 
-## Web 传输边界
+## 远程 API 传输边界
 
-- 默认 Compose 使用 host 网络并传入 `QTERM_ALLOW_INSECURE_HTTP=true`，允许受信任内网 HTTP；HTTPS 部署应绑定回环地址并显式设置为 `false`。直接运行二进制时仍默认要求 HTTPS（回环 HTTP 除外）。此开关不关闭登录、主密码、精确 Origin 校验、页面凭证或会话所有权校验。
+- 默认 Compose 使用 host 网络并传入 `QTERM_ALLOW_INSECURE_HTTP=true`，允许受信任内网 HTTP；HTTPS 部署应绑定回环地址并显式设置为 `false`。直接运行二进制时仍默认要求 HTTPS（回环 HTTP 除外）。此开关不关闭登录、主密码、精确 Origin 校验、客户端所有权凭证或会话所有权校验。
 - HTTP 不提供传输加密，登录密码、Cookie、文件和终端内容可被网络上的观察者读取或篡改。HTTPS Cookie 使用 Secure / `__Host-`；HTTP Cookie 保留 HttpOnly、SameSite=Strict，使用非 Secure 名称。
-- 浏览器 UUID 使用 `randomUUID` 或 `getRandomValues` 生成，禁止使用 `Math.random` 等可预测回退。HTTP 不解禁浏览器的安全上下文 API；剪贴板按钮可能不可用，应使用键盘粘贴或文件上传。
+- GPUI 每个服务器环境单独持有登录状态、Cookie、客户端 UUID 和所有权凭证，拒绝重定向。锁定、断开或接管会取消原访问范围内的请求。重连先恢复授权状态，再读取会话清单。已保存的服务器仅记录名称和来源，不保存密码或 Cookie。
+- 服务仅返回健康状态和 API。停用页面不会撤销已签发的凭证。代理清理和升级步骤见[部署说明](container-deployment.md#4-升级与回滚)。桌面端禁用旧浏览器面板，旧缓存的处理见[迁移说明](browser-storage.md)。
 
 ## 凭据边界
 

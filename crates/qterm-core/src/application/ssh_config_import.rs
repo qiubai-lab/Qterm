@@ -65,7 +65,7 @@ pub enum ImportIdentityStatus {
     DynamicPath,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportIdentity {
     pub index: usize,
     pub path: PathBuf,
@@ -74,7 +74,7 @@ pub struct ImportIdentity {
     pub status: ImportIdentityStatus,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SshConfigCandidate {
     pub alias: String,
     pub host: String,

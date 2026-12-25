@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- Isolate the preview's folder, upgrade family, shortcuts, and registry
+       from the production desktop. No profile paths or custom actions. -->
+  <Product Id="*" Name="Qterm GPUI Preview" Manufacturer="Qterm" Language="1033"
+           Version="$(var.Version)" UpgradeCode="9751E000-016E-4243-8795-88C93FC44934">
+    <Package InstallerVersion="500" InstallScope="perUser" InstallPrivileges="limited"
+             Compressed="yes" Description="Qterm GPUI Preview"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer Qterm GPUI Preview is installed. Uninstall it before restoring an earlier preview."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Icon Id="PreviewIcon.ico" SourceFile="$(var.Icon)"/>
+    <Property Id="ARPPRODUCTICON" Value="PreviewIcon.ico"/>
+    <Condition Message="Qterm GPUI Preview requires 64-bit Windows.">Installed OR VersionNT64</Condition>
+    <Condition Message="Only per-user installation is supported.">Installed OR NOT ALLUSERS</Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="PreviewFolder" Name="Qterm GPUI Preview">
+          <Component Id="NativeFiles" Guid="977D109A-9017-4E4C-BE82-F855446B7561" Win64="yes">
+            <File Id="NativeExecutable" Source="$(var.Bundle)\qterm-desktop.exe"/>
+            <File Id="LicenseFile" Source="$(var.Bundle)\LICENSE"/>
+            <File Id="Instructions" Source="$(var.Bundle)\README.md"/>
+            <File Id="DependencyList" Source="$(var.Bundle)\dependencies.json"/>
+            <RegistryValue Root="HKCU" Key="Software\Qterm\GPUI Preview" Name="Location"
+                           Type="string" Value="[PreviewFolder]" KeyPath="yes"/>
+            <RemoveFolder Id="RemovePreviewFolder" On="uninstall"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="PreviewShortcut" Guid="1CA40E4B-50B8-4DE7-81D3-BDC46F9E7BDD" Win64="yes">
+          <Shortcut Id="PreviewLauncher" Name="Qterm GPUI Preview"
+                    Target="[PreviewFolder]qterm-desktop.exe" WorkingDirectory="PreviewFolder"
+                    Description="Qterm GPUI Preview" Icon="PreviewIcon.ico">
+            <ShortcutProperty Key="System.AppUserModel.ID" Value="dev.qterm.gpui"/>
+          </Shortcut>
+          <RegistryValue Root="HKCU" Key="Software\Classes\AppUserModelId\dev.qterm.gpui"
+                         Name="DisplayName" Value="Qterm GPUI Preview" Type="string"/>
+          <RegistryValue Root="HKCU" Key="Software\Qterm\GPUI Preview" Name="Shortcut"
+                         Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="Preview" Title="Qterm GPUI Preview" Level="1">
+      <ComponentRef Id="NativeFiles"/>
+      <ComponentRef Id="PreviewShortcut"/>
+    </Feature>
+    <UIRef Id="WixUI_Minimal"/>
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)"/>
+  </Product>
+</Wix>

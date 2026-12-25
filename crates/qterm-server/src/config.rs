@@ -4,7 +4,7 @@ pub struct Config {
     pub listen: SocketAddr,
     pub origin: String,
     pub data: PathBuf,
-    pub assets: PathBuf,
+
     pub password_hash: String,
     pub secure_cookie: bool,
     pub trusted_proxies: Vec<std::net::IpAddr>,
@@ -52,9 +52,7 @@ impl Config {
                         .unwrap_or_else(|| ".".into())
                         .join("QtermServer")
                 }),
-            assets: std::env::var_os("QTERM_ASSETS_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| "dist-web".into()),
+
             password_hash,
         })
     }

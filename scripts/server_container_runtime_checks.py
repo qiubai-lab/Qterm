@@ -15,9 +15,13 @@ for tool in mise gcc g++ make cmake node npm pnpm python3 pip3; do
         exit 1
     fi
 done
-test "$QTERM_NODE" = /opt/qterm/bin/node
-"$QTERM_NODE" --version
-# Exercise package installation without requiring network access in CI.
+test ! -e /opt/qterm/bin/node
+test ! -e /app/public
+test ! -e /app/runtime
+test -z "${QTERM_NODE:-}${QTERM_SCREEN_WORKER:-}${QTERM_ASSETS_DIR:-}"
+# dpkg rejects a world-writable control directory even when the host
+# starts containers with a permissive file creation mask.
+umask 022
 mkdir -p /tmp/qterm-package/DEBIAN /tmp/qterm-package/usr/local/bin
 printf 'Package: qterm-proof\nVersion: 1.0\nArchitecture: all\nMaintainer: Qterm CI\nDescription: Acceptance fixture\n' > /tmp/qterm-package/DEBIAN/control
 printf '#!/bin/sh\nprintf apt-proof\n' > /tmp/qterm-package/usr/local/bin/qterm-proof

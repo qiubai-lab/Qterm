@@ -1,0 +1,151 @@
+mod support;
+use qterm_client::{Access, Channel, Client, Error, Open, Packet};
+use serde_json::json;
+use std::time::Duration;
+use support::Fixture;
+use tokio::time::timeout;
+use zeroize::Zeroizing;
+
+impl Fixture {
+    async fn terminal(&self, owner: &Client) -> Channel {
+        let open = Open::Local {
+            cwd: Some(self.tmp.path().to_str().unwrap().to_string()),
+            osc7: true,
+        };
+        let mut channel = owner.open("block-1", open, 90, 30).await.unwrap();
+        assert!(channel.input(b"before-ready").await.is_err());
+        let _ = restore(&mut channel).await;
+        channel
+    }
+}
+
+async fn restore(c: &mut Channel) -> Vec<u8> {
+    let mut data = Vec::new();
+    loop {
+        match c.receive().await.unwrap() {
+            Packet::Ready { .. } => assert!(!c.restored()),
+            Packet::Data {
+                bytes,
+                snapshot: true,
+            } => {
+                assert!(c.input(b"before-restored").await.is_err());
+                data.extend(bytes);
+                c.consumed().await.unwrap();
+            }
+            Packet::Restored => return data,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+async fn read_marker(channel: &mut Channel, marker: &[u8]) {
+    let mut data = Vec::new();
+    loop {
+        if let Packet::Data { bytes, snapshot } = channel.receive().await.unwrap() {
+            assert!(!snapshot);
+            data.extend(bytes);
+            channel.consumed().await.unwrap();
+            if data.windows(marker.len()).any(|b| b == marker) {
+                return;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a compiled qterm-server executable"]
+async fn native_session_recovers_and_only_current_owner_can_write() {
+    timeout(Duration::from_secs(90), async {
+        let server = Fixture::start().await;
+        let first = server.client();
+        assert!(matches!(
+            first.login(Zeroizing::new("wrong".into())).await,
+            Err(Error::Server { status: 401, .. })
+        ));
+        assert_eq!(
+            first.login(server.password.clone()).await.unwrap(),
+            Access::Ready
+        );
+        let mut ws = server.terminal(&first).await;
+        ws.resize(100, 31).await.unwrap();
+        let command = if cfg!(windows) {
+            "set QTERM_TEST=native\recho %QTERM_TEST%-state\r"
+        } else {
+            "printf 'native-%s\\n' state\r"
+        };
+        ws.input(command.as_bytes()).await.unwrap();
+        read_marker(&mut ws, b"native-state").await;
+        let id = ws.id().unwrap().to_owned();
+        drop(ws);
+        let list = first.sessions().await.unwrap();
+        assert_eq!(list[0].runtime_key.as_deref(), Some("block-1"));
+        assert_eq!(list[0].session_id, id);
+        let mut ws = first
+            .open(
+                "block-1",
+                Open::Attach {
+                    session_id: id.clone(),
+                },
+                90,
+                30,
+            )
+            .await
+            .unwrap();
+        let data = restore(&mut ws).await;
+        assert!(String::from_utf8_lossy(&data).contains("native-state"));
+        let second = server.client();
+        assert_eq!(
+            second.login(server.password.clone()).await.unwrap(),
+            Access::Occupied
+        );
+        assert!(second.sessions().await.is_err());
+        let lease = first.scope().unwrap();
+        assert_eq!(second.takeover().await.unwrap(), Access::Ready);
+        lease.cancelled().await;
+        assert!(matches!(first.access(), Access::Replaced | Access::Expired));
+        assert!(ws.input(b"stale").await.is_err());
+        assert!(first.sessions().await.is_err());
+        assert_eq!(second.sessions().await.unwrap()[0].session_id, id);
+        second.stop(&id).await.unwrap();
+        assert!(second.sessions().await.unwrap().is_empty());
+        second.logout().await.unwrap();
+    })
+    .await
+    .expect("native takeover timed out")
+}
+
+#[tokio::test]
+#[ignore = "requires a compiled qterm-server executable"]
+async fn independent_environments_restore_lock_and_reject_lost_updates() {
+    timeout(Duration::from_secs(100),async{
+        let a=Fixture::start().await;
+        let b=Fixture::start().await;
+        let left=a.login().await;
+        let right=b.login().await;
+        let mut doc=left.get("/workspace").await.unwrap();
+        doc["document"]["workspaces"][0]["name"]=json!("edited A");
+        left.put("/workspace",doc.clone()).await.unwrap();
+        assert!(matches!(left.put("/workspace",doc).await,Err(Error::Server{status:409,..})));
+        assert_ne!(right.get("/workspace").await.unwrap()["document"]["workspaces"][0]["name"],"edited A");
+        let recovery=left.post("/vault/recovery",json!(null)).await.unwrap();
+        let key=left.recovery_file(recovery["id"].as_str().unwrap()).await.unwrap();
+        std::fs::write(a.tmp.path().join("test.key"),key.as_slice()).unwrap();
+        let master=Zeroizing::new(uuid::Uuid::new_v4().to_string());
+        left.post("/vault/initialize",json!({"masterPassword":master.as_str(),"recoveryId":recovery["id"],"savedRecovery":true})).await.unwrap();
+        let mut old=a.terminal(&left).await;
+        let other=b.terminal(&right).await;
+        let id=old.id().unwrap().to_owned();
+        assert_ne!(other.id(),old.id());
+        left.lock().await.unwrap();
+        assert!(matches!(left.get("/workspace").await,Err(Error::Locked)));
+        assert!(old.input(b"stale").await.is_err());
+        assert_eq!(right.sessions().await.unwrap().len(),1);
+        left.unlock(master).await.unwrap();
+        assert_eq!(left.sessions().await.unwrap()[0].session_id,id);
+        assert!(old.input(b"stale").await.is_err());
+        let mut ws=left.open("block-1",Open::Attach{session_id:id.clone()},90,30).await.unwrap();
+        restore(&mut ws).await;
+        left.stop(&id).await.unwrap();
+        right.stop(other.id().unwrap()).await.unwrap();
+        left.logout().await.unwrap();right.logout().await.unwrap();
+    }).await.expect("two-server test timed out")
+}

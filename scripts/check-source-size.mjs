@@ -15,7 +15,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   test: 800,
 });
 
-const DEFAULT_ROOTS = ["src", "src-tauri/src", "crates/qterm-core/src", "crates/qterm-protocol/src", "crates/qterm-server/src", "scripts"];
+const DEFAULT_ROOTS = ["src", "src-tauri/src", "crates/qterm-core/src", "crates/qterm-protocol/src", "crates/qterm-server/src", "crates/qterm-terminal/src", "crates/qterm-terminal/tests", "crates/qterm-terminal/examples", "crates/qterm-client/src", "crates/qterm-client/tests", "desktop-gpui/runtime/tests", "desktop-gpui/app/src", "desktop-gpui/runtime/src", "scripts"];
 const DEFAULT_BASELINE = "scripts/source-size-baseline.json";
 const TEST_FILE = /(?:\.test\.[^.]+|[\\/]tests?\.rs|[\\/]tests[\\/])/;
 

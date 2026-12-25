@@ -83,7 +83,7 @@ impl TransferState {
     }
 
     pub(crate) fn record_webview_drop(&self, label: &str, event: &tauri::WebviewEvent) {
-        if crate::domain::web::trusted_ui_label(label)
+        if label == "main"
             && let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
         {
             self.approve_drop_paths(paths);

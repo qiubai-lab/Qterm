@@ -137,7 +137,7 @@ pub struct GitResolveConflictInput {
     pub resolution: GitConflictResolutionDto,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -219,7 +219,7 @@ pub struct RemoteGitDirectoryInput {
     pub path: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",

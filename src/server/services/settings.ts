@@ -7,4 +7,4 @@ export const updateAppearanceSettings: typeof Desktop.updateAppearanceSettings =
 export const updateTerminalSettings: typeof Desktop.updateTerminalSettings = value => api("/settings/terminal", "PUT", value);
 export const updateConfigurationDirectory: typeof Desktop.updateConfigurationDirectory = async ({path}) => { const snapshot = await getSettings(); if (path !== snapshot.general.rootDirectory) throw new Error("请通过服务启动配置修改数据目录"); return snapshot; };
 export const selectConfigurationDirectory: typeof Desktop.selectConfigurationDirectory = async () => { throw new Error("请通过服务启动配置修改数据目录"); };
-export const updateUpdateSettings: typeof Desktop.updateUpdateSettings = async () => { throw new Error("Web 服务由部署环境管理更新"); };
+export const updateUpdateSettings: typeof Desktop.updateUpdateSettings = async () => { throw new Error("服务器更新由部署环境管理"); };

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Real local PTY + HTTP acceptance, Linux/macOS/Windows; requires websockets.
+"""Real local PTY + HTTP acceptance, Linux/macOS/Windows; requires websockets and, on Windows, psutil.
 Run after building qterm-server. Add --container to test qterm-server:local.
+Set QTERM_TEST_CONTAINER_NETWORK=host to exercise Linux Compose-style networking
+with a loopback-only listener. The default uses a published loopback port.
 All data and listeners belong to an isolated fixture; no user credentials used.
 """
 import argparse
@@ -19,6 +21,9 @@ import urllib.request
 
 from websockets.legacy.client import connect
 from websockets.exceptions import ConnectionClosed
+
+if os.name == 'nt':
+    import psutil
 
 ROOT = Path(__file__).resolve().parent.parent
 BINARY = Path(os.environ.get("QTERM_TEST_BINARY", ROOT / "crates/target/debug" / ("qterm-server.exe" if os.name == "nt" else "qterm-server")))
@@ -45,20 +50,24 @@ class Fixture:
         env = dict(os.environ)
         env.pop("QTERM_PASSWORD_HASH_FILE", None)
         env.update(QTERM_LISTEN=f"127.0.0.1:{self.port}", QTERM_PUBLIC_ORIGIN=self.origin,
-                   QTERM_DATA_DIR=str(self.directory / "data"), QTERM_ASSETS_DIR=str(ROOT / "dist-web"),
+                   QTERM_DATA_DIR=str(self.directory / "data"),
                    QTERM_PASSWORD_FILE=str(password_file))
         command = [str(BINARY)]
         if container:
             # Test-only password, mounted read-only in the development container.
             self.directory.chmod(0o755)
             password_file.chmod(0o644)
-            command = ["docker", "run", "--rm", "--name", self.container_name,
-                       "-p", f"127.0.0.1:{self.port}:8080", "-e", f"QTERM_PUBLIC_ORIGIN={self.origin}",
+            network = ["-p", f"127.0.0.1:{self.port}:8080"]
+            if os.environ.get("QTERM_TEST_CONTAINER_NETWORK") == "host":
+                network = ["--network", "host", "-e", f"QTERM_LISTEN=127.0.0.1:{self.port}"]
+            command = ["docker", "run", "--pull=never", "--rm", "--name", self.container_name,
+                       *network, "-e", f"QTERM_PUBLIC_ORIGIN={self.origin}",
                        "-e", "QTERM_PASSWORD_FILE=/fixture/password", "-v", f"{self.directory}:/fixture:ro", os.environ.get("QTERM_TEST_IMAGE", "qterm-server:local")]
         with (self.directory / "server.log").open("wb") as log:
             self.process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
         self.cwd = "/data/home" if container else str(self.directory)
-        for _ in range(200):
+        # Creating an isolated writable layer may take longer than native startup.
+        for _ in range(1200 if container else 200):
             if self.process.poll() is not None:
                 raise AssertionError((self.directory / "server.log").read_text())
             try:
@@ -95,6 +104,23 @@ class Fixture:
         return {"accessKey":self.access_key,"clientId":self.client_id}
 
     def close(self):
+        children = []
+        try:
+            if self.windows and self.process.poll() is None:
+                # The screen worker or ConPTY can briefly hold the log open
+                # after the parent exits. Only observe this server's children.
+                try:
+                    children = psutil.Process(self.process.pid).children(recursive=True)
+                except psutil.NoSuchProcess:
+                    pass
+        finally:
+            self._stop_server()
+        if children:
+            _, survivors = psutil.wait_procs(children, timeout=5)
+            if survivors:
+                raise AssertionError(f"server children did not exit: {[p.pid for p in survivors]}")
+
+    def _stop_server(self):
         if self.container:
             subprocess.run(["docker", "stop", "-t", "5", self.container_name], stdout=subprocess.DEVNULL, check=False)
         elif self.process.poll() is None:
@@ -106,8 +132,8 @@ class Fixture:
             self.process.wait()
 
 
-async def receive(ws):
-    value = await asyncio.wait_for(ws.recv(), 15)
+async def receive(ws, timeout=15):
+    value = await asyncio.wait_for(ws.recv(), timeout)
     if isinstance(value, bytes):
         await ws.send(json.dumps({"type":"ack", "bytes":len(value)}))
         return value
@@ -130,14 +156,17 @@ async def open_terminal(f):
 async def output_until(ws, pattern, timeout=20):
     output = b""
     try:
-        async with asyncio.timeout(timeout):
-            while not re.search(pattern, output):
-                message = await receive(ws)
-                if isinstance(message, bytes):
-                    output += message
-                elif message.get("type") in ("error", "exit", "resync"):
-                    raise AssertionError(f"Terminal event while waiting for {pattern!r}: {message}; output tail={output[-2000:]!r}")
-    except (TimeoutError, ConnectionClosed) as error:
+        deadline = time.monotonic() + timeout
+        while not re.search(pattern, output):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            message = await receive(ws, min(15, remaining))
+            if isinstance(message, bytes):
+                output += message
+            elif message.get("type") in ("error", "exit", "resync"):
+                raise AssertionError(f"Terminal event while waiting for {pattern!r}: {message}; output tail={output[-2000:]!r}")
+    except (asyncio.TimeoutError, ConnectionClosed) as error:
         raise AssertionError(f"Terminal {type(error).__name__} waiting for {pattern!r}; output tail={output[-2000:]!r}") from error
     return output
 
@@ -167,7 +196,7 @@ async def verify(f):
     # Disable the optional Bash-only mode so Windows exercises its normal cmd.exe.
     f.api("/settings/terminal", "PUT", {"historyFreeBashEnabled":False})
     ws = await open_terminal(f)
-    # Headless terminal answers ConPTY queries even with no browser attached.
+    # Headless terminal answers ConPTY queries even with no desktop attached.
     await ws.send(json.dumps({"type":"resize","columns":111,"rows":37}))
     if f.windows:
         # ConPTY emits cursor positioning, not necessarily CRLF. The complete
@@ -182,9 +211,9 @@ async def verify(f):
     filepath = str(Path(f.cwd) / "pty-proof.txt")
     document = f.api("/local/files/read", "POST", {"path":filepath})
     assert document["content"].strip() == "local-pty-proof", document
-    f.api("/local/files/write", "POST", {"path":filepath,"content":"edited-through-web\n","expectedRevision":document["revision"]})
+    f.api("/local/files/write", "POST", {"path":filepath,"content":"edited-through-api\n","expectedRevision":document["revision"]})
     await ws.send(b"type pty-proof.txt\r" if f.windows else b"cat pty-proof.txt\r")
-    await output_until(ws, rb"edited-through-web" if f.windows else rb"edited-through-web\r?\n")
+    await output_until(ws, rb"edited-through-api" if f.windows else rb"edited-through-api\r?\n")
     pid = None
     if not f.windows and not f.container:
         await ws.send(b"printf 'shell-pid=%s\\n' $$; sleep 120\r")
@@ -194,12 +223,7 @@ async def verify(f):
     if pid and Path(f"/proc/{pid}/task/{pid}/children").exists():
         children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
     f.api("/logout", "POST", status=204)
-    try:
-        async with asyncio.timeout(10):
-            while True:
-                await ws.recv()
-    except ConnectionClosed:
-        pass
+    await asyncio.wait_for(ws.wait_closed(), 10)
     if pid:
         os.kill(pid, 0)  # Logout revokes access but must preserve the process.
     f.login()

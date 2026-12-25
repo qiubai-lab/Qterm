@@ -15,16 +15,15 @@ use crate::{
         error::{ApplicationError, ApplicationErrorCode},
         profile_service::ProfileInput,
         ssh_config_import::{
-            ImportIdentity, ImportIdentityStatus, ImportedCredential, SshConfigCandidate,
-            SshConfigImportCommitError, SshConfigImportCommitter, allocate_import_name,
-            candidate_already_imported, commit_ssh_config_import,
+            ImportedCredential, SshConfigCandidate, SshConfigImportCommitError,
+            SshConfigImportCommitter, allocate_import_name, candidate_already_imported,
+            commit_ssh_config_import,
         },
     },
     commands::{credential::CredentialState, error::IpcError, native_dialog},
     domain::profile::ConnectionProfile,
     infrastructure::ssh::config_import::{
-        IdentityFileStatus, SshConfigCandidate as ParsedCandidate, SshConfigImportError,
-        candidates_by_alias, parse_ssh_config,
+        SshConfigImportError, candidates_by_alias, import_candidate, parse_ssh_config,
     },
 };
 
@@ -131,36 +130,6 @@ pub fn profile_import_ssh_config_commit(
     )?;
     profiles.complete_ssh_config(&input.preview_id);
     Ok(outcome.into())
-}
-
-fn import_candidate(candidate: ParsedCandidate) -> SshConfigCandidate {
-    SshConfigCandidate {
-        alias: candidate.alias,
-        host: candidate.host,
-        port: candidate.port,
-        username: candidate.username,
-        identity_files: candidate
-            .identity_files
-            .into_iter()
-            .map(|identity| {
-                let reuse_key =
-                    dunce::canonicalize(&identity.path).unwrap_or_else(|_| identity.path.clone());
-                ImportIdentity {
-                    index: identity.index,
-                    path: identity.path,
-                    reuse_key,
-                    file_name: identity.file_name,
-                    status: match identity.status {
-                        IdentityFileStatus::Available => ImportIdentityStatus::Available,
-                        IdentityFileStatus::Unavailable => ImportIdentityStatus::Unavailable,
-                        IdentityFileStatus::TooLarge => ImportIdentityStatus::TooLarge,
-                        IdentityFileStatus::DynamicPath => ImportIdentityStatus::DynamicPath,
-                    },
-                }
-            })
-            .collect(),
-        warnings: candidate.warnings,
-    }
 }
 
 pub(super) fn preview_candidate_dtos(

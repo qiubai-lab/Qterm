@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated real HTTP/WS acceptance for vault state and Git observations.
-Build qterm-server first; requires Python websockets, local Git, and dist-web.
+Build qterm-server first; requires Python websockets and local Git.
 """
 import asyncio
 import importlib.util

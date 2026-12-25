@@ -46,11 +46,11 @@ test("unknown apps, symlinks and a running destination are never replaced", asyn
   await writeFile(path.join(f.destination, "Contents/Info.plist"), "other.app");
   await assert.rejects(installMacApp(f.source, f.destination, "com.qiubai.qterm", f.run), /unrelated/);
   await rm(f.destination, { recursive: true });
-  await symlink(f.source, f.destination);
+  await symlink(f.source, f.destination, process.platform === "win32" ? "junction" : "dir");
   await assert.rejects(installMacApp(f.source, f.destination, "com.qiubai.qterm", f.run), /symlink/);
   await rm(f.destination);
   await assert.rejects(installMacApp(f.source, f.destination, "com.qiubai.qterm", (command, args) => command.endsWith("ps")
-    ? `  123 ${f.destination}/Contents/MacOS/Qterm\n` : f.run(command, args)), /Quit/);
+    ? `  123 ${path.join(f.destination, "Contents/MacOS/Qterm")}\n` : f.run(command, args)), /Quit/);
 });
 
 test("copy/signature failures leave the previous app intact", async (t) => {

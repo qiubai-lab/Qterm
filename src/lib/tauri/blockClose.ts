@@ -7,7 +7,6 @@ export function hasNativeBlockClose(): boolean {
 
 /** Keep the native subscription stable while the caller supplies current state. */
 export const subscribeNativeBlockClose = (receive: (source: string | null) => void) => subscribeNativeClose("qterm-close-block", receive);
-export const subscribeNativeWebTabClose = (receive: (source: string | null) => void) => subscribeNativeClose("qterm-close-web-tab", receive);
 
 function subscribeNativeClose(name: "qterm-close-block" | "qterm-close-web-tab", receive: (source: string | null) => void): () => void {
   if (!hasNativeBlockClose()) return () => undefined;

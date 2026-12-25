@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { subscribeNativeBlockClose, subscribeNativeWebTabClose } from "./blockClose";
+import { subscribeNativeBlockClose } from "./blockClose";
 
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: vi.fn() }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
@@ -11,7 +11,7 @@ describe("native block close subscription", () => {
     expect(getCurrentWindow).not.toHaveBeenCalled();
   });
 
-  it.each([false, true].flatMap(late => [false, true].map(tab => ({ late, tab }))))("cleans up subscription (late: $late, tab: $tab)", async ({ late, tab }) => {
+  it.each([false, true])("cleans up subscription (late: %s)", async late => {
     vi.stubGlobal("__TAURI_INTERNALS__", {});
     let deliver = (_event: { payload: string | null }) => { void _event; };
     let resolve!: (stop: () => void) => void;
@@ -22,8 +22,8 @@ describe("native block close subscription", () => {
     });
     vi.mocked(getCurrentWindow).mockReturnValue({ listen } as unknown as ReturnType<typeof getCurrentWindow>);
     const receive = vi.fn();
-    const dispose = (tab ? subscribeNativeWebTabClose : subscribeNativeBlockClose)(receive);
-    expect(listen).toHaveBeenCalledWith(tab ? "qterm-close-web-tab" : "qterm-close-block", expect.any(Function));
+    const dispose = subscribeNativeBlockClose(receive);
+    expect(listen).toHaveBeenCalledWith("qterm-close-block", expect.any(Function));
     if (late) dispose();
     resolve(stop);
     await Promise.resolve();

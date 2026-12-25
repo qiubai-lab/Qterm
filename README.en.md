@@ -67,9 +67,13 @@ brew upgrade --cask qterm
 
 Choose an x64 `.msi` or NSIS `.exe` installer for Windows. On Linux, use `.deb`, `.rpm`, or an `.AppImage` with executable permission. New versions are published as release assets.
 
-### Self-hosted Web runtime
+### Native desktop candidate
 
-A separate single-user Web runtime can run in your own Docker environment. The published image targets AMD64 Linux; it uses host networking and runs as root by default. HTTP is intended for trusted networks or VPNs; configure HTTPS for public access. Follow the [container deployment guide](docs/container-deployment.md) (Chinese) for setup, authentication, persistence, upgrades and backups.
+Run `cargo run --locked -p qterm-desktop` from [desktop-gpui](desktop-gpui/README.md). The GPUI candidate uses its own Rust toolchain and configuration directory (`~/.qterm-gpui`). It connects to local shells, SSH hosts and Qterm Server without a WebView. Legacy browser panels appear as removable placeholders. Test migration on a copy. The existing desktop release channel remains available while platform validation continues. See the [verification record](docs/qb-spec/evidence/QB-20261224-gpui-terminal/README.md) for platform coverage, screenshots and upgrade tests.
+
+### Self-hosted API server
+
+Qterm Server provides a single-user API over HTTP and WebSocket. Enter the configured `QTERM_PUBLIC_ORIGIN` in the desktop client. The root path returns 404. Use `/healthz` to check readiness. The Linux AMD64 image uses host networking and runs as root by default. Configure HTTPS for public access. See the [container deployment guide](docs/container-deployment.md) for setup, persistence, upgrades and backups.
 
 ## Connections and security
 

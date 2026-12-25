@@ -1,0 +1,309 @@
+pub mod attention;
+pub mod input;
+pub mod paint;
+pub mod paste;
+mod pointer;
+mod refresh;
+mod view;
+
+use crate::{
+    workbench::Workbench,
+    workspace::model::{self, Action},
+};
+use gpui::{ClipboardItem, Context};
+use paint::GridBox;
+pub use pointer::Selection;
+use qterm_core::domain::workspace::LayoutNode;
+use qterm_runtime::{Edit, Phase, Session, Target};
+use qterm_terminal::{Frame, Modes, Size};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct Pane {
+    pub session: Option<Session>,
+    pub grid: Option<GridBox>,
+    pub frame: Option<Arc<Frame>>,
+    pub unread: bool,
+    pub search: Option<String>,
+    pub requested: Option<Size>,
+    pub debounce: Option<Size>,
+    pub local: bool,
+    pub damaged: bool,
+    pub resize_token: u64,
+    pub recent: attention::Recent,
+    pub scroll: f32,
+    pub error: Option<String>,
+    pub stopping: bool,
+}
+impl Pane {
+    pub fn modes(&self) -> Modes {
+        self.frame.as_ref().map_or_else(Modes::default, |f| f.modes)
+    }
+    pub fn focus(&self, active: bool) {
+        if self.modes().focus
+            && let Some(session) = &self.session
+        {
+            let _ = session.write(if active { "\x1b[I" } else { "\x1b[O" });
+        }
+    }
+    pub fn generation(&self) -> Option<Uuid> {
+        self.session.as_ref().map(|s| s.generation)
+    }
+    pub fn selection(&self) -> Option<&str> {
+        self.frame
+            .as_ref()?
+            .selection
+            .as_deref()
+            .filter(|s| !s.is_empty())
+    }
+}
+
+impl Workbench {
+    pub fn clear_unread(&mut self) {
+        if self.env.locked || !self.active || !self.dialogs.is_empty() {
+            return;
+        }
+        let id = self.env.active().to_owned();
+        if let Some(p) = self.env.panes.get_mut(&id) {
+            p.unread = false;
+        }
+    }
+    pub fn report_focus(&self, active: bool) {
+        if let Some(p) = self.env.pane() {
+            p.focus(active && !self.env.locked && self.dialogs.is_empty());
+        }
+    }
+    pub fn terminal(&self) -> Option<&Session> {
+        if !matches!(model::block(&self.env.doc), LayoutNode::Terminal { .. }) {
+            return None;
+        }
+        self.env.pane()?.session.as_ref()
+    }
+    pub fn send(&mut self, bytes: impl Into<Vec<u8>>, cx: &mut Context<Self>) {
+        if self.env.locked {
+            return;
+        }
+        if let Some(s) = self.terminal()
+            && let Err(error) = s.write(bytes)
+        {
+            self.message(error, cx)
+        }
+    }
+    pub fn edit(&self, edit: Edit) {
+        if let Some(s) = self.terminal() {
+            s.edit(edit);
+        }
+    }
+    pub fn copy(&self, cx: &mut Context<Self>) -> bool {
+        if self.env.locked {
+            return false;
+        }
+        if let Some(text) = self.env.pane().and_then(Pane::selection) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+            true
+        } else {
+            false
+        }
+    }
+    pub fn start(&mut self, id: &str, target: Target, size: Size, cx: &mut Context<Self>) {
+        self.start_for(
+            id,
+            target,
+            size,
+            qterm_runtime::SessionPurpose::Terminal,
+            cx,
+        );
+    }
+    pub fn start_for(
+        &mut self,
+        id: &str,
+        target: Target,
+        size: Size,
+        purpose: qterm_runtime::SessionPurpose,
+        cx: &mut Context<Self>,
+    ) {
+        if id == self.env.active() {
+            self.pasting = None;
+            if self.dialogs.is_empty() {
+                self.marked.abandon();
+            }
+        }
+        let local = self.env.remote.is_none() && matches!(target, Target::Local { .. });
+        let previous = self.env.panes.get(id).and_then(|p| p.grid);
+        let mut pane = Pane {
+            local,
+            requested: Some(size),
+            grid: previous,
+            ..Default::default()
+        };
+        match self.env.open_for(&self.host, id, target, size, purpose) {
+            Ok(session) => {
+                session.set_notifications(self.notifications.preferences.enabled);
+                let updates = session.updates();
+                let block = id.to_owned();
+                let generation = session.generation;
+                let env_id = self.env.id;
+                cx.spawn(async move |this, cx| {
+                    let mut refresh = refresh::Refresh::default();
+                    while updates.recv().await.is_ok() {
+                        let delay = refresh.delay(Instant::now());
+                        if !delay.is_zero() {
+                            cx.background_executor().timer(delay).await;
+                        }
+                        refresh.sent(Instant::now());
+                        while updates.try_recv().is_ok() {}
+                        if this
+                            .update(cx, |view, cx| {
+                                view.consume_alerts(env_id, &block, generation, cx);
+                                if view.env.id == env_id {
+                                    view.receive(&block, generation, cx);
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+                pane.session = Some(session);
+            }
+            Err(error) => pane.error = Some(error.to_string()),
+        }
+        self.env.panes.insert(id.to_owned(), pane);
+        cx.notify();
+    }
+
+    fn receive(&mut self, id: &str, generation: Uuid, cx: &mut Context<Self>) {
+        let visible = !self.env.locked
+            && model::all(&model::current(&self.env.doc).layout)
+                .iter()
+                .any(|n| model::key(n) == id);
+        let Some(pane) = self.env.panes.get_mut(id) else {
+            return;
+        };
+        let Some(session) = &pane.session else { return };
+        if session.generation != generation {
+            return;
+        }
+        pane.damaged = true;
+        if let Some(warning) = session.take_warning() {
+            self.notice = Some(warning)
+        }
+        let status = session.status();
+        if self.env.settings.terminal.remote_shell_integration_enabled
+            && let Some(cwd) = status
+                .cwd
+                .filter(|s| !s.contains('\0') && s.len() <= 4096 && !s.is_empty())
+        {
+            let previous = self
+                .env
+                .doc
+                .workspaces
+                .iter()
+                .flat_map(|w| model::all(&w.layout))
+                .find(|n| model::key(n) == id);
+            if matches!(previous,Some(LayoutNode::Terminal{restore_directory,..}) if restore_directory.as_deref()!=Some(cwd.as_str()))
+            {
+                self.change(Action::Directory(id.to_owned(), Some(cwd)), cx);
+            }
+        }
+        if visible {
+            cx.notify();
+        }
+    }
+
+    pub fn measured(&mut self, id: &str, grid: GridBox, cx: &mut Context<Self>) {
+        if self.env.locked
+            || grid.bounds.size.width < gpui::px(24.)
+            || grid.bounds.size.height < grid.height
+        {
+            return;
+        }
+        let mut size = grid.size();
+        if self.env.remote.is_some() {
+            size = Size::new(size.columns.min(500), size.rows.min(300));
+        }
+        if !self.env.panes.contains_key(id) {
+            let node = model::all(&model::current(&self.env.doc).layout)
+                .into_iter()
+                .find(|n| model::key(n) == id);
+            if let Some(LayoutNode::Terminal {
+                profile_id,
+                restore_directory,
+                ..
+            }) = node
+            {
+                let target = if let Some(profile_id) = profile_id {
+                    Target::Ssh {
+                        profile_id: profile_id.clone(),
+                        auth: None,
+                        directory: restore_directory.clone(),
+                    }
+                } else {
+                    Target::Local {
+                        directory: if self.smoke && self.env.remote.is_none() {
+                            Some(self.host.root.clone())
+                        } else {
+                            restore_directory.as_ref().map(Into::into)
+                        },
+                    }
+                };
+                self.start(id, target, size, cx);
+            }
+        }
+        let Some(pane) = self.env.panes.get_mut(id) else {
+            return;
+        };
+        pane.grid = Some(grid);
+        let Some(session) = &pane.session else { return };
+        if pane.requested == Some(size) {
+            if pane.debounce.take().is_some() {
+                pane.resize_token = pane.resize_token.wrapping_add(1);
+            }
+            return;
+        }
+        if session.status().phase != Phase::Ready {
+            return;
+        }
+        if pane.local && cfg!(windows) {
+            if pane.debounce == Some(size) {
+                return;
+            }
+            pane.debounce = Some(size);
+            let generation = session.generation;
+            pane.resize_token = pane.resize_token.wrapping_add(1);
+            let token = pane.resize_token;
+            let block = id.to_owned();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                let _ = this.update(cx, |view, cx| {
+                    let Some(p) = view.env.panes.get_mut(&block) else {
+                        return;
+                    };
+                    if p.resize_token != token || p.generation() != Some(generation) {
+                        return;
+                    }
+                    p.debounce = None;
+                    if view.env.locked {
+                        return;
+                    }
+                    if p.session.as_ref().is_some_and(|s| s.resize(size)) {
+                        p.requested = Some(size)
+                    } else {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        } else if session.resize(size) {
+            pane.requested = Some(size);
+        }
+    }
+}

@@ -11,3 +11,7 @@ dist*
 .agents
 docs/qb-spec/evidence
 site
+.gpui.local
+desktop-gpui
+src-tauri
+src

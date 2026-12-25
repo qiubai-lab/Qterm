@@ -1,10 +1,9 @@
 {
   "version": 1,
   "limits": {
-    "crates/qterm-core/src/domain/git.rs": 1284,
-    "crates/qterm-core/src/infrastructure/ssh/auth.rs": 828,
+    "crates/qterm-core/src/domain/git.rs": 1209,
     "crates/qterm-core/src/infrastructure/ssh/client/git.rs": 1255,
-    "crates/qterm-core/src/infrastructure/ssh/client/tests.rs": 2141,
+    "crates/qterm-core/src/infrastructure/ssh/client/tests.rs": 2121,
     "src/app/appStyles.test.ts": 1028,
     "src/components/dialogs/aboutUpdate.css": 520,
     "src/components/dialogs/ConnectionDialog.tsx": 682,
@@ -18,6 +17,6 @@
     "src/git/styles/gitShell.css": 824,
     "src/terminal/TerminalPanel.tsx": 509,
     "src/workspace/LayoutView.test.tsx": 808,
-    "src/workspace/LayoutView.tsx": 537
+    "src/workspace/LayoutView.tsx": 535
   }
 }

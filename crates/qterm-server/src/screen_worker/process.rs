@@ -1,29 +1,27 @@
 //! Bounded stdio transport and redacted diagnostics for the headless process.
 use serde_json::Value;
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
 pub(super) const MAX_REPLY: usize = 8 * 1024 * 1024;
 pub(super) struct Config {
-    pub node: std::ffi::OsString,
-    pub worker: PathBuf,
+    pub worker: Option<PathBuf>,
     pub timeout: Duration,
+    #[cfg(test)]
+    pub fault: Option<String>,
 }
 impl Default for Config {
     fn default() -> Self {
         Self {
-            node: std::env::var_os("QTERM_NODE").unwrap_or_else(|| "node".into()),
-            worker: std::env::var_os("QTERM_SCREEN_WORKER")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dist-server/screen.mjs")
-                }),
+            worker: std::env::current_exe().ok(),
             timeout: Duration::from_secs(10),
+            #[cfg(test)]
+            fault: None,
         }
     }
 }
@@ -52,7 +50,6 @@ pub(super) struct Process {
     child: Child,
     requests: mpsc::SyncSender<Value>,
     replies: mpsc::Receiver<Result<Value, Failure>>,
-    diagnostic: Arc<Mutex<&'static str>>,
     timeout: Duration,
 }
 impl Drop for Process {
@@ -63,51 +60,52 @@ impl Drop for Process {
 }
 impl Process {
     pub fn start(config: &Config) -> Result<Self, Failure> {
-        let mut child = Command::new(&config.node)
-            .arg("--max-old-space-size=256")
-            .arg(&config.worker)
+        let mut command = Command::new(config.worker.as_ref().ok_or(Failure::Start)?);
+        command.env_clear();
+        #[cfg(not(test))]
+        command.arg("screen-worker");
+        #[cfg(test)]
+        {
+            command
+                .args([
+                    "--exact",
+                    "screen_worker::tests::child_process",
+                    "--nocapture",
+                    "--quiet",
+                ])
+                .env(
+                    "QTERM_SCREEN_TEST",
+                    config.fault.as_deref().unwrap_or("normal"),
+                );
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|_| Failure::Start)?;
-        let mut input = child.stdin.take().unwrap();
+        let mut input = BufWriter::new(child.stdin.take().unwrap());
         let mut output = BufReader::new(child.stdout.take().unwrap());
-        let mut stderr = child.stderr.take().unwrap();
-        let diagnostic = Arc::new(Mutex::new("none"));
-        let detail = diagnostic.clone();
-        std::thread::spawn(move || {
-            let mut bytes = [0; 256];
-            let mut tail = Vec::new();
-            while let Ok(count) = stderr.read(&mut bytes) {
-                if count == 0 {
-                    break;
-                }
-                tail.extend_from_slice(&bytes[..count]);
-                let text = String::from_utf8_lossy(&tail);
-                let reason = if text.contains("heap out of memory")
-                    || text.contains("Allocation failed")
-                {
-                    Some("node-out-of-memory")
-                } else if text.contains("MODULE_NOT_FOUND") || text.contains("ERR_MODULE_NOT_FOUND")
-                {
-                    Some("worker-module-missing")
-                } else if text.contains("SyntaxError") {
-                    Some("worker-syntax-error")
-                } else {
-                    None
-                };
-                if let Some(reason) = reason {
-                    *detail.lock().unwrap() = reason;
-                }
-                if tail.len() > 256 {
-                    tail.drain(..tail.len() - 256);
-                }
-            }
-        });
         let (requests, receiver) = mpsc::sync_channel::<Value>(1);
         let (sender, replies) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
+            // The handshake also separates Rust's test harness banner from the
+            // first reply. The caller's existing deadline bounds this read.
+            let mut greeting = String::new();
+            loop {
+                greeting.clear();
+                if !matches!(output.by_ref().take(256).read_line(&mut greeting), Ok(1..)) {
+                    return;
+                }
+                if greeting.trim() == "QTERM-SCREEN-1" {
+                    break;
+                }
+            }
             for request in receiver {
                 let result = (|| {
                     serde_json::to_writer(&mut input, &request).map_err(|_| Failure::Io)?;
@@ -137,7 +135,6 @@ impl Process {
             child,
             requests,
             replies,
-            diagnostic,
             timeout: config.timeout,
         })
     }
@@ -164,12 +161,11 @@ impl Process {
         Ok(response)
     }
     pub fn report(&mut self, failure: Failure) {
-        // Never log requests, terminal content, raw stderr, or error objects from Node.
+        // No terminal output, raw child stderr or environment values in diagnostics.
         let status = self.child.try_wait().ok().flatten();
         eprintln!(
-            "Qterm screen worker: reason={} exit={status:?} diagnostic={}",
-            failure.reason(),
-            self.diagnostic.lock().unwrap()
+            "Qterm screen worker: reason={} exit={status:?}",
+            failure.reason()
         );
     }
     #[cfg(test)]

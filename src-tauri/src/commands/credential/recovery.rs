@@ -1,18 +1,17 @@
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
-use zeroize::Zeroizing;
 
-use crate::domain::credential::{CredentialError, RecoveryKeyFile};
+use crate::domain::credential::CredentialError;
 
-const MAX_RECOVERY_FILE_BYTES: u64 = 4 * 1024;
+pub(super) use qterm_core::infrastructure::persistence::recovery_file::{
+    read_recovery_file, remove_uncommitted_recovery_file, write_recovery_file,
+};
 
 pub(super) async fn wait_for_dialog_result<T, F>(show: F) -> Result<T, CredentialError>
 where
@@ -61,55 +60,4 @@ pub(super) async fn pick_recovery_open_path(
 
 pub(super) fn recovery_file_name(timestamp: u64) -> String {
     format!("qterm-recovery-{timestamp}.key")
-}
-
-fn recovery_file_options() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-}
-
-pub(super) fn write_recovery_file(
-    path: &Path,
-    recovery: &RecoveryKeyFile,
-) -> Result<(), CredentialError> {
-    let mut file = recovery_file_options()
-        .open(path)
-        .map_err(|_| CredentialError::RecoveryFileStorageUnavailable)?;
-    let result = file
-        .write_all(recovery.expose())
-        .and_then(|()| file.sync_all())
-        .map_err(|_| CredentialError::RecoveryFileStorageUnavailable);
-    drop(file);
-    if result.is_err() {
-        remove_uncommitted_recovery_file(path);
-    }
-    result
-}
-
-pub(super) fn read_recovery_file(path: &Path) -> Result<RecoveryKeyFile, CredentialError> {
-    let file = File::open(path).map_err(|_| CredentialError::RecoveryFileStorageUnavailable)?;
-    let metadata = file
-        .metadata()
-        .map_err(|_| CredentialError::RecoveryFileStorageUnavailable)?;
-    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_RECOVERY_FILE_BYTES {
-        return Err(CredentialError::InvalidRecoveryFile);
-    }
-    let mut bytes = Zeroizing::new(Vec::with_capacity(metadata.len() as usize));
-    file.take(MAX_RECOVERY_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| CredentialError::RecoveryFileStorageUnavailable)?;
-    if bytes.len() as u64 > MAX_RECOVERY_FILE_BYTES {
-        return Err(CredentialError::InvalidRecoveryFile);
-    }
-    Ok(RecoveryKeyFile::new(bytes.to_vec()))
-}
-
-pub(super) fn remove_uncommitted_recovery_file(path: &Path) {
-    let _ = fs::remove_file(path);
 }

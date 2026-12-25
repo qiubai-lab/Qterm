@@ -53,7 +53,7 @@ pub(super) async fn run_terminal_session(
         return false;
     }
     if request.history_free_bash_enabled
-        && super::history_free::initialize(&mut terminal, &request, cancel)
+        && super::history_free::initialize(entry, &mut terminal, &request, cancel)
             .await
             .is_err()
     {
@@ -107,27 +107,23 @@ pub(super) async fn run_terminal_session(
                             let clipboard_entry = Arc::clone(entry);
                             let registered = entry.clipboard_directories();
                             crate::infrastructure::task_runtime::spawn(async move {
-                                let directory = run_terminal_staging(
+                                let (directory, result) = run_terminal_staging(
                                     channel.into_stream(),
                                     &session_token,
                                     sources,
                                     &registered,
-                                    events,
+                                    &events,
                                     cancel,
                                 )
                                 .await;
-                                if let Some(directory) = directory {
-                                    clipboard_entry.register_clipboard_directory(directory);
-                                }
-                                clipboard_entry.finish_clipboard_upload(&upload_id);
+                                clipboard_entry.publish_clipboard_result(&upload_id, directory, result, events);
                             });
                         }
                         _ => {
                             for source in sources.into_iter().filter(|source| source.cleanup_after) {
                                 let _ = std::fs::remove_file(source.path);
                             }
-                            events(TerminalStagingEvent::Failed);
-                            entry.finish_clipboard_upload(&upload_id);
+                            entry.publish_clipboard_result(&upload_id, None, TerminalStagingEvent::Failed, events);
                         }
                     }
                 }
@@ -222,7 +218,12 @@ pub(super) async fn run_terminal_session(
             },
             message = terminal_read.wait() => match message {
                 Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                    (request.terminal_output)(data.to_vec());
+                    tokio::select! {
+                        _ = &mut *cancel => { entry.transition(SessionState::Closing); }
+                        result = entry.output(&request, data.to_vec()) => {
+                            if result.is_err() { entry.transition(SessionState::Closing); }
+                        }
+                    }
                 }
                 Some(ChannelMsg::Eof | ChannelMsg::Close) | None => {
                     entry.transition(SessionState::Closing);

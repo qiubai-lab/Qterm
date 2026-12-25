@@ -5,6 +5,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
+const windows = process.platform === "win32";
+const shell = windows
+  ? path.resolve(spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout.trim(), "../../../bin/sh.exe")
+  : "sh";
+
 const source = await readFile(new URL("./install-server.sh", import.meta.url), "utf8");
 const canonicalCompose = await readFile(new URL("../compose.yaml", import.meta.url), "utf8");
 
@@ -24,10 +29,25 @@ else if (args.includes('pull') || args.includes('up')) {
   if (args.includes(process.env.MOCK_FAIL)) process.exit(1);
 }
 `, { mode: 0o755 });
+  if (process.platform !== "linux") {
+    await writeFile(path.join(bin, "uname"), "#!/bin/sh\nprintf '%s\\n' Linux\n", { mode: 0o755 });
+  }
+  if (windows) {
+    // Git Bash can't set POSIX permissions on NTFS. Assert the calls, and test
+    // the resulting modes on Linux. The production script stays untouched.
+    await writeFile(path.join(bin, "mkdir"), '#!/bin/sh\nif [ "$1" = -m ]; then echo "mkdir $2" >> modes; shift 2; fi\nexec /usr/bin/mkdir "$@"\n');
+    await writeFile(path.join(bin, "chmod"), '#!/bin/sh\necho "chmod $1" >> modes\n');
+  }
   const install = path.join(root, "deployment with spaces");
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("QTERM_") && !key.startsWith("COMPOSE_")));
-  Object.assign(env, { PATH: `${bin}:${env.PATH}`, MOCK_LOG: path.join(root, "calls"), QTERM_INSTALL_DIR: install, QTERM_PUBLIC_ORIGIN: "http://192.168.1.10:2654" }, overrides);
-  return { root, install, env, run: (input = source) => spawnSync("sh", [], { input, env, cwd: root, encoding: "utf8", timeout: 15000 }) };
+  Object.assign(env, { MOCK_LOG: path.join(root, "calls"), QTERM_INSTALL_DIR: windows ? "deployment with spaces" : install, QTERM_PUBLIC_ORIGIN: "http://192.168.1.10:2654" }, overrides);
+  const run = (script = source) => {
+    const input = 'export PATH="$PWD/bin:$PATH"\n' + script.replaceAll("\r\n", "\n");
+    const result = spawnSync(shell, [], { input, env, cwd: root, encoding: "utf8", timeout: 30000 });
+    if (result.error) throw result.error;
+    return result;
+  };
+  return { root, install, env, run };
 }
 
 test("piped installation creates canonical config, private random credentials and waits for health", async t => {
@@ -36,19 +56,26 @@ test("piped installation creates canonical config, private random credentials an
   assert.equal(result.status, 0, result.stderr);
   const password = (await readFile(path.join(f.install, ".server-secrets/password"), "utf8")).trim();
   assert.match(password, /^[A-Za-z0-9]{16}$/);
-  assert.equal((await stat(path.join(f.install, ".server-secrets/password"))).mode & 0o777, 0o600);
-  assert.equal((await stat(path.join(f.install, ".server-secrets"))).mode & 0o777, 0o700);
+  if (windows) {
+    assert.equal(await readFile(path.join(f.root, "modes"), "utf8"), "mkdir 700\nchmod 600\n");
+  } else {
+    // NTFS does not expose POSIX permission bits. These must run on Linux CI.
+    assert.equal((await stat(path.join(f.install, ".server-secrets/password"))).mode & 0o777, 0o600);
+    assert.equal((await stat(path.join(f.install, ".server-secrets"))).mode & 0o777, 0o700);
+  }
   assert.ok((await stat(path.join(f.install, "data"))).isDirectory());
-  assert.equal(await readFile(path.join(f.install, "compose.yaml"), "utf8"), canonicalCompose);
+  assert.equal(await readFile(path.join(f.install, "compose.yaml"), "utf8"), canonicalCompose.replaceAll("\r\n", "\n"));
   const env = await readFile(path.join(f.install, ".env"), "utf8");
   assert.ok(!env.includes(password));
   assert.match(env, /^QTERM_PORT=2654$/m);
   assert.match(env, /QTERM_IMAGE=ghcr.io\/qiubai-lab\/qterm:latest/);
   assert.match(result.stdout, /容器健康检查通过/);
+  assert.match(result.stdout, /桌面客户端/);
+  assert.doesNotMatch(result.stdout, /浏览器地址|Web 登录密码/);
   assert.ok(result.stdout.includes(`登录密码：${password}`));
   const calls = (await readFile(f.env.MOCK_LOG, "utf8")).trim().split("\n").map(JSON.parse);
   assert.ok(calls.some(args => args.includes("--wait") && args.includes("--wait-timeout")));
-  assert.ok(calls.some(args => args.includes(f.install)));
+  assert.ok(calls.some(args => args.some(arg => path.relative(arg, f.install) === "")));
   const again = f.run();
   assert.notEqual(again.status, 0);
   assert.match(again.stderr, /不会覆盖/);

@@ -1,0 +1,10 @@
+[package]
+name = "qterm-xim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+xim-parser = { package = "zed-xim-parser", version = "=0.3.0" }

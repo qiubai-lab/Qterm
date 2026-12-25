@@ -63,56 +63,18 @@ it("keeps the dialog open with feedback when the browser cannot be opened", asyn
   expect(screen.getByRole("button", { name: "外部浏览器打开" })).toBeEnabled();
 });
 
-const origin = { workspaceId: "workspace", blockId: "terminal", profileId: "remote-a", name: "Server A" };
-
-it("captures the source target at click time and presents equal peer destinations with icons", async () => {
-  const open = vi.fn();
-  const props = { internalSupported: true, resolveOrigin: () => origin, onOpenInternal: open };
-  const view = render(<TerminalExternalLinkConfirmationHost {...props}/>);
-  act(() => { requestTerminalExternalLink("http://localhost:3000", "web-link", "terminal"); });
-  view.rerender(<TerminalExternalLinkConfirmationHost {...props} resolveOrigin={() => ({ ...origin, profileId: null, name: "本地" })}/>);
-  expect(screen.getByText(/内部：Server A/)).toBeVisible();
-  const internal = screen.getByRole("button", { name: "内部浏览器打开" });
-  expect(internal.querySelector('[data-icon="browser"]')).not.toBeNull();
-  expect(screen.getByRole("button", { name: "外部浏览器打开" }).querySelector('[data-icon="externalLink"]')).not.toBeNull();
-  expect(screen.queryByRole("button", { name: "取消" })).toBeNull();
-  fireEvent.click(internal);
-  await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(origin, "http://localhost:3000"));
-  expect(mocks.openExternalHttpUrl).not.toHaveBeenCalled();
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-});
-
-it("keeps internal failures retryable and Escape closes without opening externally", async () => {
-  const open = vi.fn().mockRejectedValue(new Error("此浏览器已达 99 个标签页"));
-  render(<TerminalExternalLinkConfirmationHost internalSupported resolveOrigin={() => origin} onOpenInternal={open}/>);
-  act(() => { requestTerminalExternalLink("http://localhost:3000", "osc8", "terminal"); });
-  fireEvent.click(screen.getByRole("button", { name: "内部浏览器打开" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("99 个标签页");
-  expect(screen.getByRole("button", { name: "内部浏览器打开" })).toBeEnabled();
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(mocks.openExternalHttpUrl).not.toHaveBeenCalled();
-});
-
-it("prevents duplicate submits and keeps close available while ignoring stale completion", async () => {
-  let finish!: () => void;
-  const open = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-  render(<TerminalExternalLinkConfirmationHost internalSupported resolveOrigin={() => origin} onOpenInternal={open}/>);
-  act(() => { requestTerminalExternalLink("http://localhost:3000", "web-link", "terminal"); });
-  const internal = screen.getByRole("button", { name: "内部浏览器打开" });
-  fireEvent.click(internal); fireEvent.click(internal);
-  expect(open).toHaveBeenCalledOnce();
-  expect(screen.getByRole("button", { name: "外部浏览器打开" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
-  act(() => { requestTerminalExternalLink("https://example.com/new", "web-link", "terminal"); });
-  await act(async () => finish());
-  expect(screen.getByRole("dialog")).toHaveTextContent("https://example.com/new");
-});
-
-it("explains unavailable internal browsing while keeping external browsing enabled", () => {
+it("allows only system browsing and ignores an older completion", async () => {
+  let finish!: (ok: boolean) => void;
+  mocks.openExternalHttpUrl.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(<TerminalExternalLinkConfirmationHost/>);
-  act(() => { requestTerminalExternalLink("http://localhost:3000", "web-link"); });
-  expect(screen.getByRole("button", { name: "内部浏览器打开" })).toBeDisabled();
-  expect(screen.getByText(/Windows 或 macOS 14/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "外部浏览器打开" })).toBeEnabled();
+  act(() => { requestTerminalExternalLink("http://localhost:3000", "web-link", "terminal"); });
+  expect(screen.queryByRole("button", { name: "内部浏览器打开" })).toBeNull();
+  const external = screen.getByRole("button", { name: "外部浏览器打开" });
+  fireEvent.click(external); fireEvent.click(external);
+  expect(mocks.openExternalHttpUrl).toHaveBeenCalledOnce();
+  act(() => { requestTerminalExternalLink("https://example.com/new", "osc8"); });
+  await act(async () => finish(true));
+  expect(screen.getByText("https://example.com/new")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

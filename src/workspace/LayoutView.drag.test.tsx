@@ -1,18 +1,13 @@
-import { useReducer, useState } from "react";
+import { useReducer } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceCanvas } from "./LayoutView";
 import { workspaceReducer } from "./reducer";
 import type { WorkspaceDocument } from "./model";
 
-const mocks = vi.hoisted(() => ({ workspace: vi.fn(), mutations: vi.fn(), mounts: 0 }));
+const mocks = vi.hoisted(() => ({ workspace: vi.fn(), mutations: vi.fn() }));
 vi.mock("./WorkspaceProvider", () => ({ useWorkspace: mocks.workspace }));
 vi.mock("../terminal/TerminalPanel", () => ({ TerminalPanel: () => <div>终端内容</div> }));
-vi.mock("../web/webModel", async original => ({ ...await original<object>(), supportsWebBlocks: () => true }));
-vi.mock("../web/WebBrowserPane", () => ({ WebBrowserPane: ({ visible }: { visible: boolean }) => {
-  const [id] = useState(() => ++mocks.mounts);
-  return <input aria-label="网页内容" data-visible={visible} data-instance={id} defaultValue="未提交的网页表单"/>;
-} }));
 const document: WorkspaceDocument = { schemaVersion: 10, activeWorkspaceId: "workspace", recentProfileIds: [], recentGitRepositories: [], workspaces: [{
   id: "workspace", name: "工作区", activeBlockId: "terminal", layout: {
     type: "split", id: "split", direction: "horizontal", ratio: .5,
@@ -30,7 +25,7 @@ function Harness({ visible = true }: { visible?: boolean }) {
   return <WorkspaceCanvas workspace={state.workspaces[0]} visible={visible} onRequestClose={vi.fn()} onRequestAuthConnection={vi.fn()}/>;
 }
 beforeEach(() => {
-  mocks.mounts = 0; mocks.mutations.mockClear();
+  mocks.mutations.mockClear();
   class Pointer extends MouseEvent { pointerId: number; constructor(type: string, init: PointerEventInit) { super(type, init); this.pointerId = init.pointerId ?? 1; } }
   vi.stubGlobal("PointerEvent", Pointer);
   Object.defineProperties(HTMLElement.prototype, {
@@ -48,19 +43,16 @@ function begin(view: ReturnType<typeof render>, x = 530, y = 300, source = "term
   return header;
 }
 
-it.each([["left", 530, 300], ["right", 980, 300], ["top", 750, 30], ["bottom", 750, 570], ["center", 750, 300]] as const)("drops into a browser's %s region without hiding or remounting its page", (position, x, y) => {
+it.each([["left", 530, 300], ["right", 980, 300], ["top", 750, 30], ["bottom", 750, 570], ["center", 750, 300]] as const)("drops into the retired %s region without mounting a browser", (position, x, y) => {
   const view = render(<Harness/>);
-  const page = screen.getByRole("textbox", { name: "网页内容" });
+  const page = screen.getByText("旧版网页窗口");
   begin(view, x, y);
-  expect(page).toHaveAttribute("data-visible", "true");
   expect(view.container.querySelector('[data-app-overlay="transition"]')).toBeInTheDocument();
   expect(view.container.querySelector(`[data-drop-target="web"] .drop-${position}`)).toBeInTheDocument();
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(mocks.mutations).toHaveBeenCalledWith(expect.objectContaining({ type: "moveBlock", sourceId: "terminal", targetId: "web", position }));
   expect(view.container.querySelector('[data-app-overlay="transition"]')).not.toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: "网页内容" })).toBe(page);
-  expect(page).toHaveValue("未提交的网页表单");
-  expect(mocks.mounts).toBe(1);
+  expect(screen.getByText("旧版网页窗口")).toBe(page);
 });
 
 it.each(["cancel", "capture", "escape", "blur", "hide", "unmount"])("cancels on %s without committing a split", reason => {
@@ -87,27 +79,6 @@ it("uses release coordinates, ignores another pointer and does not drop outside 
   expect(view.container.querySelector(".layout-drag-surface")).not.toBeInTheDocument();
 });
 
-it("moves the browser itself and identifies it as a webpage", () => {
-  const view = render(<Harness/>);
-  // The tab strip is portaled into the header: its React parent is not the header.
-  fireEvent.pointerDown(view.container.querySelector(".web-tabs")!, { button: 0, pointerId: 1, clientX: 700, clientY: 15 });
-  fireEvent.pointerMove(window, { pointerId: 1, clientX: 30, clientY: 300 });
-  expect(view.container.querySelector(".drag-ghost")).toHaveTextContent("网页");
-  fireEvent.pointerUp(window, { pointerId: 1, clientX: 30, clientY: 300 });
-  expect(mocks.mutations).toHaveBeenCalledWith(expect.objectContaining({ type: "moveBlock", sourceId: "web", targetId: "terminal", position: "left" }));
-  expect(mocks.mounts).toBe(1);
-});
-
-it.each([["左右分割网页", "horizontal"], ["上下分割网页", "vertical"]] as const)("creates a same-connection browser with %s while preserving the current page", (label, direction) => {
-  render(<Harness/>);
-  const first = screen.getByRole("textbox", { name: "网页内容" });
-  fireEvent.click(screen.getByRole("button", { name: label }));
-  expect(mocks.mutations).toHaveBeenCalledWith({ type: "openWeb", workspaceId: "workspace", anchorBlockId: "web", profileId: null, direction });
-  expect(screen.getAllByRole("textbox", { name: "网页内容" })).toHaveLength(2);
-  expect(first).toBeInTheDocument(); expect(first).toHaveValue("未提交的网页表单");
-  expect(mocks.mounts).toBe(2);
-});
-
 it("cancels a divider resize without persisting the preview ratio", () => {
   const view = render(<Harness/>);
   const divider = screen.getByRole("separator");
@@ -116,7 +87,6 @@ it("cancels a divider resize without persisting the preview ratio", () => {
   fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientX: 500, clientY: 300 });
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 700, clientY: 300 });
   expect(host.getAttribute("style")).not.toBe(initial);
-  expect(screen.getByRole("textbox", { name: "网页内容" })).toHaveAttribute("data-visible", "true");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(host.getAttribute("style")).toBe(initial);
   expect(mocks.mutations.mock.calls.some(([action]) => action.type === "resizeSplit")).toBe(false);

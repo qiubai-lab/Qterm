@@ -5,6 +5,7 @@ use crate::{
 };
 
 pub(super) async fn initialize(
+    entry: &SessionEntry,
     terminal: &mut russh::Channel<client::Msg>,
     request: &SessionConnectRequest,
     cancel: &mut oneshot::Receiver<()>,
@@ -23,14 +24,14 @@ pub(super) async fn initialize(
                 match terminal.wait().await {
                     Some(ChannelMsg::Data { data }) => {
                         if let Some(output) = startup.push(&data)? {
-                            (request.terminal_output)(output);
+                            entry.output(request, output).await?;
                             return Ok(());
                         }
                     }
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
                         // Count stderr against the same output cap, but never trust it as readiness.
                         startup.account(data.len())?;
-                        (request.terminal_output)(data.to_vec());
+                        entry.output(request, data.to_vec()).await?;
                     }
                     Some(ChannelMsg::Failure | ChannelMsg::Eof | ChannelMsg::Close | ChannelMsg::ExitStatus { .. }) | None => return Err(()),
                     _ => {}

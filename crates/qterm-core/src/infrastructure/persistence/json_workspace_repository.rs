@@ -115,6 +115,9 @@ impl WorkspaceRepository for JsonWorkspaceRepository {
 
     fn save(&self, document: &WorkspaceDocument) -> Result<(), WorkspaceRepositoryError> {
         let _guard = self.lock()?;
+        // A file may have been replaced by a newer version since the last
+        // successful load. Never overwrite a layout we cannot read.
+        self.load_unlocked()?;
         self.save_unlocked(document)
     }
 }
@@ -474,6 +477,10 @@ mod tests {
             repository.load(),
             Err(WorkspaceRepositoryError::SensitiveField)
         );
+        assert_eq!(
+            repository.save(&document()),
+            Err(WorkspaceRepositoryError::SensitiveField)
+        );
         assert_eq!(fs::read(&path).expect("preserved"), sensitive);
 
         fs::write(
@@ -485,5 +492,17 @@ mod tests {
             repository.load(),
             Err(WorkspaceRepositoryError::UnsupportedSchemaVersion(99))
         );
+        let original = fs::read(&path).unwrap();
+        assert_eq!(
+            repository.save(&document()),
+            Err(WorkspaceRepositoryError::UnsupportedSchemaVersion(99))
+        );
+        assert_eq!(fs::read(&path).unwrap(), original);
+        fs::write(&path, b"{").unwrap();
+        assert_eq!(
+            repository.save(&document()),
+            Err(WorkspaceRepositoryError::CorruptData)
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"{");
     }
 }

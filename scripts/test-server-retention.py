@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated retained PTY acceptance; build server and pnpm build:server-screen first."""
+"""Isolated retained PTY acceptance; build server first."""
 import argparse
 import asyncio
 import importlib.util
@@ -71,7 +71,7 @@ async def verify(f):
     await ws.send(json.dumps({'type':'close'}))
     await asyncio.wait_for(ws.wait_closed(),5)
     assert all(s['sessionId']!=identifier for s in f.api('/runtime/sessions'))
-    print('PASS: browser detach, logout/relogin, original PID, offline output, alternate screen/Unicode, exclusive transport replacement, explicit stop')
+    print('PASS: client detach, logout/relogin, original PID, offline output, alternate screen/Unicode, exclusive transport replacement, explicit stop')
 
 with tempfile.TemporaryDirectory(prefix='qterm-retained-') as directory:
     parser=argparse.ArgumentParser()

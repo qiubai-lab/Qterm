@@ -84,7 +84,7 @@ xattr -cr /Applications/Qterm.app
 
 ### 容器部署
 
-Web 运行时提供精简 Ubuntu 24.04 镜像，默认 root、host 网络，允许内网 HTTP 访问；开发工具可自行安装。
+Qterm Server 提供远程终端、文件、Git 和网络 API。镜像基于 Ubuntu 24.04，默认使用 root 和 host 网络。部署后在桌面端「服务环境」中连接，地址须匹配 `QTERM_PUBLIC_ORIGIN`。根路径返回 404，健康检查使用 `/healthz`。服务端无需浏览器、静态站点或 Node.js。
 
 **一键部署（AMD64 Linux，已安装并可访问本机 Docker Engine 与支持 `up --wait` 的 Docker Compose v2 或更新版本）：**
 
@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/qiubai-lab/Qterm/main/scripts/insta
 
 脚本使用 `ghcr.io/qiubai-lab/qterm:latest`，在当前目录下创建 `qterm/`，自动检测主机 IPv4 地址并使用 `2654` 端口。它会创建 `data/`、`.server-secrets/password`、`.env` 和 `compose.yaml`，从系统随机源生成 **16 位字母数字登录密码**，写入权限为 `600` 的密码文件；容器健康检查通过后输出访问地址、登录密码、目录用途和管理命令。已有目录不会被覆盖，重复执行不会重置原密码。
 
-公网/NAT、多网卡或域名访问时，请显式指定浏览器实际使用的地址。环境变量要传给管道右侧的 `sh`：
+公网/NAT、多网卡或域名访问时，请显式指定桌面端使用的服务器地址。环境变量要传给管道右侧的 `sh`：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/qiubai-lab/Qterm/main/scripts/install-server.sh | \
@@ -103,7 +103,7 @@ curl -fsSL https://raw.githubusercontent.com/qiubai-lab/Qterm/main/scripts/insta
   QTERM_PORT=1425 sh
 ```
 
-将示例 IP 替换为实际服务器地址，并确保当前用户可创建目标目录。还可设置 `QTERM_BIND_HOST`（默认 `0.0.0.0`）及 `QTERM_IMAGE`（仓库的其他标签或 digest）。访问地址必须与配置完全一致；HTTP 适用于受信任内网/VPN，公网请配置 HTTPS 反向代理。指定 HTTPS origin 不会自动安装证书或配置代理。Web 登录密码与首次登录后设置的凭证库主密码相互独立。
+将示例 IP 替换为实际服务器地址，并确保当前用户可创建目标目录。还可设置 `QTERM_BIND_HOST`（默认 `0.0.0.0`）及 `QTERM_IMAGE`（仓库的其他标签或 digest）。访问地址必须与配置完全一致；HTTP 适用于受信任内网/VPN，公网请配置 HTTPS 反向代理。指定 HTTPS origin 不会自动安装证书或配置代理。服务登录密码与首次登录后设置的凭证库主密码相互独立。
 
 部署文件与数据保存在指定目录中，后续在该目录执行 `docker compose logs -f qterm` 查看日志，执行 `docker compose pull && docker compose up -d --wait` 升级。启动失败时保留文件供排查和重试；不要重新运行安装脚本覆盖已有部署。
 
@@ -168,6 +168,17 @@ Qterm 只提供搜索当前终端和切换到指定 Workspace 两类工作台快
 
 ## 🚀 从源码运行
 
+**GPUI 原生桌面候选版**使用独立的 Rust 工作区，默认将数据写入 `~/.qterm-gpui`。它可直接连接本地终端、SSH 和 Qterm Server。旧版布局中的浏览器面板只显示可关闭的占位。正式发布仍保留原桌面渠道。
+
+```sh
+cd desktop-gpui
+cargo run --locked -p qterm-desktop
+```
+
+平台依赖、隔离验证、打包和回退见 [GPUI 开发说明](desktop-gpui/README.md)。请在副本上验证旧配置，不要让旧版与候选版同时写入同一数据目录。实测平台、兼容矩阵、截图与未完成的发行验收见 [GPUI 实施记录](docs/qb-spec/evidence/QB-20261224-gpui-terminal/README.md)。
+
+**Tauri 兼容桌面与官网**
+
 开发环境可通过 `mise install` 准备 Node.js 24、pnpm 11.0.8、Rust 1.97.1，以及对应平台的 Tauri 2 系统依赖。
 
 ```bash
@@ -189,7 +200,7 @@ pnpm tauri dev
 | [安全模型](docs/security-model.md) | 凭据、主机密钥、文件传输与信任边界 |
 | [故障排查](docs/troubleshooting.md) | SSH、私钥、SFTP 与开发环境常见问题 |
 | [本地容器部署](docs/container-deployment.md) | host 网络、配置参数、内网 IP / HTTPS 两种案例、源码构建与备份 |
-| [Web / 容器运行时](docs/server-runtime.md) | 单用户服务部署、HTTPS 代理、数据持久化与能力边界 |
+| [Server 远程 API](docs/server-runtime.md) | 单用户服务部署、HTTPS 代理、数据持久化与能力边界 |
 | [发布流程](docs/release.md) | 版本检查、标签发布、CI 产物与失败处理 |
 | [产品目标](docs/qb-spec/context/PRODUCT_SPEC.md) | 目标用户、核心流程与产品原则 |
 | [架构规范](docs/qb-spec/context/ARCHITECTURE_SPEC.md) | 技术基线、模块边界、数据流与安全规则 |
@@ -201,7 +212,8 @@ pnpm tauri dev
 
 ## 🛠 技术栈
 
-- 桌面框架：[Tauri 2](https://tauri.app/)
+- 原生候选版使用 GPUI 和共享的 Rust 终端引擎
+- 兼容桌面使用 [Tauri 2](https://tauri.app/)
 - 前端：React 19、TypeScript、Vite、xterm.js、CodeMirror
 - 后端：Rust、russh、russh-sftp
 - 测试与质量：Vitest、Testing Library、ESLint、Clippy、rustfmt

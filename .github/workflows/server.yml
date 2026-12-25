@@ -1,4 +1,4 @@
-name: Web server runtime
+name: Remote API server
 
 on:
   pull_request:
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: web-server-${{ github.event_name }}-${{ github.ref }}
+  group: api-server-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
@@ -30,7 +30,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v4
       - name: Install Rust check components
         shell: bash
         run: |
@@ -51,22 +50,21 @@ jobs:
           python -m pip install websockets==13.1
       - name: Verify acceptance client regressions
         run: python scripts/test-server-fixtures.py
-      - run: pnpm install --frozen-lockfile
-      - name: Check shared frontend code
-        # Keep shared-workbench coverage; build:web below owns type checking and bundling.
+      - name: Check API runtime dependencies
+        run: python scripts/package-server.py --check-graphs
+      - name: Check the headless Rust workspace
+        working-directory: crates
         run: |
-          pnpm check:source-size
-          pnpm lint
-          pnpm test
-      - run: pnpm test:web
-      - run: pnpm build:web
-      - run: pnpm check:server
+          cargo fmt --all -- --check
+          cargo test --workspace --all-targets --all-features --locked
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo build --manifest-path crates/Cargo.toml --locked -p qterm-server
       - name: Verify HTTP, WebSocket, local PTY and SSH behavior
         run: |
           python scripts/test-server-live.py
           python scripts/test-server-local.py
           python scripts/test-server-retention.py
+          python scripts/test-server-screen-recovery.py
           python scripts/test-server-takeover.py
           python scripts/test-server-blocks.py
           python scripts/test-server-blocks-ssh.py
@@ -75,16 +73,6 @@ jobs:
           python scripts/test-server-observation.py
           python scripts/test-server-observation-ssh.py
           python scripts/test-server-access-log.py
-      - name: Upload web runtime assets
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-runtime-${{ github.sha }}
-          path: |
-            dist-web/
-            dist-server/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 7
 
   container:
     name: Container (linux/amd64)
@@ -127,14 +115,15 @@ jobs:
           provenance: false
           tags: qterm-server:local
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=web-server-amd64
-          cache-to: type=gha,mode=max,scope=web-server-amd64
+          cache-from: type=gha,scope=api-server-amd64
+          cache-to: type=gha,mode=max,scope=api-server-amd64
       - name: Verify container behavior and Compose deployment
         run: |
           test "$(docker image inspect qterm-server:local --format '{{.Os}}/{{.Architecture}}')" = 'linux/amd64'
           python scripts/test-server-container-entrypoint.py
           python scripts/test-server-local.py --container
           python scripts/test-server-retention.py --container
+          python scripts/test-server-screen-recovery.py --container
           python scripts/test-server-takeover.py --container
           python scripts/test-server-blocks.py --container
           python scripts/test-server-clipboard.py --container

@@ -247,7 +247,8 @@ where
     }
 }
 
-fn build_profile(
+/// Validate an in-memory profile received through a trusted storage or API adapter.
+pub fn build_profile(
     id: ProfileId,
     input: ProfileInput,
 ) -> Result<ConnectionProfile, ApplicationError> {

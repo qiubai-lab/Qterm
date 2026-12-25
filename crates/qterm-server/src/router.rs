@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
 };
 use std::sync::Arc;
-use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 
 pub fn router(state: Arc<ServerState>) -> Router {
     let protected=Router::new()
@@ -119,13 +119,38 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(),crate::verification::serve))
         .route_layer(middleware::from_fn_with_state(state.clone(),auth::guard));
     Router::new()
-        .route("/healthz",get(||async{"ok"}))
-        .nest("/api/v1",protected.route("/login",post(auth::login).layer(middleware::from_fn_with_state(state.clone(),crate::verification::serve))).route("/access/resume",post(crate::access_transport::resume)).route("/access/takeover",post(crate::access_transport::takeover)))
-        .fallback_service(ServeDir::new(&state.config.assets).append_index_html_on_directories(true))
-        .layer(DefaultBodyLimit::max(4*1024*1024))
-        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
-        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
-        .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")))
-        .layer(middleware::from_fn_with_state(state.clone(), crate::access_log::transport::observe))
+        .route("/healthz", get(|| async { "ok" }))
+        .nest(
+            "/api/v1",
+            protected
+                .route(
+                    "/login",
+                    post(auth::login).layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        crate::verification::serve,
+                    )),
+                )
+                .route("/access/resume", post(crate::access_transport::resume))
+                .route("/access/takeover", post(crate::access_transport::takeover)),
+        )
+        .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+            ),
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::access_log::transport::observe,
+        ))
         .with_state(state)
 }

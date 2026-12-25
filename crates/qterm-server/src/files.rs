@@ -35,20 +35,16 @@ pub async fn list(
         .sessions
         .list_directory(&input.session_id, remote_path(input.path)?)
         .await?;
-    Ok(Json(
-        json!({"path":listing.path,"entries":listing.entries.into_iter().map(|e|json!({"name":e.name,"path":e.path,"isDirectory":e.is_directory,"isSymlink":e.is_symlink,"size":e.size,"modifiedAt":e.modified_at,"permissionMode":e.permission_mode})).collect::<Vec<_>>()}),
-    ))
+    Ok(Json(json!(qterm_protocol::files::Directory::from(listing))))
 }
 fn document(value: FileDocument) -> Result<Value> {
-    let size = value.bytes.len();
-    let text = String::from_utf8(value.bytes).map_err(|_| {
-        ApiError::new(
+    Ok(json!(
+        qterm_protocol::files::Text::try_from(value).map_err(|_| ApiError::new(
             axum::http::StatusCode::BAD_REQUEST,
             "fileNotUtf8",
-            "文件不是 UTF-8 文本",
-        )
-    })?;
-    Ok(json!({"content":text,"size":size,"revision":value.revision,"modifiedAt":value.modified_at}))
+            "文件不是 UTF-8 文本"
+        ))?
+    ))
 }
 pub async fn read(
     State(state): State<Arc<ServerState>>,

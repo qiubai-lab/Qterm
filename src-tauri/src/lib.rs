@@ -242,13 +242,7 @@ pub fn run() {
                 resolve_active_configuration(&configuration_repository, &default_configuration);
             let paths = DataPaths::from_root(active_configuration.path().to_path_buf());
             paths.initialize()?;
-            app.manage(infrastructure::web::WebHost::new(paths.cache.join("web-profiles")));
-            app.manage(commands::web_tabs::WebTabState::new(
-                infrastructure::persistence::json_web_tabs::JsonWebTabs::new(paths.cache.join("web-tabs/sessions.json")),
-            ));
-            app.manage(commands::web_library::WebLibraryState::new(
-                infrastructure::persistence::json_web_library::JsonWebLibrary::new(paths.device.join("web-library.json")),
-            ));
+            app.manage(qterm_core::infrastructure::persistence::directory_lease::DirectoryLease::acquire(&paths.root)?);
             infrastructure::persistence::configuration_merge::FileConfigurationMergeStorage::recover(&paths.root).map_err(std::io::Error::other)?;
             let credential_vault = JsonCredentialVault::new(paths.credentials.clone());
             app.manage(ConfigurationMergeState::new(paths.root.clone(), credential_vault.clone()));
@@ -282,7 +276,7 @@ pub fn run() {
             app.manage(GitState::new(SystemGitExecutor::discover()));
             Ok(())
         })
-        .invoke_handler(infrastructure::web::trusted_handler(tauri::generate_handler![
+        .invoke_handler(infrastructure::trusted_handler(tauri::generate_handler![
             commands::remote_runtime::remote_runtime_connect,
             commands::remote_clipboard::remote_runtime_clipboard,
             commands::remote_drop::remote_runtime_drop,
@@ -293,9 +287,6 @@ pub fn run() {
             commands::remote_download::remote_download_write,
             commands::remote_download::remote_download_finish,
             commands::remote_download::remote_download_cancel,
-                commands::web::web_supported, commands::web::web_open, commands::web::web_accept_popup, commands::web::web_reject_popup, commands::web::web_close, commands::web::web_sync, commands::web::web_action, commands::web::web_metrics, commands::web::web_snapshot, commands::web::web_clear_data,
-            commands::web_library::web_library,
-            commands::web_tabs::web_tab_cache,
             configuration_merge_select, configuration_merge_preview, configuration_merge_commit, configuration_merge_cancel, configuration_merge_unlock_source,
             browser_proxy_list,
             browser_proxy_launch,

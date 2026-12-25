@@ -47,12 +47,11 @@ impl SshSessionManager {
         if entry.state() != SessionState::Connected {
             return Err(TerminalStagingError::SessionNotConnected);
         }
-        if entry.has_clipboard_uploads() {
-            return Err(TerminalStagingError::UploadFailed);
-        }
         let upload_id = Uuid::new_v4().to_string();
         let (cancel_sender, cancel) = oneshot::channel();
-        entry.register_clipboard_upload(upload_id.clone(), cancel_sender);
+        if !entry.try_register_clipboard_upload(upload_id.clone(), cancel_sender) {
+            return Err(TerminalStagingError::UploadFailed);
+        }
         let cleanup_paths = sources
             .iter()
             .filter(|source| source.cleanup_after)

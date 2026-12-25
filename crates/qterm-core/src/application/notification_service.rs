@@ -50,24 +50,33 @@ impl<R: NotificationSettingsRepository> NotificationService<R> {
             return Ok(());
         }
         self.last_sent = Some(now);
-        let title = clean(&message.title, 128);
-        let body = if self.body_enabled().unwrap_or(false) {
-            clean(&message.body, 1024)
+        native.send_attention(&attention_message(
+            &message.title,
+            &message.body,
+            self.body_enabled().unwrap_or(false),
+        ))
+    }
+}
+
+/// Shared display policy, also used by the GPUI notification adapter.
+pub fn attention_message(title: &str, body: &str, show_content: bool) -> NotificationMessage {
+    let title = clean(title, 128);
+    let body = if show_content {
+        clean(body, 1024)
+    } else {
+        String::new()
+    };
+    NotificationMessage {
+        title: if title.is_empty() {
+            "Qterm".into()
         } else {
-            String::new()
-        };
-        native.send_attention(&NotificationMessage {
-            title: if title.is_empty() {
-                "Qterm".into()
-            } else {
-                title
-            },
-            body: if body.is_empty() {
-                "终端程序需要你关注".into()
-            } else {
-                body
-            },
-        })
+            title
+        },
+        body: if body.is_empty() {
+            "终端程序需要你关注".into()
+        } else {
+            body
+        },
     }
 }
 

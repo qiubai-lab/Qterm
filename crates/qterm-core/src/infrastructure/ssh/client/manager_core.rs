@@ -11,6 +11,16 @@ impl SshSessionManager {
     }
 
     pub fn connect(self: &Arc<Self>, request: SessionConnectRequest, events: EventSink) -> String {
+        self.connect_with_output(request, events, None)
+    }
+
+    /// Use an asynchronous sink instead of the compatibility callback when supplied.
+    pub fn connect_with_output(
+        self: &Arc<Self>,
+        request: SessionConnectRequest,
+        events: EventSink,
+        output: Option<AsyncTerminalOutput>,
+    ) -> String {
         let id = Uuid::new_v4().to_string();
         let (cancel_sender, cancel_receiver) = oneshot::channel();
         let (control_sender, control_receiver) = mpsc::channel(128);
@@ -27,22 +37,7 @@ impl SshSessionManager {
             cancel_sender,
             control_sender,
         );
-        entry.browser_identity = request.profile_id.as_ref().map(|profile| {
-            crate::domain::web_storage::BrowserIdentity {
-                profile: profile.clone(),
-                route: request
-                    .route
-                    .iter()
-                    .map(|node| {
-                        (
-                            node.endpoint.host().to_owned(),
-                            node.endpoint.port(),
-                            node.username.clone(),
-                        )
-                    })
-                    .collect(),
-            }
-        });
+        entry.async_output = output;
         let entry = Arc::new(entry);
         entry.emit(SessionEvent::StateChanged(SessionState::Connecting));
         self.sessions

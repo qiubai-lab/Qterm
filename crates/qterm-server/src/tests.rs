@@ -14,7 +14,7 @@ pub(super) fn fixture() -> (tempfile::TempDir, Arc<ServerState>, String) {
         listen: "127.0.0.1:0".parse().unwrap(),
         origin: "http://localhost:1423".into(),
         data: dir.path().join("data"),
-        assets: dir.path().join("assets"),
+
         password_hash: String::new(),
         secure_cookie: false,
         trusted_proxies: vec![],
@@ -48,6 +48,45 @@ pub(super) async fn call(
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
 }
+#[tokio::test]
+async fn api_only_serves_no_workbench_even_with_stale_assets() {
+    let (dir, state, token) = fixture();
+    let old_root = dir.path().join("assets");
+    std::fs::create_dir_all(&old_root).unwrap();
+    std::fs::write(old_root.join("index.html"), "old-workbench").unwrap();
+    for path in [
+        "/",
+        "/index.html",
+        "/favicon.png",
+        "/assets/index.js",
+        "/api/v1/missing",
+    ] {
+        let response = router(state.clone())
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert!(
+            response.headers()["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .starts_with("default-src 'none'")
+        );
+    }
+    assert_eq!(
+        call(state.clone(), "", "GET", "/healthz", Value::Null)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (status, auth) = call(state, &token, "GET", "/api/v1/auth", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(auth["protocolVersion"], 1);
+    assert_eq!(auth["runtime"], "web-server");
+}
+
 #[tokio::test]
 async fn unauthenticated_requests_and_cross_origin_mutations_are_rejected() {
     let (_dir, state, token) = fixture();
@@ -152,7 +191,7 @@ fn data_root_is_exclusive() {
         listen: "127.0.0.1:0".parse().unwrap(),
         origin: state.config.origin.clone(),
         data: state.config.data.clone(),
-        assets: state.config.assets.clone(),
+
         password_hash: String::new(),
         secure_cookie: false,
         trusted_proxies: vec![],
@@ -186,7 +225,7 @@ async fn login_checks_password_and_sets_an_http_only_cookie() {
         listen: "127.0.0.1:0".parse().unwrap(),
         origin: "http://localhost:1423".into(),
         data: dir.path().join("data"),
-        assets: dir.path().join("assets"),
+
         password_hash: hash,
         secure_cookie: false,
         trusted_proxies: vec![],

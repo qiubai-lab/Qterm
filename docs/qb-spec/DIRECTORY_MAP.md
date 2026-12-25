@@ -4,7 +4,9 @@
 
 - `.agents/skills/`：负责 Qterm 项目级、可自动发现的 agent 工作流与稳定规范入口；不保存单次任务计划、运行时代码或重复的可执行配置。
 - `src/`：负责 React 展示、用户交互和 Tauri IPC 客户端；不读取私钥、不实现 SSH 规则，也不持久化敏感凭据。
-- `src-tauri/`：负责桌面运行时、应用用例、领域规则和基础设施适配器；不承载 React 页面状态。
+- `src-tauri/` 负责兼容桌面引导、IPC 和系统适配。核心用例在 `crates/qterm-core/`。
+- `desktop-gpui/` 是不依赖 WebView 的原生客户端工作区，具有独立工具链、锁文件和配置根。
+- `crates/` 是服务端与无窗口 Rust 模块的工作区。
 - `scripts/`：负责仓库级可测试命令入口、开发工具与站点构建验证，不承载应用业务、发布凭据或 shell 拼接。
 - `docs/qb-spec/`：负责长期产品上下文、需求规格和实施计划；不作为运行时代码或配置来源。
 - `.github/`：负责持续集成、依赖更新、桌面产物与静态产品站点构建发布自动化；不包含产品业务逻辑或发布凭据。
@@ -16,22 +18,9 @@
 - `Makefile`：开发命令的薄入口，聚合 pnpm/Cargo 检查并提供帮助与参数转发；底层命令以 `package.json`、`scripts/tauri.mjs` 和 Cargo 为准，不复制 SDK/开发身份策略或自动发布。
 - `scripts/desktop-package.mjs`：标准包的宿主平台检查、格式选择、构建后本机安装编排；使用现有版本与 Tauri build，不生成特殊开发身份。`scripts/install-local.mjs`：macOS 应用标识/运行状态检查、签名校验、暂存替换与失败恢复；仅替换应用，不读取或修改 Qterm 用户配置。Windows/Linux 交由原生安装向导或系统包管理器。
 
-- `src-tauri/src/infrastructure/external_links.rs`：应用和原生 smoke 共用的 opener 插件配置，关闭全 WebView 自动点击拦截，保留可信主界面的显式外部打开能力；原生网页链接继续交由 Web Block 接管，不扩大客体权限。`native_popup_click_tests.rs` 覆盖真实鼠标点击、默认行为未被取消和客体 opener 拒绝。
+- `src-tauri/src/infrastructure/external_links.rs` 约束兼容桌面向系统浏览器打开经确认的链接。
 
-- `src-tauri/src/infrastructure/web/macos/`：Rust async C/JSON bridge 与稳定 WebKit store UUID；`native/Bridge.swift` 分派主线程命令，`Store.swift` 拥有环境/代理/分类清理，`Guest.swift` 拥有导航/事件/预览及普通页与弹出页共用的桌面 Edge UA，`NavigationGuard.swift` 限制重复主文档跳转并允许显式导航重试，`BrowserWebView.swift` 将标准编辑组合键与菜单所属的 Cmd+W 交回 AppKit，其他组合键保留 WebKit 分发；`Surface.swift` 拥有遮挡/输入/焦点，`Popups.swift` 拥有同步原生子页和异步接管。`Tunnel.swift` / `tunnel_script.mjs` 映射远程 HTTP/WS 回环地址并阻断未映射请求；`WebKitPolicy.m` 封装禁用远程 WebRTC 的受检 SPI；`domain/web_tunnel.rs` 定义固定别名规则，`macos/tunnel.rs` 仅改写 SOCKS 目标并继续经 SSH。`build_macos_web.rs` 编译链接 Swift/Objective-C 静态 adapter；`scripts/macos-web-smoke/` 用真实 WKWebView 验证路由/隔离/交互；`src-tauri/examples/macos_web_edit.rs` 在真实 Tauri 窗口中验证原生编辑快捷键及焦点边界，fixture 位于 `examples/support/web_edit_fixture.rs`；`scripts/macos-web-smoke/native-edit.mjs` 另接入真实 xterm 与生产剪贴板 adapter，验证终端原生粘贴和全选；客体无应用 IPC。
-- `src/lib/tauri/webCapabilities.ts`：React 挂载前读取后端本地/远程能力与隧道映射模式；`webModel.ts` 按目标控制入口，`WebBlock` / `WebBrowserPane` 显示地址映射兼容范围，不根据 UA 推断原生授权。
-- `src-tauri/src/infrastructure/web/macos/native/FileUpload.swift`：网页文件输入的原生选择窗口与一次性回调；随 guest 导航、隐藏、关闭或进程终止取消待选文件，不拥有网络上传或应用文件访问 IPC。
-- `src-tauri/src/infrastructure/web/windows_popups.rs`、`windows_popup_pending.rs`、`popup_lifecycle.rs`：网页原生新窗口事件、仅限 UI 线程的 COM deferral 和有界一次性请求、来源 guest/环境继承与异步子 WebView 接管；保留 POST/opener 语义，来源导航/关闭及超时释放请求，不向客体开放 IPC。`src/lib/tauri/webPopups.ts` 是窄传输边界，`src/web/webPopupEvents.ts` 按 guest 代次订阅和去重，`WebTabs` 拥有同 Block 新标签容量，`useWebBrowser` 在导航监听就绪后接管请求；native popup tests 覆盖真实环境与代理继承。
-- `src/workspace/WorkspaceTerminalLinkHost.tsx`、`useWebOpenController.ts`、`src/web/webLinkOrigin.ts`：终端链接来源快照、同工作区同目标浏览器复用与一次性新页命令；Provider 仅组合 controller，WebTabs 拥有标签和初始地址消费。普通 HTTP(S)/OSC 8 适配器报告实际来源 block，确认框提供内部/外部选择；内部跟随来源本地或 SSH 目标，外部委托共享系统浏览器边界，不持久化待打开 URL。
-- `src-tauri/src/infrastructure/web/target.rs`、`local_storage.rs`：显式本地/远程原生目标及本地独立存储目录；本地无需 SSH gateway/watchdog，远程身份验证和断线阻断保持不变。`WebNode.profileId === null` 唯一表示本地，已删除的远程配置不能降级为本地；历史/收藏使用独立保留 scope `local`，既有远程 UUID 数据兼容。`native_local_tests.rs` 通过隔离 HTTP/WebView2 fixture 验证真实本地生命周期与存储边界。
-- `src/web/WebBlock.tsx`、`WebBrowserPane.tsx`、`WebAddressBar.tsx`、`useWebTargetSwitch.ts`、`useWebBrowser.ts`、`webModel.ts`、`webSurfaceOcclusion.ts`、`webSurfaceFrame.ts`、`src/lib/tauri/web.ts`：Windows/macOS Web Block 复用终端头部与连接选择器，按 profile 挂载浏览状态、切换时卸载旧网页，按代次管理原生网页生命周期、原生焦点回传、地址/可见性、提示框裁剪及主题选中边框采样规则及 IPC façade；认证和目标切换复用独立 Network runtime，地址与浏览数据不进入 Workspace 持久化。`WebAddressBar` 管理地址草稿、回车/输入法提交、最近五条历史的键盘选择与固定槽位的加载/停止控件；`WebAddressHistory.tsx` 管理与地址栏对齐的浮层，明确标记其原生局部遮挡区域；`workspaceFocus` 在延迟激活时保留浏览器内部已取得的焦点。
-- `crates/qterm-core/src/domain/web.rs`、`commands/web.rs`、`infrastructure/web/`：网页协议边界、薄 IPC、Windows WebView2 独立环境/私有代理/原生视图生命周期，以及主界面专属应用命令授权；`windows_surface.rs` 负责原生焦点事件与提示框局部裁剪；`frame_raster.rs` 和 `windows_frame.rs` 负责透明边框像素与可穿透输入的原生覆盖层，移动边框不再裁剪网页。`windows-app.manifest` 通过 build.rs 链接到应用和原生测试，声明现代 Windows 子窗口合成兼容性。`windows_navigation.rs` 监听原生导航开始、SourceChanged 和完成并执行 Stop；`navigation_state.rs` 按导航 ID 管理加载状态与有效访问，覆盖单页路由、取消和过期完成事件。客体网页不拥有应用权限。
-- `crates/qterm-core/src/infrastructure/ssh/client/web_proxy.rs`：Web 专属临时 SOCKS5 listener 与 profile/session 绑定；复用转发 adapter 和 Network session 的连接与清理语义，不创建持久化规则。
-- `src/web/WebLibraryDialog.tsx`、`WebLibraryDrawerFrame.tsx`、`useWebLibraryDrawer.ts`、`useWebLibrary.ts`、`webLibraryStore.ts`、`src/lib/tauri/webLibrary.ts`：按连接隔离的访问历史和收藏 UI（共享 OverlayScrollArea 滚动条）、当前 Block 右侧抽屉与可中断进出/焦点生命周期、串行请求/多 Block 共享快照及薄 IPC；抽屉只裁剪所属原生网页，删除确认仍使用独立模态框；完成加载的客体事件记录访问，连接切换后忽略旧事件。
-- `src/web/WebFeedback.tsx`、`webFeedback.css`：网页底部固定高度状态栏，位于原生网页区域之外，显示加载状态、资源计数及加载耗时。`watchWebMetrics.ts` 拥有可见性/代次保护的串行采样；`infrastructure/web/metrics.rs` / `metrics_script.mjs` 只读取并校验文档级聚合统计，不保存资源地址或开放客体 IPC。`webScrollbarTheme.ts` 将终端色相转换为更深的不透明网页 palette。
-- `src-tauri/src/infrastructure/web/scrollbars.rs`、`scrollbar_script.mjs`：组合客体脚本并维护每文档唯一的样式/主题和 pagehide/pageshow 生命周期；`scrollbar_overlay.mjs` / `.css` 只增强 document scrolling element 的双轴零占位悬浮层，内部容器保持网站原样；`scrollbar_visibility.mjs` 独立读取作者的 viewport 隐藏策略，`scrollbar_geometry.mjs` 计算 viewport/RTL 几何，`scrollbar_interaction.mjs` 拥有滚动显隐、12px 热区、3→9px 展开、拖动捕获和收尾。DOM tests 与 `native_scrollbar_tests.rs` / `native_scrollbar_drag_tests.rs` 保护动态修复及真实鼠标操作；不添加客体 IPC 或持久化。
-- `src/web/webTabSessionStore.ts`、`src/workspace/workspaceSaveQueue.ts`、`useWorkspacePersistence.ts`、`src/lib/tauri/webTabs.ts`：按 block/连接校验的标签恢复投影、旧挂载写入失效、hydration 和工作区/标签串行保存及退出 flush；`WebTabs` 保留实时页面所有权，并按需挂载恢复的标签。`domain/web_tabs.rs`、`application/web_tab_service.rs`、`ports/web_tab_repository.rs`、`infrastructure/persistence/json_web_tabs.rs`、`commands/web_tabs.rs` 负责封闭恢复模型、有序用例、原子版本化 `cache/web-tabs/sessions.json` 与可信主界面 IPC。显式移除 block 清记录，普通组件卸载不清；连接环境站点数据独立保留。
-- `crates/qterm-core/src/domain/web_library.rs`、`application/web_library_service.rs`、`ports/web_library_repository.rs`、`infrastructure/persistence/json_web_library.rs`、`commands/web_library.rs`：历史去重/上限和收藏规则、串行事务、原子 JSON 存储及工作线程上的命令适配；文件由当前配置根注入为 `device/web-library.json`，不改变 Workspace schema 或客体网页权限。
+- `src/workspace/RetiredWebLeaf.tsx` 和原生面板占位负责兼容旧工作区，旧站点数据不导入、不删除。参阅[迁移说明](../browser-storage.md)。
 - `crates/qterm-core/src/infrastructure/persistence/json_workspace_repository/records.rs`：Workspace JSON records 与领域布局的转换，包含仅保存身份/profile 的 Web variant；原 repository 继续负责迁移、校验与原子读写。
 
 - `src/components/dialogs/configurationMerge/`、`src/lib/tauri/configurationMerge.ts`：系统设置中的配置合并流程；独立步骤栏、来源目录卡片、确认列表和密码解锁子弹窗由 feature controller 编排，包含类别依赖、自动预览与即时刷新通知；不读取配置文件或持有私钥材料。
@@ -69,9 +58,8 @@
 - `src/app/App.tsx`、`useBrowserContextMenuGuard.ts`：前端组合入口装配 App theme、Workspace provider、shell 与仅阻止 WebView 原生菜单的应用级 `contextmenu` 生命周期；不停止 feature 事件传播、不决定 Qterm 菜单内容，也不直接调用底层 SSH 库。
 - `src/workspace/WorkspaceTabStrip.tsx`、`WorkspaceTabMenu.tsx`、`WorkspaceBatchCloseDialog.tsx`、`workspaceClose.ts`：工作区右键菜单、左右/其他目标选择及一次性批量关闭确认；复用现有 closeSessions，reducer 原子移除并保留基准页，不持有新的会话状态。
 - `src/workspace/WorkspaceTabs.tsx`、`workspaceTabDeck.ts`、`useWorkspaceTabDeck.ts`、`useWorkspaceTabDrag.ts`：工作区导航、窄窗口堆叠几何、稳定悬停/键盘展开、可中断弹簧、可见区域拖拽；只拥有导航展示状态，复用 Workspace Context，不持久化堆叠状态。
-- `src/web/useWebTabCloseShortcut.ts`：仅活动可见浏览器的 Ctrl+W 主界面/原生 guest 路由与门禁；WebTabs 继续拥有选中标签、关闭回退和恢复投影，快捷键层不维护第二份标签状态。
-- `src/workspace/workspaceClose.ts`：Block 关闭资格和按类型确认文案的纯规则，供 reducer 与关闭编排共用；不操作会话或存储。`src/web/surface/nativeSurfaceCoordinator.ts` 同时从现有 surface 登记解析可见 guest 的 Block 归属；`web/windows_shortcuts.rs` 与 `web/macos/native/BlockCloseShortcut.swift` 转发可信原生关闭按键，不向客体页面开放 IPC。
-- `src-tauri/src/infrastructure/macos_menu.rs`、`src/lib/tauri/blockClose.ts`：macOS 原生菜单与主窗口定向 block/tab-close 事件的 transport/订阅生命周期；不直接断开会话或修改布局，关闭规则委托工作区快捷键 controller。`macos_menu/select_all.rs` 将主 WebView 中的终端全选交给可取消 DOM 事件，其余焦点回落 AppKit 响应链。
+- `src/workspace/workspaceClose.ts` 管理 Block 关闭资格与确认文案。`src/workspace/workspaceSaveQueue.ts` 串行提交工作区文档。
+- `src-tauri/src/infrastructure/macos_menu.rs`、`src/lib/tauri/blockClose.ts` 处理 macOS 菜单请求与当前面板关闭。
 - `src/workspace/useWorkspaceShortcuts.ts`：应用快捷键的捕获、弹窗/锁屏门禁和所有活动 Block 的关闭路由；复用 Shell 关闭确认与现有会话清理，不持有会话或持久化状态。
 - `src/workspace/WorkspaceStages.tsx`、`workspaceBlockContext.ts`：前台画布立即挂载、已访问画布保活及后台分批预热。面板订阅运行时和历史记录，标签选择由外层 Shell 管理。
 - `src/server/ServerRuntimeRestore.tsx`、`sessionInventory.ts`、`sessionStartQueue.ts`：按已挂载工作区恢复原有会话，同轮读取共享清单，锁定撤销旧读取，后台握手为当前工作区保留容量。
@@ -158,7 +146,8 @@
 - `crates/qterm-core/src/infrastructure/ssh/forwarding.rs`：本地 listener、SOCKS5 CONNECT、Remote target 路由、有界转发任务与 TCP/SSH 双向数据泵；第三方 channel 类型不得离开 infrastructure。
 - `crates/qterm-core/src/ports/profile_repository.rs`：应用层拥有的连接配置 repository 契约；不规定文件格式。
 - `crates/qterm-core/src/infrastructure/local/pty.rs`：本地 PTY 创建与进程 I/O owner；在 spawn 时解析一次性工作目录并对无效/失效路径回退到规范化 home，不解释远程 Shell 语法。普通 Shell 使用平台默认启动与原生 OSC 7 集成，不注入终端输入。
-- `src-tauri/src/infrastructure/clipboard.rs`：在阻塞工作线程读取原生 file list/text/RGBA；现有文件路径只生成 Rust 内部一次性来源，RGBA 校验后流式编码到 Qterm cache root 下私有 clipboard 目录的 UUID PNG，并仅清理过期受管图片；不向 WebView 返回图片资源或字节。
+- `desktop-gpui/clipboard/src/` 是原生桌面之间共享的系统剪贴板适配，负责读取文件、文本与 RGBA，以及受限 PNG 编码。
+- `desktop-gpui/xim/src/` 维护 X11 输入上下文的焦点代次和复位应答。`desktop-gpui/vendor/zed-xim/` 仅含带 MIT 许可的上游客户端适配，版本和差异记录见[适配说明](../../desktop-gpui/vendor/zed-xim/README.md)。
 - `crates/qterm-core/src/infrastructure/ssh/client.rs`、`client/manager_{core,control,files,ports}.rs`：稳定 `SshSessionManager` façade 与按核心会话、控制、文件/传输和端口转发分组的 manager 实现；不向 commands/application 泄漏 russh 或 SFTP 类型。
 - `crates/qterm-core/src/infrastructure/ssh/client/session.rs`、`session/{terminal,files,git}.rs`：route 建连 façade 与 Terminal、Files、Git purpose-specific runner；Git runner 通过同一 profile-owned session 执行固定 conflict detail/side/delete/stage，并仅为有界结果写回复用内部 SFTP 原子写语义，各用途对外能力仍独立，取消、task drop 和关闭语义仍由共享 manager/session ownership 约束。
 - `crates/qterm-core/src/infrastructure/ssh/client/git.rs`、`client/git/command.rs`：受限远端 Git action façade 与 SSH exec command runner；runner 按共享预算用 channel 活动刷新 idle deadline，保留总时长上限和输出边界，超时后发送 TERM/KILL 并关闭 channel，不向上层泄漏 russh 类型或接受任意命令。
@@ -208,69 +197,68 @@
 
 - `scripts/tauri-dev-runner.mjs`：macOS 开发 bundle 构造、完整 ad-hoc 签名及进程启动；签名 identity 与 Info.dev.plist 一致，保证原生通知服务识别真实应用身份。
 
-- `src/workspace/WorkspaceUtilityRail.tsx`：共享桌面与 Demo 的工具项名称、图标、顺序及布局；桌面注入操作和状态，Demo 仅为文件、网络、Git 和终端传入 controls，其余禁用并提示尚未开放。该组件不拥有工具业务逻辑。
-- `src/workspace/WorkspaceToolRail.tsx`：桌面工具栏的 Block 打开入口，组合文件、网络、Git、终端和本地浏览器操作及浏览器能力判断；复用 Workspace action，不拥有弹窗、锁定、会话或持久化状态。
+- `src/workspace/WorkspaceUtilityRail.tsx` 定义兼容桌面和 Demo 共享的工具名称、图标、顺序及布局。
+- `src/workspace/WorkspaceToolRail.tsx` 组合文件、网络、Git 和终端的操作入口。
 
 - `crates/qterm-core/src/infrastructure/ssh/client/tests/connect_fixture.rs`：SSH 测试共用的终端/辅助会话请求 fixture，默认不启用任一 Shell 注入协议。
 
-- `src/web/webSurfacePanels.ts`、`webSurfaceOcclusion.ts` 与 `src-tauri/src/infrastructure/web/surface_raster.rs`：消费公共弹层测量，生成局部裁剪与圆角、reveal、父级裁切、主题描边；复用 windows_frame 的鼠标穿透窗口合成抗锯齿边缘，不拥有导航或 guest 权限。超过 64 个区域或 8 个边缘面板时由协调器完整覆盖，禁止截断部分弹层。
-- `navigation_state.rs` / `windows_navigation.rs` 同步成功页面的原生 title；`domain/web_library.rs` 负责有界标题文本与不改变访问顺序的元数据更新，旧历史/收藏在再次访问时补正标题。
+- `src/components/tabDeck.ts` 管工作区标签的叠放几何与弹簧步进。
 
-- `src/web/WebTabs.tsx`：浏览器页面挂载/选中/关闭与每个 block 最多 10 个标签；`WebTabStrip.tsx`、`WebTabButton.tsx`、`webTabs.css` 负责紧凑 header 与溢出标题提示，`webTabDeck.ts` / `useWebTabDeck.ts` / `webTabDeck.css` 负责窄宽度叠放、预览弹簧和滚动；标签列表不进入 Workspace 持久化。`WebDataPopover.tsx` / `webDataPopover.css` 负责地址框内的连接级选择性清理入口和反馈，原生页只接收聚合状态。
-- `domain/web_storage.rs`、`infrastructure/web/profile_storage.rs` / `profile_gateway.rs` / `lifecycle.rs`：连接与认证路由身份、原生保护模式扩展点、cache/web-profiles 持久目录、稳定 loopback 代理入口和 SSH 所有者引用；跨 block 共享环境，页面独立生命周期，不持久化浏览器令牌到配置。`clear_data.rs` / `windows_data.rs` 负责串行暂停/恢复同环境页面及 WebView2 分类清理。未来主密码迁移边界见 `docs/browser-storage.md`。
+- `src/components/TabActionMenu.tsx` 与 `tabActionMenu.css` 管工作区操作菜单、视口约束、键盘及关闭交互。
 
-- `src/components/tabDeck.ts`：主工作区与网页标签共用的纯叠放几何与临界阻尼弹簧步进；各自 feature 拥有测量、预览意图和 DOM 绘制，页面/工作区生命周期不进入共享模型。
-
-- `src/components/TabActionMenu.tsx` / `tabActionMenu.css`：工作区与网页标签共享的操作菜单、视口约束与键盘/外部关闭交互，原生兼容外观委派公共 overlays 层；`src/web/useWebTabMenu.ts` 负责右键意图、折叠锚点与原生页面聚焦关闭；`webTabClose.ts` 负责当前 block 的关闭范围和活动页回退，不操作 SSH 会话、缓存或其他 block。
-
-- `src/components/useNativeWebDismiss.ts`：保留标签菜单、主机概要和连接选择器的原生聚焦关闭兼容订阅，不拥有绘制策略、不夺回网页焦点。`src/workspace/terminalTargetModel.ts` 负责连接选择器的最近连接、分组与搜索列表派生。
-- `src/components/overlays/overlayRegistry.ts` / `nativeOverlay.css`：全应用浮层的声明式绘制契约 `data-app-overlay="floating|modal|transition"`、DOM 生命周期登记、实际绘制测量及公共不透明外壳；ARIA role 不决定原生可见性。`nativeInteraction.ts` 将原生交互定位到所属 DOM surface，复用业务外部 pointerdown 关闭逻辑；`overlayContract.test.ts` 检查 JSX menu/dialog/tooltip 入口没有漏接公共契约。
+- `src/components/overlays/overlayRegistry.ts` 与 `nativeOverlay.css` 负责兼容桌面的弹层声明与绘制。
 - `src/components/hoverTooltip.css`：统一所有 hover 气泡的 `data-overlay-motion="hover"` 契约，按连接状态节点参照执行 130ms/3px 入场、移出立即卸载与减少动态效果。按钮/文本/协议等组件只拥有内容、定位和 hover/focus 生命周期；移除各业务自己的缩放动画和退场计时器，源码接入检查要求所有 tooltip 使用公共动效。
-- `src/web/surface/nativeSurfaceCoordinator.ts`：唯一原生表面帧循环，共享弹层、选中边框和主题测量，按交集选择局部裁剪或完整覆盖；`surfaceSync.ts` 拥有串行 IPC、最新意图合并、文档/尺寸代次与取消，`surfaceCover.ts` 拥有短期预览 DOM 和解码/绘制时序。`useWebBrowser.ts` 只接入 guest 生命周期、页面事件和表面注册；锁屏/隐藏/卸载清除预览，不新增持久化状态。
-- `src-tauri/src/infrastructure/web/snapshot.rs` / `windows_snapshot.rs`：验证 guest/连接可见性，执行 1.5 秒、16 Mi 像素/16 MiB PNG 上限的内存预览；`windows_surface.rs` 负责原生输入阻断、焦点交还与空 region 覆盖，保留可见的 WebView2 compositor；`windows_interaction.rs` 只转发已聚焦且可交互 guest 的固定交互通知，不增加客体 IPC 权限。`native_modal_tests.rs` 在隔离 WebView2 fixture 中验证覆盖/恢复、快照和输入状态。
 
-- `src/workspace/useLayoutInteractions.ts`：工作区 Block 拖放与分隔线指针捕获、几何命中、取消和实时比例 owner；不依赖原生网页上的 DOM hit-test。`LayoutDragOverlay.tsx` 统一所有 leaf 的落点预览与拖拽标签，声明 transition 交给现有 native surface 快照桥接；不把拖拽转换为页面不可见。`LayoutView.tsx` 只组合稳定 block 实例。
-- `src/web/WebBlock.tsx` 的左右/上下分屏入口通过 `openWeb.direction` 创建同连接空白浏览器；`reducer.ts` 保持既有默认水平方向和旧 leaf 身份。网页标签按钮独立处理输入，标签栏空白处允许发起整个 Block 的拖动；不跨 Block 移交单个网页实例。
+- `src/workspace/useLayoutInteractions.ts` 管理工作区 Block 拖放、指针捕获、几何命中与实时比例。
 
-## Web Server runtime
+## 原生桌面
+
+- `desktop-gpui/app/src/main.rs` 与 `platform/` 是窗口、平台菜单、启动路径、独立身份和窗口恢复的入口。`workbench.rs` 管理本机及远程环境的可见性和任务所有权。
+- `app/src/workspace/` 维护 v10 布局树、拖放与有序保存。`layout.rs` 处理分隔条、标签与工作区工具轨。`theme.rs`、`icons.rs`、`ui.rs` 统一视觉规则。
+- `app/src/terminal/` 处理绘制、输入、鼠标、选区、剪贴板和搜索。`ime.rs` 与 `keys.rs` 负责输入法及键盘路由。`dialogs/`、`profiles/`、`vault.rs`、`settings.rs`、`configuration.rs` 负责表单和异步用例交互。
+- `app/src/panels/` 实现 Files、编辑器、预览、Git 与网络。`app/src/servers/` 负责服务环境、登录、工作区同步、会话清单、访问日志与服务地址管理。
+- `runtime/src/host.rs` 持有本机依赖和目录锁。`session/` 与 `transport.rs` 提供有界输入输出、代次、状态和退出。`remote.rs` 负责远程会话附着、恢复和流控。`tools/`、`account/`、`paste.rs` 分离本机与服务器操作。`servers.rs` 只保存显式添加的名称与来源。
+- `crates/qterm-terminal/` 是桌面、服务和远程查看器共用的无窗口引擎。`crates/qterm-client/` 实现原生 HTTP、WebSocket、凭证生命周期、取消、终端与文件传输。
+- `scripts/terminal-oracle.mjs`、`scripts/gpui-benchmark.py`、`scripts/test-gpui-migration.py` 覆盖协议、性能与旧版兼容。`scripts/package-gpui.py` 和 `.github/workflows/gpui.yml` 只生成独立候选包。
+- [原生验收记录](evidence/QB-20261224-gpui-terminal/README.md) 收录分阶段状态、复测步骤、窗口截图和性能原始数据。`scripts/test-gpui-x11.py` 在隔离环境检查剪贴板及通知，Windows 对应的系统对话框和读屏树检查在 `scripts/test-gpui-picker.py` 和 `scripts/test-gpui-accessibility.ps1`。
+
+## Remote API server
 
 - `crates/qterm-core`: headless business rules, ports, SSH/SFTP/Git and persistence shared by desktop and server. Desktop retains Tauri commands and native adapters.
 - `crates/qterm-protocol`: common profile, workspace, session event and error contracts; no framework dependency.
-- `crates/qterm-server`: HTTP/WebSocket composition, login/session ownership, process configuration, data lock and bounded transfer staging.
-- `crates/qterm-server/src/access_log/`: Web access/security event model, bounded asynchronous journal, JSONL rotation/retention and authenticated cursor queries. `transport.rs` maps request outcomes and trusted-proxy metadata; presence sockets and vault timeout supply lifecycle events. Never receives credentials or request bodies.
-- `src/server/accessLog/`: Web-only title-bar entry, filtered/paginated event list and separate nested detail dialog. `clientInfo.ts` parses reported desktop/browser metadata for compact labels and details without changing historical journal records. `useAccessLog` owns cancellation and stale-result protection; workbench suspension clears both dialogs. Uses shared dialog, scrollbar and theme tokens.
+- `crates/qterm-server` 提供 `/healthz` 与 `/api/v1/` 的 HTTP/WebSocket 接口、访问控制、进程配置与数据目录互斥。未知路径返回 404。
+- `crates/qterm-server/src/access_log/`: API access/security event model, bounded asynchronous journal, JSONL rotation/retention and authenticated cursor queries. `transport.rs` maps request outcomes and trusted-proxy metadata; presence sockets and vault timeout supply lifecycle events. Never receives credentials or request bodies.
+- `src/server/accessLog/` 是兼容桌面远程环境中的访问日志、过滤分页和详情界面。
 - `crates/qterm-server/src/login_password.rs`: bounded deployment password-file loading, plaintext-to-Argon2id conversion and supplied hash validation; shared by startup configuration and the optional hash CLI, without rewriting source secrets.
-- `src/server`: authentication entry and browser service adapters; mounts the same WorkspaceShell, dialogs, xterm and Files components as desktop. `server.css` only styles login.
+- `src/server/` 由兼容桌面的远程成员入口调用，组合登录、权限状态和服务适配器。`vitest.remote.config.ts` 保留适配层测试。
 - `src/server/services/vaultStatusObserver.ts` / `vaultStatus.ts`: `/access` vault event baseline, monotonic revision filtering, reconnect reconciliation and one-shot HTTP fallback; initial state never becomes a lock event. `crates/qterm-server/src/vault_events.rs` observes lifecycle transitions independently of access revocation.
 - `src/git/useGitSnapshotRefresh.ts`: visible-pane subscription lifecycle and deferred invalidation reads; desktop retains its focus/15-second refresh policy. `src/server/gitObservationTransport.ts` multiplexes owner-authenticated Git subscriptions, shares HTTP cache reads, and stops/reconnects with data access.
 - `crates/qterm-server/src/git_events_socket.rs` / `git_observation.rs`: authenticated Git invalidations and owner-scoped cached snapshots. `git_observation_worker.rs` shares one sampler per subscribed target; `git_local_watch.rs` watches local worktree/Git metadata, including linked worktrees. Last unsubscribe releases the worker and native watcher.
 - `src/lib/randomId.ts`: UUID v4 using native randomUUID or cryptographic getRandomValues for HTTP; shared by page identities, workspace IDs and browser operations.
 - `crates/qterm-server/src/config.rs`: exact public-origin validation and explicit remote HTTP opt-in; authentication still enforces the configured origin.
-- `vite.web.config.ts`, `web/index.html`: explicit real-browser build, independent of desktop and demo.
 
-- `src/workspace/WorkspaceChrome.tsx`: shared workspace header; browser logout occupies the native control area.
+- `src/workspace/WorkspaceChrome.tsx` 管理兼容桌面共享的工作区顶栏和环境操作。
 - `src/workspace/useWindowTitlebar.ts`: desktop drag threshold, stationary double-click maximize/restore, interactive-target exclusion and gesture cleanup, shared by workspace and remote authentication screens.
 - `crates/qterm-server/src/local_socket.rs` / `socket_io.rs`: local PTY admission and shared bounded SSH/local WebSocket transport; logout closes browser transports while retained runtime processes keep running.
 - `crates/qterm-server/src/local_files.rs` / `settings.rs` / `credential_management.rs`: service-account files, persistent settings and shared credential workflows exposed through narrow authenticated routes.
 - `crates/qterm-core/src/application/local_file_listing.rs`: shared desktop/server local directory listing.
-- `scripts/test-server-local.py`: native and container local PTY/file/lifecycle acceptance; Web runtime CI targets Linux AMD64 only, with native and container acceptance.
+- `scripts/test-server-local.py`: native and container local PTY/file/lifecycle acceptance; 远程 runtime CI targets Linux AMD64 only, with native and container acceptance.
 - `scripts/install-server.sh`：Linux AMD64 的管道式 GHCR 安装入口，创建独立部署目录、16 位随机密码和 Compose 配置，等待健康后输出说明；拒绝覆盖旧目录。`install-server.node-test.mjs` 保护管道输入、权限、配置一致性和失败保留语义。
 - `Dockerfile`、`compose.yaml`、`scripts/server-container-entrypoint.sh` / `server-container-healthcheck.sh`：精简 Ubuntu/root 运行镜像、host 网络、随监听地址变化的健康检查与 `./data` 绑定目录中的持久化 HOME；`scripts/test-server-compose.py` / `server_container_runtime_checks.py` 验证精简运行依赖、apt、UID 切换和重建持久化。
-- `scripts/test-server-fixtures.py`: acceptance-client regressions for ConPTY cursor output, split WebSocket frames, output acknowledgements, and bounded timeout/error diagnostics; runs in the Linux Web runtime quality job.
+- `scripts/test-server-fixtures.py`: acceptance-client regressions for ConPTY cursor output, split WebSocket frames, output acknowledgements, and bounded timeout/error diagnostics; runs in the Linux 远程 runtime quality job.
 
-### Web 会话保留
+### 远程 会话保留
 
 - `crates/qterm-server/src/retained_session.rs`、`retained_socket.rs`：进程所有权、稳定 Block 标识、画面接入、写入控制权和输出流控。
-- `crates/qterm-server/src/screen_worker.rs`：画面组件重试和恢复编排；`screen_worker/process.rs` 拥有有界 stdio、覆盖写入的超时与脱敏诊断，`screen_worker/recovery.rs` 拥有仅内存的检查点、解析操作尾部及查询回复去重；相邻测试覆盖崩溃和错误隔离。`src/server/screen/` 拥有 headless-xterm 解析、快照和恢复，`scripts/build-server-screen.mjs` 打包。
-- `src/server/screen/mouseEncoding.mjs`：补全 headless 快照的鼠标编码状态，隔离固定 xterm 版本的内部状态读取，供浏览器接入与 worker 恢复共用。
+- `crates/qterm-server/src/screen_worker.rs` 及同名目录管理 Rust 画面子进程、限时管道、检查点与重放。`scripts/test-server-screen-recovery.py` 验证真实子进程退出恢复。`scripts/server-screen.node-test.mjs` 用旧版 xterm 客户端验证快照。
 - `workspace_runtime.rs`、`workspace_recovery.rs`：服务端工作区快照、版本化内存草稿、未保存布局中的会话找回。
-- `src/server/sessionTransport.ts`、`ServerRuntimeRestore.tsx`：浏览器接入、断线重连与已有 SSH/SFTP/Git/Network 会话及网络规则运行状态恢复；恢复批次不因普通文档更新中断，逐项使用最新目标映射，锁定/卸载取消，查询失败可重试。
+- `src/server/sessionTransport.ts`、`ServerRuntimeRestore.tsx`：兼容桌面接入、断线重连与已有 SSH/SFTP/Git/Network 会话及网络规则运行状态恢复；恢复批次不因普通文档更新中断，逐项使用最新目标映射，锁定/卸载取消，查询失败可重试。
 - `src/files/useRetainedFilePreview.ts`：文件预览/编辑草稿加载与顺序同步。
 - `scripts/test-server-retention.py`、`scripts/test-server-screen-recovery.py`、`scripts/server-screen.node-test.mjs`：真实 PTY 和屏幕状态恢复验收。
 
-### Web 独占接管
+### 远程 独占接管
 
-- `verification.rs`、`verification_tests.rs`：Web 验证入口的每实例滑动窗口预算、统一失败响应与异步时间填充；由 `Auth` 持有，保护登录、共享主密码验证、恢复密钥与导入私钥口令。
+- `verification.rs`、`verification_tests.rs`：远程 验证入口的每实例滑动窗口预算、统一失败响应与异步时间填充；由 `Auth` 持有，保护登录、共享主密码验证、恢复密钥与导入私钥口令。
 
 - `crates/qterm-server/src/access.rs`、`access_tests.rs`：唯一页面访问所有者、限时确认票据、并发接管、恢复与心跳宽限；不拥有终端进程。
 - `access_lifecycle.rs`、`access_lifecycle_tests.rs`：登录、恢复、接管、页面连接建立/断开、退出与手动锁定的统一编排；与解锁共用 vault gate，原子发布锁状态，按所有者及连接标识屏蔽旧回调，幂等清理临时授权，不终止后台任务。
@@ -278,7 +266,7 @@
 - `src/server/useServerAccess.ts`、`accessIdentity.ts`、`accessPresence.ts`：页面身份、登录/恢复/确认生命周期与撤销后的重连停止；`AccessTakeoverDialog.tsx` 复用共享对话框；`AccessReplacedDialog.tsx` 区分断线重连、登录失效与接管原因，以不同标题图标阻断旧工作台交互；网络恢复自动返回，确认后回登录页并停止重连。
 - `scripts/test-server-takeover.py`：跨平台原生/容器接管验收，覆盖普通登录/接管/刷新/重连锁定、旧页面拒绝、旧连接关闭隔离与原终端、布局、草稿保留。
 
-### Web 文件、Git 与网络
+### 远程 文件、Git 与网络
 
 - `crates/qterm-protocol/src/git/{requests,results,tests}.rs`、`network.rs`：桌面 IPC 与服务端 HTTP 共享的闭合 DTO、领域映射和序列化回归；原生命令保持窄适配。
 - `crates/qterm-server/src/git.rs`、`git_remote.rs`：本地 Git 的有界阻塞任务与远端 Git 的会话授权；具体操作复用核心服务。
@@ -288,7 +276,7 @@
 - `src/remoteRuntime/droppedUpload.ts`：桌面连接远程服务时，由接收拖放的 Files 面板触发本机读取，消费主 WebView 本次拖入路径的一次性授权，按运行环境领取一次性文件引用。`src-tauri/src/infrastructure/remote_runtime/upload.rs` 负责拖放清单和流式 multipart 转发，文件内容从本机磁盘发送至已连接服务器。
 - `scripts/test-server-blocks.py`、`test-server-blocks-ssh.py`：原生/容器本地目录传输与 Git，真实 SSH 的 SFTP 目录、Git、三类 TCP 转发及重新登录后的原会话恢复验收。
 
-### Web 上传进度与终端剪贴板
+### 远程 上传进度与终端剪贴板
 
 - `src/server/uploadRequest.ts`：带页面凭证的 XHR 发送进度、目标写入进度轮询、取消与最终确认；由 Files 与终端粘贴共同使用。
 - `src/server/browserClipboard.ts`：浏览器文本剪贴板能力与权限失败处理；复制依次使用异步 API、用户手势内的选区复制，恢复焦点和选区，不向服务端发送内容。`src/terminal/useTerminalCopy.tsx` 拥有复制失败后的手动复制界面和过期请求保护；HTTP 菜单粘贴指引由 `TerminalContextMenu.tsx` 展示。
@@ -297,12 +285,12 @@
 - `transfer_lifecycle.rs` 的任务记录持有所有者绑定的目标字节进度；进度查询不隐式注册任务。
 - `scripts/test-server-clipboard.py`：本地/容器与真实 SSH 的文件粘贴、路径内容、进度、取消及会话隔离验收。
 
-### Web 终端锁恢复
+### 远程 终端锁恢复
 
 - `crates/qterm-server/src/access.rs`：登录会话内存中的终端锁标记；凭证库已初始化且非旧版时，普通登录、接管、resume 与 presence 重连均原子进入锁定状态，当前连接断开也锁定，撤销结束旧身份，不进入 Workspace 文件。`terminal_lock.rs` 提供受当前 owner 保护的读/锁/解锁端点，与凭证库使用同一 vault gate；`vault.rs` 共享主密码验证路径。
-- `src/workspace/useTerminalLock.ts`：桌面挂载期锁与可注入 Web 后端的恢复/操作状态，未知状态保持遮挡，丢失响应后重新确认；`useTerminalAutoLock.ts` 保留页面活动和空闲计时。`src/server/terminalLock.ts` 映射 HTTP、验证响应并切换浏览器数据准入；`ServerWorkbench` 在首次挂载工作区前确认锁状态，后续锁定保留草稿，组合锁屏与共享 `workbenchActivity`。桌面 `WorkspaceShell` 保留原挂载期锁行为。
+- `src/workspace/useTerminalLock.ts`：桌面挂载期锁与可注入 远程 后端的恢复/操作状态，未知状态保持遮挡，丢失响应后重新确认；`useTerminalAutoLock.ts` 保留页面活动和空闲计时。`src/server/terminalLock.ts` 映射 HTTP、验证响应并切换浏览器数据准入；`ServerWorkbench` 在首次挂载工作区前确认锁状态，后续锁定保留草稿，组合锁屏与共享 `workbenchActivity`。桌面 `WorkspaceShell` 保留原挂载期锁行为。
 
-- `src/server/dataAccess.ts`：Web 业务请求可撤销信号、暂停订阅与控制请求白名单；`http.ts`、`uploadRequest.ts` 和 `sessionTransport.ts` 分别约束 HTTP、XHR 和数据 WebSocket，`accessPresence.ts` 保留访问存活及锁变更通知。`src/files/useFileLocationLoad.ts` 在工作台恢复后同步当前目录，不卸载编辑草稿。
+- `src/server/dataAccess.ts`：远程 业务请求可撤销信号、暂停订阅与控制请求白名单；`http.ts`、`uploadRequest.ts` 和 `sessionTransport.ts` 分别约束 HTTP、XHR 和数据 WebSocket，`accessPresence.ts` 保留访问存活及锁变更通知。`src/files/useFileLocationLoad.ts` 在工作台恢复后同步当前目录，不卸载编辑草稿。
 - `crates/qterm-server/src/data_access.rs`：服务端工作台锁的业务准入与流撤销；`auth.rs` 完成身份校验后委托，`retained_socket.rs` 每个数据视图使用独立 permit，`transfer_lifecycle.rs` 防止旧传输跨锁继续。后台 PTY/SSH/SFTP/Network 生命周期不由该模块终止。
 
 ### Desktop remote runtime
@@ -324,4 +312,4 @@
 
 - `src/workspace/BlockNotice.tsx`：终端、Files、Git、Network 共用的错误提示与旧主机密钥清理确认，显示实际失败节点的新旧指纹；清理成功后走原认证建连流程。
 - `application/host_key_service.rs`、`ports/known_host_repository.rs`、`infrastructure/persistence/json_known_host_repository.rs`：按 endpoint 与预期旧指纹原子删除信任记录，拒绝过期确认；下一次建连仍需确认新密钥。
-- `qterm-protocol/src/sessions.rs` 的 `ForgetHostKeyDto`、桌面 `session_forget_host_key` 和 Web `/host-keys/forget`：复用同一清理契约与现有认证/终端锁边界。
+- `qterm-protocol/src/sessions.rs` 的 `ForgetHostKeyDto`、桌面 `session_forget_host_key` 和 远程 `/host-keys/forget`：复用同一清理契约与现有认证/终端锁边界。

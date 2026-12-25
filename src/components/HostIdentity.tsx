@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { ThemedTooltipButton } from "./ThemedTooltipButton";
-import { useNativeWebDismiss } from "./useNativeWebDismiss";
 
 export interface HostIdentitySummary {
   name: string;
@@ -36,7 +35,6 @@ export function HostIdentity({ profile, label = `${profile.username}@${profile.h
   const popoverRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const endpoint = `${profile.username}@${profile.host}:${profile.port}`;
-  useNativeWebDismiss(open, () => setOpen(false));
 
   const updatePosition = useCallback(() => {
     const trigger = triggerRef.current;

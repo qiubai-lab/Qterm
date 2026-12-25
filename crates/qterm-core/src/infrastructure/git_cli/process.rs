@@ -44,7 +44,17 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+        // GUI executables have no parent console. Git only uses pipes here,
+        // including when several status commands run at the same time.
+        command.creation_flags(CREATE_NO_WINDOW.0);
+    }
+    let mut child = command
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")

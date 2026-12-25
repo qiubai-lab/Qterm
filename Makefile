@@ -7,9 +7,10 @@ SHELL := /bin/sh
 
 PNPM ?= pnpm
 CARGO ?= cargo
+PYTHON ?= python3
 ARGS ?=
 QTERM_LISTEN ?= 127.0.0.1:8080
-QTERM_PUBLIC_ORIGIN ?= http://localhost:1423
+QTERM_PUBLIC_ORIGIN ?= http://127.0.0.1:8080
 QTERM_PASSWORD_FILE ?= $(if $(QTERM_PASSWORD_HASH_FILE),,$(CURDIR)/.server-secrets/password)
 QTERM_DATA_DIR ?= $(CURDIR)/.server-data
 
@@ -18,7 +19,7 @@ QTERM_DATA_DIR ?= $(CURDIR)/.server-data
         test test-web test-unit test-rust test-watch fmt fmt-check lint-rust \
         build-site preview-site test-demo check-site audit-rust \
         package-macos package-windows package-linux install-local \
-        dev-server dev-server-web server-password
+        dev-server server-password dev-gpui check-gpui package-gpui check-server package-server
 
 help: ## Show available commands
 	@awk 'BEGIN { print "Qterm development commands:\n" } /^[a-zA-Z0-9_-]+:.*## / { split($$0, parts, "## "); sub(/:.*/, "", parts[1]); printf "  make %-16s %s\n", parts[1], parts[2] } END { print "\nPass extra arguments to supported targets with ARGS=\"...\"; see docs/DEVELOPMENT.md." }' Makefile
@@ -26,20 +27,36 @@ help: ## Show available commands
 install: ## Install pinned frontend dependencies
 	$(PNPM) install --frozen-lockfile
 
+dev-gpui: ## Run the native GPUI client using its own pinned toolchain
+	cd desktop-gpui && $(CARGO) run --locked -p qterm-desktop -- $(ARGS)
+
+check-gpui: ## Check the native desktop without installing JS dependencies
+	cd desktop-gpui && $(CARGO) fmt --all -- --check
+	cd desktop-gpui && $(CARGO) clippy --workspace --all-features --all-targets --locked -- -D warnings
+	cd desktop-gpui && $(CARGO) test --workspace --all-features --all-targets --locked
+
+package-gpui: ## Pack an independent preview without publishing
+	$(PYTHON) scripts/package-gpui.py $(ARGS)
+
+package-server: ## Pack an independent x64 API-only test bundle
+	$(PYTHON) scripts/package-server.py $(ARGS)
+
+check-server: ## Check Rust API, core, protocol, terminal and native client
+	cd crates && $(CARGO) fmt --all -- --check
+	cd crates && $(CARGO) test --workspace --all-targets --all-features --locked
+	cd crates && $(CARGO) clippy --workspace --all-targets --all-features --locked -- -D warnings
+
 dev: ## Run the full Tauri desktop app (Qterm Dev)
 	$(PNPM) tauri dev $(ARGS)
 
 dev-web: ## Run only the browser UI, without native IPC
 	$(PNPM) dev $(ARGS)
 
-dev-server: build-server-screen ## Run the Web runtime backend (pair with dev-server-web)
+dev-server: ## Run the Qterm API server
 	QTERM_LISTEN="$(QTERM_LISTEN)" QTERM_PUBLIC_ORIGIN="$(QTERM_PUBLIC_ORIGIN)" \
 	QTERM_PASSWORD_FILE="$(QTERM_PASSWORD_FILE)" QTERM_PASSWORD_HASH_FILE="$(QTERM_PASSWORD_HASH_FILE)" \
 	QTERM_DATA_DIR="$(QTERM_DATA_DIR)" \
 	$(CARGO) run --manifest-path crates/Cargo.toml --locked -p qterm-server $(ARGS)
-
-dev-server-web: ## Run the Web runtime frontend at http://localhost:1423
-	$(PNPM) dev:web $(ARGS)
 
 server-password: ## Read a login password from stdin and print its Argon2id hash
 	@$(CARGO) run --manifest-path crates/Cargo.toml --locked -p qterm-server -- hash-password
@@ -126,7 +143,3 @@ check-site: ## Verify website build and desktop/demo asset isolation
 audit-rust: ## Audit Rust dependencies (requires cargo-audit)
 	cd crates && $(CARGO) audit
 	cd src-tauri && $(CARGO) audit
-
-.PHONY: build-server-screen
-build-server-screen: ## Build the headless terminal state worker
-	$(PNPM) build:server-screen

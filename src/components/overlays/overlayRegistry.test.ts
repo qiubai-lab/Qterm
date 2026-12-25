@@ -1,8 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { measureAppOverlays, observeAppOverlays } from "./overlayRegistry";
-import { webSurfaceOcclusions } from "../../web/webSurfaceOcclusion";
-import { webSurfacePanels } from "../../web/webSurfacePanels";
-import { surfaceNeedsCover } from "../../web/surface/nativeSurfaceCoordinator";
 
 afterEach(() => { document.body.innerHTML = ""; vi.restoreAllMocks(); });
 function panel(kind = "floating", top = 20) {
@@ -28,22 +25,4 @@ it("tracks new and removed portals without rescanning the document on every fram
   expect(query).not.toHaveBeenCalled();
   element.remove(); await Promise.resolve(); expect(registry.measure()).toEqual([]);
   registry.dispose();
-});
-
-it("preserves every cutout and selects complete coverage rather than silently truncating the IPC budget", () => {
-  for (const top of [20, 220, 420]) panel("floating", top);
-  const rect = new DOMRect(0, 0, 800, 800), overlays = measureAppOverlays();
-  const cuts = webSurfaceOcclusions(rect, overlays), rims = webSurfacePanels(rect, overlays);
-  expect(cuts).toHaveLength(75);
-  expect(surfaceNeedsCover(rect, overlays, cuts.length, rims.length)).toBe(true);
-  expect(surfaceNeedsCover(rect, overlays, 25, 2)).toBe(false);
-});
-
-it("covers only surfaces intersecting a modal and keeps nested coverage until the last modal leaves", () => {
-  const first = panel("modal"), second = panel("modal", 50);
-  const rect = new DOMRect(0, 0, 800, 800);
-  expect(surfaceNeedsCover(new DOMRect(900, 0, 400, 400), measureAppOverlays(), 0, 0)).toBe(false);
-  expect(surfaceNeedsCover(rect, measureAppOverlays(), 0, 0)).toBe(true);
-  second.remove(); expect(surfaceNeedsCover(rect, measureAppOverlays(), 0, 0)).toBe(true);
-  first.remove(); expect(surfaceNeedsCover(rect, measureAppOverlays(), 0, 0)).toBe(false);
 });

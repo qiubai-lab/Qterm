@@ -1,14 +1,3 @@
-FROM node:24-bookworm-slim AS frontend
-WORKDIR /build
-RUN npm install --global pnpm@11.0.8
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN --mount=type=cache,id=qterm-pnpm-store,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
-COPY tsconfig*.json vite.web.config.ts ./
-COPY src ./src
-COPY web ./web
-COPY scripts/build-server-screen.mjs ./scripts/build-server-screen.mjs
-RUN pnpm build:web
-
 FROM rust:1.97.1-bookworm AS backend
 WORKDIR /build
 ARG CARGO_BUILD_JOBS=2
@@ -27,16 +16,13 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-
 RUN groupadd --gid 10001 qterm \
     && useradd --uid 10001 --gid 10001 --home-dir /data/users/qterm --shell /bin/bash --no-create-home qterm \
     && sed -i 's#^root:[^:]*:0:0:[^:]*:[^:]*:[^:]*$#root:x:0:0:root:/data/home:/bin/bash#' /etc/passwd \
-    && mkdir -p /data/home /data/users /app /opt/qterm/bin \
+    && mkdir -p /data/home /data/users \
     && install -d -o qterm -g qterm /data/users/qterm
 COPY --from=backend /build/qterm-server /usr/local/bin/qterm-server
-COPY --from=frontend /build/dist-web /app/public
-COPY --from=frontend /build/dist-server /app/runtime
-COPY --from=frontend /usr/local/bin/node /opt/qterm/bin/node
-ENV LANG=C.UTF-8 QTERM_NODE=/opt/qterm/bin/node QTERM_SCREEN_WORKER=/app/runtime/screen.mjs
+ENV LANG=C.UTF-8
 COPY --chmod=755 scripts/server-container-entrypoint.sh /usr/local/bin/qterm-server-entrypoint
 COPY --chmod=755 scripts/server-container-healthcheck.sh /usr/local/bin/qterm-server-healthcheck
-ENV HOME=/data/home QTERM_LISTEN=0.0.0.0:8080 QTERM_DATA_DIR=/data QTERM_ASSETS_DIR=/app/public
+ENV HOME=/data/home QTERM_LISTEN=0.0.0.0:8080 QTERM_DATA_DIR=/data
 USER root
 EXPOSE 8080
 VOLUME ["/data"]

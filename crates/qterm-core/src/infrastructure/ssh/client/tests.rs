@@ -59,6 +59,8 @@ mod connect_fixture;
 pub(super) use connect_fixture::connect_request;
 #[path = "tests/connection_policy.rs"]
 mod connection_policy;
+#[path = "tests/staging.rs"]
+mod staging;
 
 #[test]
 fn unknown_session_controls_are_rejected() {
@@ -798,28 +800,6 @@ async fn git_directory_listing_requires_a_connected_git_session_owned_by_the_pro
     ));
 }
 
-#[test]
-fn cancelled_staging_remains_active_until_the_worker_finishes() {
-    let (session_cancel, _session_cancel_receiver) = oneshot::channel();
-    let (control, _controls) = mpsc::channel(1);
-    let entry = SessionEntry::new(
-        route_metadata("example.com", 22),
-        SessionPurpose::Terminal,
-        None,
-        Arc::new(|_| {}),
-        session_cancel,
-        control,
-    );
-    let (upload_cancel, mut upload_cancel_receiver) = oneshot::channel();
-    entry.register_clipboard_upload("task-1".into(), upload_cancel);
-
-    assert!(entry.cancel_clipboard_upload("task-1"));
-    assert!(entry.has_clipboard_uploads());
-    assert!(upload_cancel_receiver.try_recv().is_ok());
-    entry.finish_clipboard_upload("task-1");
-    assert!(!entry.has_clipboard_uploads());
-}
-
 #[tokio::test]
 async fn network_sessions_reject_rules_from_another_profile() {
     let directory = tempdir().expect("temp directory");
@@ -1390,7 +1370,7 @@ fn local_openssh_exercises_remote_git_init_stage_commit_fetch_track_branch_and_s
 }
 
 #[test]
-#[ignore = "requires local OpenSSH sshd and sftp-server executables"]
+#[ignore = "requires local OpenSSH sshd with internal-sftp and ssh-keygen"]
 fn local_openssh_exercises_terminal_transfer_and_file_editing() {
     let directory = tempdir().expect("temporary integration directory");
     let port = TcpListener::bind(("127.0.0.1", 0))
@@ -1411,7 +1391,7 @@ fn local_openssh_exercises_terminal_transfer_and_file_editing() {
     fs::write(
         &config,
         format!(
-            "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nPidFile {}\nAuthorizedKeysFile {}\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nLogLevel ERROR\nSubsystem sftp /usr/libexec/sftp-server\n",
+            "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nPidFile {}\nAuthorizedKeysFile {}\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nLogLevel ERROR\nSubsystem sftp internal-sftp\n",
             host_key.display(),
             directory.path().join("sshd.pid").display(),
             directory.path().join("authorized_keys").display(),

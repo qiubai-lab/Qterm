@@ -60,7 +60,7 @@ it("keeps the remote document mounted and confines verification to the terminal 
   const assertGated = () => {
     expect(documentFrame.closest(".terminal-block")).toBeVisible();
     const controls = within(screen.getByRole("complementary", {name: "工具"})).getAllByRole("button");
-    expect(controls).toHaveLength(10);
+    expect(controls).toHaveLength(9);
     controls.forEach(button => expect(button).toBeDisabled());
   };
   assertGated();

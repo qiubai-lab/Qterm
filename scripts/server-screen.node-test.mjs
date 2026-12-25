@@ -2,25 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { PendingSequence } from '../src/server/screen/pendingSequence.mjs';
 
-test('partial ANSI and UTF-8 prefixes survive reconnect without replaying completed sequences',()=>{
-  const parser=new PendingSequence();
-  const prefix=()=>Buffer.from(parser.snapshot(),'base64');
-  parser.feed(Buffer.from('old\x1b[31'));assert.equal(prefix().toString(),'\x1b[31');
-  parser.feed(Buffer.from('mred\x1b[0m'));assert.equal(prefix().length,0);
-  const bytes=Buffer.from('中');parser.feed(bytes.subarray(0,2));assert.deepEqual(prefix(),bytes.subarray(0,2));
-  parser.feed(bytes.subarray(2));assert.equal(prefix().length,0);
-  parser.feed(Buffer.from('\x1b]7;file:///work'));assert.equal(prefix().toString(),'\x1b]7;file:///work');
-  parser.feed(Buffer.from('\x1b\\'));assert.equal(prefix().length,0);
-  parser.feed(Buffer.from('\x1b]52;'+ 'a'.repeat(20000)));assert.ok(prefix().length<=4096);
-  parser.feed(Buffer.from('\x1b\\hello'));assert.equal(prefix().length,0);
+const executable = process.env.QTERM_TEST_BINARY ||
+  'crates/target/debug/qterm-server' + (process.platform === 'win32' ? '.exe' : '');
+
+async function start(t) {
+  const child = spawn(executable, ['screen-worker'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => child.kill());
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  assert.equal((await lines.next()).value, '');
+  assert.equal((await lines.next()).value, 'QTERM-SCREEN-1');
+  return { child, lines };
+}
+
+test("pending control strings survive reconnect and oversized input is drained", async t => {
+  const { child, lines } = await start(t);
+  async function request(op, data = "") {
+    child.stdin.write(JSON.stringify({op,id:"one",columns:80,rows:24,data:Buffer.from(data).toString("base64")})+"\n");
+    const reply = JSON.parse((await lines.next()).value);
+    assert.equal(reply.ok,true);
+    return reply;
+  }
+  await request("create");
+  await request("write", "done\x1b[31");
+  assert.equal(Buffer.from((await request("snapshot")).pending,"base64").toString(), "\x1b[31");
+  await request("write", "m\x1b]52;c;"+"x".repeat(1500000));
+  assert.ok((await request("snapshot")).pending.length < 32);
+  await request("write", "\x1b\\ok");
+  const snapshot = await request("snapshot");
+  assert.equal(snapshot.pending,"");
+  assert.match(snapshot.data,/ok/);
 });
 
 test('headless worker restores alternate screen, scrollback, cursor, pending input and handles queries offline',async t=>{
-  const child=spawn(process.execPath,['src/server/screen/worker.mjs'],{stdio:['pipe','pipe','inherit']});
-  t.after(()=>child.kill());
-  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const { child, lines } = await start(t);
   async function call(op,values={}){
     child.stdin.write(JSON.stringify({id:'first',op,...values})+'\n');
     const result=JSON.parse((await lines.next()).value);assert.equal(result.ok,true);return result;
@@ -45,9 +60,7 @@ test('headless worker restores alternate screen, scrollback, cursor, pending inp
 
 test('worker snapshots preserve mouse encoding across attach and worker recovery', async t => {
   const { default: headless } = await import('@xterm/headless/lib-headless/xterm-headless.js');
-  const child = spawn(process.execPath, ['src/server/screen/worker.mjs'], {stdio:['pipe','pipe','inherit']});
-  t.after(() => child.kill());
-  const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const { child, lines } = await start(t);
   async function call(op, values = {}) {
     child.stdin.write(JSON.stringify({id:'mouse',op,...values})+'\n');
     const result = JSON.parse((await lines.next()).value);
