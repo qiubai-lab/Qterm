@@ -1,9 +1,13 @@
 //! Tauri-faithful floating EnvironmentMenu (`src/remoteRuntime/EnvironmentMenu.tsx` + `runtimeMenu.css`).
-use crate::{theme::mono, ui::icon, workbench::Workbench};
+use crate::{
+    design::{Type, Typography, motion, opacity, radius, size, space},
+    theme::mono,
+    ui::icon,
+    workbench::Workbench,
+};
 use gpui::{prelude::*, *};
 use qterm_client::Access;
 use qterm_runtime::servers::Entry;
-use std::time::Duration;
 use uuid::Uuid;
 
 pub struct EnvMenu {
@@ -138,15 +142,15 @@ impl Workbench {
             .id("dialog")
             .role(Role::Dialog)
             .aria_label("切换运行环境")
-            .w(px(268.))
+            .w(px(244.))
             .max_h(relative(0.84))
             .overflow_hidden()
-            .p(px(5.))
-            .rounded(px(9.))
+            .p(px(size::MENU_PADDING))
+            .rounded(px(radius::LG))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
-            .shadow(t.floating_shadow())
+            .shadow(t.tooltip_shadow())
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -415,6 +419,8 @@ impl Workbench {
             ));
         card = card.child(actions);
 
+        let reduced = cx.reduce_motion();
+        let enter_duration = motion::duration(motion::POPOVER, reduced);
         div()
             .id("env-menu-backdrop")
             .absolute()
@@ -426,12 +432,16 @@ impl Workbench {
             .child(
                 div()
                     .absolute()
-                    .top(px(44.))
-                    .right(px(10.))
+                    .top(px(size::TITLEBAR + space::XS))
+                    .right(px(space::MD))
                     .child(card.with_animation(
                         "env-menu-in",
-                        Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
-                        |el, p| el.top(px(-4.0 * (1.0 - p))).opacity(0.45 + 0.55 * p),
+                        Animation::new(enter_duration).with_easing(ease_out_quint()),
+                        move |el, p| {
+                            let lift = if reduced { 0. } else { -3.0 * (1.0 - p) };
+                            el.top(px(lift))
+                                .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
+                        },
                     )),
             )
             .into_any_element()
@@ -449,20 +459,23 @@ impl Workbench {
         div()
             .id(id)
             .role(Role::Button)
-            .min_h(px(28.))
-            .px(px(7.))
-            .py(px(4.))
-            .rounded(px(5.))
+            .h(px(size::MENU_ROW))
+            .px(px(space::MD))
+            .rounded(px(radius::SM))
             .cursor_pointer()
             .hover(move |s| s.bg(rgb(if danger { t.danger_bg } else { t.hover })))
             .flex()
             .items_center()
             .gap(px(7.))
-            .text_size(px(10.))
+            .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
             .text_color(rgb(if danger { t.danger } else { t.text }))
-            .child(icon(glyph, 12., if danger { t.danger } else { t.icon }))
+            .child(icon(
+                glyph,
+                size::ICON_XS,
+                if danger { t.danger } else { t.icon },
+            ))
             .child(div().flex_1().min_w_0().truncate().child(label))
-            .child(icon("forward", 11., t.dim))
+            .child(icon("forward", size::ICON_XS, t.dim))
             .on_click(on_click)
     }
 }

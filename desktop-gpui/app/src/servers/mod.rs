@@ -1,13 +1,13 @@
 //! One independent workspace and one owner proof per origin. The visible
 //! environment is swapped, never copied into another environment's maps.
-mod admission;
+pub(crate) mod admission;
 mod book;
 mod catalog;
 mod disconnect;
 mod editor_view;
 pub mod env_menu;
 mod inventory;
-mod log;
+pub(crate) mod log;
 pub mod manager;
 mod manager_view;
 use crate::{

@@ -102,10 +102,13 @@ impl Workbench {
                     v.show(
                         Dialog::new("确认结束服务端会话？")
                             .description("对应终端进程或转发将停止，面板不会自动重启。")
-                            .action("back", "取消", |_, _, _, _| {})
-                            .action("disconnect", "结束会话", move |v, _, _, cx| {
-                                v.stop_retained(item, cx)
-                            }),
+                            .footer()
+                            .action("close", "取消", |_, _, _, _| {})
+                            .danger_filled_action(
+                                "disconnect",
+                                "结束会话",
+                                move |v, _, _, cx| v.stop_retained(item, cx),
+                            ),
                         cx,
                     )
                 })

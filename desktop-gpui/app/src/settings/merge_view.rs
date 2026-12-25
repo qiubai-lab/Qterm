@@ -7,7 +7,6 @@ use crate::{
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use std::time::Duration;
 
 pub(super) fn summary_pill(label: &'static str, count: usize, color: u32, t: Theme) -> Div {
     div()
@@ -112,6 +111,8 @@ impl Workbench {
             .child(body)
             .child(footer);
 
+        let enter_duration =
+            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
         div()
             .absolute()
             .inset_0()
@@ -122,7 +123,7 @@ impl Workbench {
             .occlude()
             .child(panel.with_animation(
                 "merge-wizard-in",
-                Animation::new(Duration::from_millis(130)).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
                 |el, p| el.opacity(0.65 + 0.35 * p),
             ))
             .into_any_element()

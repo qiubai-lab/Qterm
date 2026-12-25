@@ -404,6 +404,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                             theme: t,
                             frame,
                             focused: false,
+                            cursor_visible: false,
                             marked: "",
                         }
                         .draw(window, cx);

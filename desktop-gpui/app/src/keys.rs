@@ -47,16 +47,15 @@ impl Workbench {
             }
             return;
         }
-        if !e.prefer_character_input && (self.network_key(e, cx) || self.editor_key(e, cx)) {
+        if !e.prefer_character_input
+            && (self.network_key(e, cx) || self.editor_key(e, cx) || self.git_input_key(e, cx))
+        {
             cx.stop_propagation();
             return;
         }
-        if self
-            .env
-            .tools
-            .get(self.env.active())
-            .is_some_and(|t| t.files.editing_text() || t.network_editor.editing())
-        {
+        if self.env.tools.get(self.env.active()).is_some_and(|t| {
+            t.files.editing_text() || t.network_editor.editing() || t.git.editing_text()
+        }) {
             if !e.prefer_character_input && (m.platform || m.control) {
                 cx.stop_propagation();
             }

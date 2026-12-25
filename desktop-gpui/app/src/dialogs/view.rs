@@ -106,15 +106,16 @@ impl Workbench {
                     .when(active, |d| d.aria_active_descendant())
                     .flex()
                     .items_center()
-                    .h(px(size::CONTROL_MD))
-                    .px(px(space::MD))
+                    .h(px(size::CONTROL_LG))
+                    .px(px(space::MD + 2.))
                     .rounded(px(radius::MD))
                     .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
+                    .when(active, |d| d.shadow(t.input_focus_shadow()))
                     .cursor_text()
-                    .typo(Type::BODY_SM)
-                    .text_color(rgb(t.text))
+                    .typo(Type::BODY)
+                    .text_color(rgb(t.text_strong))
                     .child(content)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -162,12 +163,80 @@ impl Workbench {
         if let Some(em) = &d.env_menu {
             return self.env_menu_view(em, cx);
         }
+        if let Some(login) = &d.server_login_dialog {
+            return self.server_login_dialog_view(d, login, a11y, cx);
+        }
         if let Some(settings) = &d.settings_editor {
             return self.settings_dialog_view(d, settings, a11y, cx);
         }
         if let Some(wizard) = &d.merge_wizard {
             return self.merge_wizard_view(d, wizard, a11y, cx);
         }
+        if let Some(repo) = &d.git_repo_dialog {
+            return self.git_repo_dialog_view(d, repo, a11y, cx);
+        }
+        if let Some(preview) = &d.git_preview_dialog {
+            return self.git_preview_dialog_view(preview, cx);
+        }
+        if let Some(picker) = &d.workspace_origin_dialog {
+            return self.workspace_origin_dialog_view(d, picker, cx);
+        }
+        if let Some(log) = &d.access_log_dialog {
+            return self.access_log_dialog_view(d, log, cx);
+        }
+        if d.about_dialog {
+            return self.about_dialog_view(d, cx);
+        }
+        let is_danger = d
+            .choices
+            .iter()
+            .any(|c| matches!(c.tone, ButtonTone::DangerFilled));
+        let is_compact_confirm =
+            d.fields.is_empty() && d.detail_card.is_none() && d.footer_mode && d.width <= 440.;
+        let panel_width = if is_compact_confirm {
+            364.
+        } else if !d.fields.is_empty() && d.detail_card.is_none() && d.width <= 440. {
+            396.
+        } else {
+            d.width
+        };
+        let header_icon = if is_danger {
+            d.choices
+                .iter()
+                .find(|c| matches!(c.tone, ButtonTone::DangerFilled))
+                .map(|c| c.icon)
+                .filter(|&name| matches!(name, "trash" | "logout" | "disconnect" | "alertCircle"))
+                .unwrap_or("alertCircle")
+        } else {
+            d.choices
+                .iter()
+                .find(|c| c.tone == ButtonTone::Primary)
+                .or_else(|| d.choices.first())
+                .map(|c| c.icon)
+                .filter(|&name| {
+                    matches!(
+                        name,
+                        "key"
+                            | "git"
+                            | "connect"
+                            | "refresh"
+                            | "files"
+                            | "lock"
+                            | "save"
+                            | "plus"
+                            | "edit"
+                            | "server"
+                            | "mergeConflict"
+                    )
+                })
+                .unwrap_or("alertCircle")
+        };
+        let (badge_fg, badge_bg, badge_border) = if is_danger {
+            (t.danger, t.danger_bg, t.danger)
+        } else {
+            (t.accent, t.accent_bg, t.group_heading_border())
+        };
+
         let mut body = div()
             .id("dialog-content")
             .flex()
@@ -175,15 +244,20 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&d.scroll)
-            .gap_3()
-            .px_4()
-            .py_3();
+            .gap(px(space::LG))
+            .px(px(space::XL))
+            .py(px(if is_compact_confirm {
+                space::XL
+            } else {
+                space::LG + 2.
+            }));
         if !d.description.is_empty() {
             body = body.child(
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(t.muted))
                     .typo(Type::BODY)
+                    .line_height(px(19.))
                     .child(d.description.clone()),
             );
         }
@@ -240,6 +314,8 @@ impl Workbench {
                             .role(Role::Button)
                             .aria_label(choice.label.clone())
                             .when(active, |d| d.aria_active_descendant())
+                            .relative()
+                            .overflow_hidden()
                             .flex()
                             .flex_shrink_0()
                             .gap(px(space::MD))
@@ -251,6 +327,10 @@ impl Workbench {
                             .border_1()
                             .border_color(rgb(if active { t.focus } else { border_col }))
                             .bg(rgb(bg))
+                            .shadow(t.button_surface_shadow(matches!(
+                                choice.tone,
+                                ButtonTone::Primary | ButtonTone::DangerFilled
+                            )))
                             .typo(Type::BODY_STRONG)
                             .text_color(rgb(fg))
                             .hover(move |style| {
@@ -282,37 +362,61 @@ impl Workbench {
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
-                .gap(px(space::LG))
+                .gap(px(space::MD))
                 .px(px(space::XL))
-                .py(px(space::LG))
+                .py(px(space::LG + 2.))
+                .rounded_t(px(radius::XL - 1.))
+                .bg(t.dialog_header_bg(is_danger))
                 .border_b_1()
                 .border_color(rgb(t.subtle))
                 .child(
                     div()
                         .flex()
-                        .flex_col()
+                        .items_center()
+                        .gap(px(space::MD))
                         .min_w_0()
-                        .gap(px(space::XXS))
+                        .flex_1()
                         .child(
                             div()
-                                .typo(Type::TITLE)
-                                .text_color(rgb(t.text_strong))
-                                .truncate()
-                                .child(d.title.clone()),
+                                .size(px(30.))
+                                .flex_shrink_0()
+                                .rounded(px(radius::MD))
+                                .bg(rgb(badge_bg))
+                                .border_1()
+                                .border_color(rgb(badge_border))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon(header_icon, size::ICON_MD, badge_fg)),
                         )
-                        .when_some(d.subtitle.clone(), |col, sub| {
-                            col.child(
-                                div()
-                                    .typo(Type::BODY_SM)
-                                    .text_color(rgb(t.muted))
-                                    .truncate()
-                                    .child(sub),
-                            )
-                        }),
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .gap(px(1.))
+                                .child(
+                                    div()
+                                        .typo(Type::TITLE)
+                                        .text_color(rgb(t.text_strong))
+                                        .truncate()
+                                        .child(d.title.clone()),
+                                )
+                                .when_some(d.subtitle.clone(), |col, sub| {
+                                    col.child(
+                                        div()
+                                            .typo(Type::CAPTION)
+                                            .text_color(rgb(t.muted))
+                                            .truncate()
+                                            .child(sub),
+                                    )
+                                }),
+                        ),
                 )
                 .child(
                     div()
                         .flex()
+                        .flex_shrink_0()
                         .items_center()
                         .gap(px(space::MD))
                         .when_some(d.status_pill.clone(), |bar, (text, positive)| {
@@ -335,7 +439,7 @@ impl Workbench {
             .aria_label(d.title.clone())
             .flex()
             .flex_col()
-            .w(px(d.width))
+            .w(px(panel_width))
             .max_w(relative(0.92))
             .max_h(relative(0.86))
             .overflow_hidden()
@@ -344,6 +448,7 @@ impl Workbench {
             .border_1()
             .border_color(t.floating_border())
             .shadow(t.floating_shadow())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
             .child(body);
         if d.footer_mode {
@@ -352,15 +457,23 @@ impl Workbench {
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
-                .gap(px(space::LG))
-                .h(px(size::DIALOG_FOOTER))
+                .gap(px(space::MD))
+                .h(px(50.))
                 .px(px(space::XL))
+                .rounded_b(px(radius::XL - 1.))
+                .bg(rgb(t.raised))
                 .border_t_1()
                 .border_color(rgb(t.subtle))
                 .child(feedback_slot(error.map(String::as_str), true, t).flex_1());
-            let mut buttons = div().flex().items_center().gap(px(space::MD));
+            let mut buttons = div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(space::MD));
             for (i, choice) in d.choices.iter().enumerate() {
                 let active = i + d.fields.len() == d.selected;
+                let prominent =
+                    matches!(choice.tone, ButtonTone::Primary | ButtonTone::DangerFilled);
                 buttons = buttons.child(
                     action_button(
                         ("choice", i),
@@ -370,6 +483,8 @@ impl Workbench {
                         t,
                         active,
                     )
+                    .h(px(30.))
+                    .when(prominent, |btn| btn.px(px(14.)))
                     .when(active, |btn| btn.aria_active_descendant())
                     .on_click(
                         cx.listener(move |view, _, window, cx| view.finish(Some(i), window, cx)),
@@ -379,7 +494,8 @@ impl Workbench {
             footer = footer.child(buttons);
             panel = panel.child(footer);
         }
-        let enter_duration = motion::duration(motion::BASE, cx.reduce_motion());
+        let enter_duration = motion::duration(motion::DIALOG, cx.reduce_motion());
+        let persistent = d.persistent;
         div()
             .absolute()
             .inset_0()
@@ -388,11 +504,17 @@ impl Workbench {
             .justify_center()
             .bg(t.scrim_bg())
             .occlude()
-            .child(
-                panel.with_animation("dialog-in", Animation::new(enter_duration), |d, p| {
-                    d.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
-                }),
-            )
+            .when(!persistent, |backdrop| {
+                backdrop.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
+                )
+            })
+            .child(panel.with_animation(
+                "dialog-in",
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
+                |d, p| d.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
+            ))
             .into_any_element()
     }
 }

@@ -15,7 +15,7 @@ pub(super) fn bytes(n: u64) -> String {
     }
 }
 
-fn format_mode(mode: u32) -> String {
+pub(super) fn format_mode(mode: u32) -> String {
     let bits = mode & 0o777;
     let triad = |shift: u32| {
         let v = (bits >> shift) & 7;
@@ -36,7 +36,7 @@ fn format_mode(mode: u32) -> String {
     format!("{}{}{}", triad(6), triad(3), triad(0))
 }
 
-fn modified(timestamp: Option<u64>) -> String {
+pub(super) fn modified(timestamp: Option<u64>) -> String {
     timestamp
         .and_then(|n| i64::try_from(n).ok())
         .and_then(|n| chrono::DateTime::from_timestamp(n, 0))
@@ -115,6 +115,51 @@ impl Workbench {
                 bar = bar.child(self.file_input(id, input, cx));
                 continue;
             }
+            if name == "edit" {
+                let block = id.to_owned();
+                let folder = path.to_owned();
+                let line_h = (size * 1.35).ceil().max(16.);
+                bar = bar.child(
+                    div()
+                        .id(SharedString::from(format!("{id}/{name}")))
+                        .role(Role::Button)
+                        .aria_label(hint)
+                        .tooltip(crate::ui::tip(hint, t))
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap(px(crate::design::space::SM))
+                        .h(px(26.))
+                        .pl(px(crate::design::space::MD))
+                        .pr(px(crate::design::space::MD))
+                        .rounded(px(crate::design::radius::MD))
+                        .bg(rgb(t.control_bg()))
+                        .border_1()
+                        .border_color(rgb(t.border))
+                        .cursor_text()
+                        .hover(move |s| s.border_color(rgb(t.focus)))
+                        .child(icon("files", crate::design::size::ICON_XS, t.icon))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h(px(line_h))
+                                .flex()
+                                .items_center()
+                                .truncate()
+                                .font_family(mono())
+                                .text_size(px(size))
+                                .line_height(px(line_h))
+                                .text_color(rgb(t.text))
+                                .child(path.to_owned()),
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            v.file_command(block.clone(), folder.clone(), name, cx)
+                        })),
+                );
+                continue;
+            }
             let block = id.to_owned();
             let folder = path.to_owned();
             let active = name == "search"
@@ -127,24 +172,6 @@ impl Workbench {
             bar = bar.child(
                 tool_with_hint(format!("{id}/{name}"), name, "", t, active, hint)
                     .when(disabled, |d| d.opacity(0.38))
-                    .when(name == "edit", |d| {
-                        d.flex_1()
-                            .min_w_0()
-                            .justify_start()
-                            .cursor_text()
-                            .bg(rgb(t.control_bg()))
-                            .border_1()
-                            .border_color(rgb(t.border))
-                            .px(px(7.))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(mono())
-                                    .text_size(px(size))
-                                    .child(path.to_owned()),
-                            )
-                    })
                     .when(!disabled, |d| {
                         d.on_click(cx.listener(move |v, _, _, cx| {
                             v.file_command(block.clone(), folder.clone(), name, cx)
@@ -311,7 +338,9 @@ impl Workbench {
                     range
                         .filter(|&index| index < files.rows.len())
                         .map(|index| {
-                            let entry = &dir.entries[files.rows[index]];
+                            let entry_idx = files.rows[index];
+                            let entry = &dir.entries[entry_idx];
+                            let meta = files.row_meta.get(entry_idx);
                             let folder = entry.is_directory;
                             let is_selected = selected_set.contains(&entry.path);
                             let id = block.clone();
@@ -353,27 +382,25 @@ impl Workbench {
                             } else {
                                 t.file_active_surface
                             };
+                            let name_text: SharedString = meta
+                                .map(|m| m.name.clone())
+                                .unwrap_or_else(|| entry.name.clone().into());
+                            let tooltip_text: SharedString = meta
+                                .map(|m| m.tooltip.clone())
+                                .unwrap_or_else(|| entry.name.clone().into());
+                            let size_text: SharedString =
+                                meta.map(|m| m.size.clone()).unwrap_or_else(|| "—".into());
+                            let mode_text: SharedString =
+                                meta.map(|m| m.mode.clone()).unwrap_or_else(|| "—".into());
+                            let mod_text: SharedString = meta
+                                .map(|m| m.modified.clone())
+                                .unwrap_or_else(|| "—".into());
                             div()
                                 .id(SharedString::from(format!("row-{block}-{index}")))
                                 .role(Role::ListItem)
                                 .aria_selected(is_selected)
-                                .aria_label(entry.name.clone())
-                                .tooltip(crate::ui::tip(
-                                    format!(
-                                        "{} · {} · {} · {}",
-                                        entry.name,
-                                        if folder {
-                                            "目录".into()
-                                        } else {
-                                            bytes(entry.size)
-                                        },
-                                        modified(entry.modified_at),
-                                        entry
-                                            .permission_mode
-                                            .map_or_else(|| "—".into(), format_mode)
-                                    ),
-                                    t,
-                                ))
+                                .aria_label(name_text.clone())
+                                .tooltip(crate::ui::tip(tooltip_text, t))
                                 .h(px(size + 16.))
                                 .w_full()
                                 .px(px(4.))
@@ -409,7 +436,7 @@ impl Workbench {
                                                         .flex_1()
                                                         .min_w_0()
                                                         .truncate()
-                                                        .child(entry.name.clone()),
+                                                        .child(name_text),
                                                 )
                                                 .when(entry.is_symlink, |d| {
                                                     d.child(
@@ -428,21 +455,9 @@ impl Workbench {
                                         )
                                         .children(
                                             [
-                                                (
-                                                    Column::Size,
-                                                    if folder {
-                                                        "—".into()
-                                                    } else {
-                                                        bytes(entry.size)
-                                                    },
-                                                ),
-                                                (
-                                                    Column::Permissions,
-                                                    entry
-                                                        .permission_mode
-                                                        .map_or_else(|| "—".into(), format_mode),
-                                                ),
-                                                (Column::Modified, modified(entry.modified_at)),
+                                                (Column::Size, size_text),
+                                                (Column::Permissions, mode_text),
+                                                (Column::Modified, mod_text),
                                             ]
                                             .into_iter()
                                             .map(
@@ -500,7 +515,7 @@ impl Workbench {
             .min_h_0();
             view = view.child(list);
         }
-        let folder_count = dir.entries.iter().filter(|e| e.is_directory).count();
+        let folder_count = files.folder_count;
         let file_count = total.saturating_sub(folder_count);
         let summary = if selected_count > 1 {
             format!("{selected_count} 项已选择")

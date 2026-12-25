@@ -176,6 +176,8 @@ impl Workbench {
                     .child(editor_pane),
             );
 
+        let enter_duration =
+            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
         div()
             .absolute()
             .inset_0()
@@ -186,7 +188,7 @@ impl Workbench {
             .occlude()
             .child(panel.with_animation(
                 "connections-in",
-                Animation::new(Duration::from_millis(130)).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
                 |el, p| el.opacity(0.65 + 0.35 * p),
             ))
             .when(ed.saving, |d| d.child(div().absolute().inset_0().occlude()))
@@ -202,7 +204,7 @@ impl Workbench {
     ) -> Div {
         let t = self.theme();
         let dim = Hsla::from(rgb(t.dim));
-        let strong = Hsla::from(rgb(t.text_strong));
+        let strong = Hsla::from(rgb(t.segmented_thumb_fg()));
 
         let mut tab_track = div()
             .relative()
@@ -216,10 +218,11 @@ impl Workbench {
                     .top_0()
                     .bottom_0()
                     .w(relative(1.0 / 3.0))
-                    .rounded(px(6.))
-                    .bg(rgb(t.selection_surface))
+                    .rounded(px(crate::design::radius::MD))
+                    .bg(t.segmented_thumb_bg())
                     .border_1()
                     .border_color(rgb(t.selection_border()))
+                    .shadow(t.button_surface_shadow(false))
                     .with_spring(
                         "conn-tab-pill",
                         SpringAnimation::new(TAB_SPRING)

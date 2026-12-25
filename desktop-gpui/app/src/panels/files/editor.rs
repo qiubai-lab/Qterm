@@ -2,16 +2,17 @@ mod buffer;
 mod display;
 mod markdown;
 mod render;
-mod syntax;
+pub(crate) mod syntax;
 use super::Workbench;
 use crate::{
     dialogs::Dialog,
     workspace::model::{self, Action},
 };
 use buffer::Buffer;
-use gpui::{ClipboardItem, Context, KeyDownEvent, ScrollStrategy, UniformListScrollHandle};
+use gpui::{ClipboardItem, Context, KeyDownEvent, ListAlignment, ListState, px};
 use qterm_protocol::files::{Entry, Text};
 use qterm_runtime::tools::files::CONFLICT;
+use std::cell::Cell;
 
 pub struct Editor {
     pub(super) entry: Entry,
@@ -19,7 +20,9 @@ pub struct Editor {
     pub buffer: Buffer,
     language: syntax::Language,
     pub(super) revision: String,
-    scroll: UniformListScrollHandle,
+    pub(super) scroll: ListState,
+    measured_version: Cell<u64>,
+    measured_font: Cell<u8>,
     pub(super) search: String,
     pub(super) editing: bool,
     markdown: Option<markdown::Document>,
@@ -29,13 +32,17 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(entry: Entry, file: Text) -> Self {
+        let buffer = Buffer::new(file.content);
+        let line_count = buffer.lines.len();
         Self {
             language: syntax::Language::detect(&entry.name),
             entry,
             id: uuid::Uuid::new_v4(),
-            buffer: Buffer::new(file.content),
+            buffer,
             revision: file.revision,
-            scroll: Default::default(),
+            scroll: ListState::new(line_count, ListAlignment::Top, px(240.)),
+            measured_version: Cell::new(0),
+            measured_font: Cell::new(0),
             search: String::new(),
             editing: true,
             markdown: None,
@@ -99,9 +106,41 @@ impl Editor {
         format!("{} / {}", self.matches.0, self.matches.1)
     }
 
+    pub(super) fn sync_scroll(&self, font_px: u8) {
+        let desired = self.buffer.lines.len();
+        let current = self.scroll.item_count();
+        if current != desired {
+            if desired > current {
+                self.scroll.splice(current..current, desired - current);
+            } else {
+                self.scroll.splice(desired..current, 0);
+            }
+            self.scroll.remeasure();
+            self.measured_version.set(self.buffer.version);
+            self.measured_font.set(font_px);
+        } else if self.measured_font.get() != font_px {
+            self.scroll.remeasure();
+            self.measured_font.set(font_px);
+        } else if self.measured_version.get() != self.buffer.version {
+            if desired > 0 {
+                let row = self.buffer.row().min(desired - 1);
+                self.scroll.remeasure_items(row..row + 1);
+            }
+            self.measured_version.set(self.buffer.version);
+        }
+    }
+
     pub fn reveal(&self) {
-        self.scroll
-            .scroll_to_item(self.buffer.row(), ScrollStrategy::Nearest)
+        let desired = self.buffer.lines.len();
+        let current = self.scroll.item_count();
+        if current != desired {
+            if desired > current {
+                self.scroll.splice(current..current, desired - current);
+            } else {
+                self.scroll.splice(desired..current, 0);
+            }
+        }
+        self.scroll.scroll_to_reveal_item(self.buffer.row());
     }
 }
 impl Workbench {

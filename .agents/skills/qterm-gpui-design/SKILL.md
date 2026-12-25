@@ -22,7 +22,7 @@ This skill is the canonical reference for visual design, tokens, typography, mat
 | Semantic palette & font stacks | `desktop-gpui/app/src/theme.rs` | Must match `scripts/fixtures/theme-tokens.json` for all 3 themes. |
 | Gradients, shadows, scrims, translucent surfaces | `desktop-gpui/app/src/theme/materials.rs` | Only place where `rgba(0x...)` literals are allowed. |
 | High-contrast accessibility override | `desktop-gpui/app/src/theme/contrast.rs` | All new materials must check `if self.high_contrast`. |
-| Reusable primitives | `desktop-gpui/app/src/ui.rs` | Prefer `action_button`, `tool`, `badge`, `feedback_slot`, `hairline`, `section_heading`, `list_row`, `empty_state`, `dialog_shell`, `modal_backdrop`, `tip`, `icon`. |
+| Reusable primitives | `desktop-gpui/app/src/ui.rs` | Prefer `action_button`, `ghost_icon_button`, `tool`, `badge`, `status_badge`, `block_banner`, `feedback_slot`, `hairline`, `section_heading`, `list_row`, `empty_state`, `dialog_shell`, `modal_backdrop`, `tip`, `icon`. |
 
 ## 3. Token Catalog (`crate::design`)
 
@@ -66,15 +66,20 @@ Always apply via `.typo(Type::...)` so font size, whole-pixel line height, and w
 | `Type::DISPLAY` | `18 / 24` | `SEMIBOLD` | Lock screen / empty-state headlines |
 
 ### 3.5 Font Stacks (`crate::theme`)
-Configured once at startup via `theme::configure_fonts(cx)`:
+Configured once at startup via `theme::configure_fonts(cx)`, which embeds SIL OFL 1.1 fonts (`desktop-gpui/app/assets/fonts/`) directly into GPUI via `text_system().add_fonts(...)`:
 - **UI Font (`theme::ui_font()`)**: Applied once at `#workbench` root.
-  - Windows: `Segoe UI Variable Text` -> `Segoe UI` + CJK fallback (`Microsoft YaHei UI`, `Microsoft YaHei`, `SimSun`)
-  - macOS: `.SystemUIFont` + CJK fallback (`PingFang SC`, `Hiragino Sans GB`)
-  - Linux: `Inter` -> `Cantarell` -> `Noto Sans` -> `DejaVu Sans` + CJK fallback (`Noto Sans CJK SC`, `Source Han Sans SC`, `WenQuanYi Micro Hei`)
-- **Monospace (`theme::mono()`)**: Terminal grid, paths, hashes, shortcuts, numeric inputs.
-  - Windows: `Cascadia Mono` -> `Consolas`
-  - macOS: `SF Mono` -> `SFMono-Regular` -> `Menlo` -> `Monaco`
-  - Linux: `JetBrains Mono` -> `Cascadia Mono` -> `DejaVu Sans Mono`
+  - Embedded primary: **`Inter`** (`Inter-Variable.ttf`, optical size + full weight axis + native `tnum`)
+  - Windows CJK fallback: `HarmonyOS Sans SC` -> `MiSans` -> `Noto Sans SC` -> `Microsoft YaHei UI` -> `Microsoft YaHei` -> `SimSun`
+  - macOS CJK fallback: `PingFang SC` -> `Hiragino Sans GB`
+  - Linux CJK fallback: `HarmonyOS Sans SC` -> `Noto Sans CJK SC` -> `Source Han Sans SC` -> `WenQuanYi Micro Hei`
+- **Monospace (`theme::mono()` / `theme::mono_font()`)**: Terminal grid, paths, hashes, shortcuts, numeric inputs.
+  - Embedded primary: **`JetBrains Mono`** (`JetBrainsMono-Regular.ttf`, `JetBrainsMono-Bold.ttf`) + platform CJK fallbacks
+  - System fallback: `Cascadia Mono` / `SF Mono` / `Consolas` / `DejaVu Sans Mono`
+- **Selectable Font Presets (`theme::FontPreset`)**: 4 presets switchable live in System Settings -> Appearance (persisted to `device/font-preset-gpui.json`), each previewed in its own actual UI + mono font:
+  - `Modern` (default): `Inter` + `JetBrains Mono` + `HarmonyOS Sans SC / Noto Sans SC`
+  - `Studio`: `Geist` + `Fira Code` + `Noto Sans SC / HarmonyOS Sans SC`
+  - `Engineer`: `Inter` + `Cascadia Mono / SF Mono` + `HarmonyOS Sans SC / Noto Sans SC`
+  - `Classic`: OS native UI (`Segoe UI / .SystemUIFont`) + `Consolas / Menlo` + `Microsoft YaHei UI / PingFang SC`
 - **Tabular Figures (`theme::tabular_figures()`)**: Apply `.font_features(theme::tabular_figures())` to counters, byte sizes, latency, timers, and numeric steppers so changing digits never jitter horizontally.
 
 ## 4. Three-Theme & Material Contract
@@ -88,7 +93,7 @@ Qterm supports **Dark**, **Light**, and **Cyberpunk**, plus system **High Contra
 
 **Rules**:
 1. Never write `rgb(0x...)` or `rgba(0x...)` outside `theme.rs`, `theme/materials.rs`, and `theme/contrast.rs`.
-2. Use `t.scrim_bg()` for every modal backdrop, `t.floating_bg()` / `t.floating_border()` / `t.floating_shadow()` for dialogs and popovers, and `t.tooltip_shadow()` for tooltips and notices.
+2. Use `t.scrim_bg()` for every modal backdrop, `t.floating_bg()` / `t.floating_border()` / `t.floating_shadow()` for dialogs and popovers, `t.tooltip_shadow()` for tooltips and notices, `t.input_focus_shadow()` for focused inputs, `t.button_surface_shadow(primary)` for action buttons, and `t.active_row_bg()` + a `2 px` left `selection_marker` indicator strip for active list/menu rows.
 3. Any semantic color token change in `theme.rs` must be mirrored in `scripts/fixtures/theme-tokens.json` so `native_themes_match_shared_theme_tokens_fixture` passes.
 
 ## 5. Zero-Layout-Shift Engineering Contract
@@ -105,7 +110,7 @@ Violating any rule below is a bug:
    - stay mounted with constant width and toggle opacity/pointer state.
 7. **Fixed Dialog & Multi-Step Geometry**: Dialogs and multi-step wizards (e.g., Settings, Merge Wizard, Connection/Vault Managers) must keep a constant outer width and consistent body height across tabs/steps, with internal `.overflow_y_scroll()` on the body.
 8. **Window State Stability**: Maximizing, restoring, pinning, or activating/deactivating the window must never change titlebar height (`size::TITLEBAR`), button widths, or stage padding.
-9. **Motion Discipline**: Use `motion::duration(ms, cx.reduce_motion())`. Animate only `opacity`, `color`, or `transform`/overlay coordinates (e.g., floating pill or focus ring). Never animate `width`, `height`, `padding`, or `margin` of flow elements.
+9. **Motion Discipline**: Use `motion::duration(ms, cx.reduce_motion())` with `ease_out_quint()` (`motion::TOOLTIP = 85 ms`, `motion::POPOVER = 95 ms` with optional `3 px -> 0` float on absolute `top`, `motion::DIALOG = 140 ms`) and `motion::SPRING_CONTROL` / `SPRING_TONE`. Animate only `opacity`, `color`, `BoxShadow`, or absolute overlay coordinates. Never animate `width`, `height`, `padding`, or `margin` of flow elements.
 
 ## 6. Review Checklist Before Merging Any GPUI UI Change
 

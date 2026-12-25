@@ -269,6 +269,11 @@ impl Workbench {
         } else {
             String::new()
         };
+        let cursor_visible = !terminal_focus
+            || self.smoke
+            || cx.reduce_motion()
+            || !marked.is_empty()
+            || (self.last_input.elapsed().as_millis() / 530).is_multiple_of(2);
         let cursor = frame.as_ref().and_then(|f| f.cursor);
         // Only materialize rendered cells when the platform has an active
         // accessibility client. No scrollback, unfocused panes or dialogs.
@@ -297,6 +302,7 @@ impl Workbench {
                         theme: t,
                         frame: &frame,
                         focused,
+                        cursor_visible,
                         marked: &marked,
                     }
                     .draw(window, cx);
@@ -328,7 +334,7 @@ impl Workbench {
         let block = id.to_owned();
         let paste_id = id.to_owned();
         let static_ring = active && !self.focus_ring.is_animating();
-        let mut panel = div()
+        let panel = div()
             .id(SharedString::from(format!("terminal-{id}")))
             .role(Role::Terminal)
             .aria_label(accessible)
@@ -499,7 +505,7 @@ impl Workbench {
             );
         }
         if phase != Phase::Ready {
-            panel = panel.child(self.phase_view(id, phase, cx));
+            body = body.child(self.phase_view(id, phase, cx));
         }
         panel
             .child(body)
@@ -548,33 +554,35 @@ impl Workbench {
 
     pub(crate) fn phase_view(&self, id: &str, phase: Phase, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
-        let error = matches!(phase, Phase::Failed(_));
         let ended = phase.ended();
-        let mut bar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .bg(rgb(t.raised))
-            .text_size(px(12.))
-            .text_color(rgb(if error { t.danger } else { t.muted }));
-        match phase {
-            Phase::Verify(prompt) => {
-                let block = id.to_owned();
-                bar = bar.child(
-                    tool(format!("verify-{id}"), "key", "核对主机密钥", t, true).on_click(
-                        cx.listener(move |v, _, _, cx| {
-                            v.change(Action::Focus(block.clone()), cx);
-                            v.inspect_key(block.clone(), prompt.clone(), cx);
-                        }),
-                    ),
-                );
-            }
-            Phase::Closed => bar = bar.child("会话已结束"),
-            Phase::Failed(message) | Phase::Connecting(message) => bar = bar.child(message),
-            Phase::Ready => {}
+        let (tone, glyph, message, verify_prompt) = match phase {
+            Phase::Verify(prompt) => (
+                crate::ui::BannerTone::Warning,
+                "key",
+                "需要核对远端主机密钥指纹".to_owned(),
+                Some(prompt),
+            ),
+            Phase::Closed => (
+                crate::ui::BannerTone::Info,
+                "terminal",
+                "会话已结束".to_owned(),
+                None,
+            ),
+            Phase::Failed(message) => (crate::ui::BannerTone::Danger, "alertCircle", message, None),
+            Phase::Connecting(message) => (crate::ui::BannerTone::Info, "refresh", message, None),
+            Phase::Ready => (crate::ui::BannerTone::Info, "terminal", String::new(), None),
+        };
+        let mut bar = crate::ui::block_banner(tone, glyph, message, t);
+        if let Some(prompt) = verify_prompt {
+            let block = id.to_owned();
+            bar = bar.child(
+                tool(format!("verify-{id}"), "key", "核对主机密钥", t, true).on_click(cx.listener(
+                    move |v, _, _, cx| {
+                        v.change(Action::Focus(block.clone()), cx);
+                        v.inspect_key(block.clone(), prompt.clone(), cx);
+                    },
+                )),
+            );
         }
         let block = id.to_owned();
         bar.child(

@@ -63,12 +63,12 @@ pub mod size {
 
     pub const ROW: f32 = 26.;
     pub const ROW_DETAIL: f32 = 38.;
-    pub const MENU_ROW: f32 = 28.;
-    pub const MENU_ROW_DETAIL: f32 = 38.;
-    pub const MENU_HEADER: f32 = 28.;
+    pub const MENU_ROW: f32 = 24.;
+    pub const MENU_ROW_DETAIL: f32 = 34.;
+    pub const MENU_HEADER: f32 = 24.;
     pub const MENU_PADDING: f32 = 4.;
-    pub const MENU_DIVIDER: f32 = 9.;
-    pub const MENU_MAX_HEIGHT: f32 = 400.;
+    pub const MENU_DIVIDER: f32 = 7.;
+    pub const MENU_MAX_HEIGHT: f32 = 360.;
 
     pub const DIALOG_HEADER: f32 = 52.;
     pub const DIALOG_FOOTER: f32 = 48.;
@@ -89,10 +89,19 @@ pub mod size {
 
 /// Motion durations in milliseconds. Animate opacity, color or transform only.
 pub mod motion {
+    use gpui::SpringConfig;
     use std::time::Duration;
+    pub const TOOLTIP: u64 = 85;
     pub const FAST: u64 = 90;
+    pub const POPOVER: u64 = 95;
     pub const BASE: u64 = 140;
+    pub const DIALOG: u64 = 140;
     pub const SLOW: u64 = 200;
+
+    /// Snappy critically-damped spring for segmented thumbs, switches and selection indicators.
+    pub const SPRING_CONTROL: SpringConfig = SpringConfig::new(560.0, 42.0, 1.0);
+    /// Softer spring for tone and color transitions.
+    pub const SPRING_TONE: SpringConfig = SpringConfig::new(420.0, 38.0, 1.0);
 
     /// Collapse to an instant change when the platform asks for reduced motion.
     pub fn duration(ms: u64, reduce: bool) -> Duration {

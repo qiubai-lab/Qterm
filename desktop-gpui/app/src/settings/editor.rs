@@ -8,6 +8,7 @@ use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySetting
 pub enum SettingsTab {
     General,
     Appearance,
+    Typography,
     Security,
     Advanced,
     About,
@@ -18,6 +19,7 @@ impl SettingsTab {
         vec![
             Self::General,
             Self::Appearance,
+            Self::Typography,
             Self::Security,
             Self::Advanced,
             Self::About,
@@ -53,6 +55,13 @@ impl SettingsTab {
                 "外观",
                 "选择工作台主题并实时预览各面板字号。",
             ),
+            Self::Typography => (
+                "edit",
+                "字体",
+                "界面与终端字体",
+                "字体",
+                "切换全局界面与终端字体风格，点击即实时生效并自动保存。",
+            ),
             Self::Security => (
                 "lock",
                 "安全",
@@ -79,7 +88,11 @@ impl SettingsTab {
 
     pub fn group_label(self) -> &'static str {
         match self {
-            Self::General | Self::Appearance | Self::Security | Self::Advanced => "设置",
+            Self::General
+            | Self::Appearance
+            | Self::Typography
+            | Self::Security
+            | Self::Advanced => "设置",
             Self::About => "应用",
         }
     }
@@ -465,8 +478,10 @@ mod tests {
         assert!(ed.tabs().contains(&SettingsTab::General));
         assert!(!ed.can_edit_root());
         ed.step_tab(1);
-        assert_eq!(ed.tab, SettingsTab::Security);
+        assert_eq!(ed.tab, SettingsTab::Typography);
         assert_eq!(ed.prev_direction, 1.0);
+        ed.step_tab(1);
+        assert_eq!(ed.tab, SettingsTab::Security);
 
         ed.set_field_value(3, "30");
         assert!(ed.parse_security().is_err());

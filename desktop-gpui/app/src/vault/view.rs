@@ -183,6 +183,8 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(stage));
 
+        let enter_duration =
+            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
         div()
             .absolute()
             .inset_0()
@@ -193,7 +195,7 @@ impl Workbench {
             .occlude()
             .child(panel.with_animation(
                 "credentials-in",
-                Animation::new(Duration::from_millis(130)).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
                 |el, p| el.opacity(0.65 + 0.35 * p),
             ))
             .into_any_element()
@@ -208,9 +210,9 @@ impl Workbench {
                     .id(id)
                     .role(Role::Button)
                     .flex_1()
-                    .h(px(27.))
+                    .h(px(crate::design::size::CONTROL_MD))
                     .px(px(6.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::design::radius::MD))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -218,6 +220,7 @@ impl Workbench {
                     .bg(rgb(t.raised))
                     .border_1()
                     .border_color(rgb(t.border))
+                    .shadow(t.button_surface_shadow(false))
                     .text_size(px(10.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(if unlocked { t.text } else { t.text_disabled }))
@@ -276,8 +279,9 @@ impl Workbench {
                     .left_0()
                     .right_0()
                     .h(px(38.))
-                    .rounded(px(6.))
-                    .bg(rgb(t.selection_surface))
+                    .rounded(px(crate::design::radius::MD))
+                    .overflow_hidden()
+                    .bg(t.active_row_bg())
                     .border_1()
                     .border_color(rgb(t.selection_border()))
                     .with_spring(

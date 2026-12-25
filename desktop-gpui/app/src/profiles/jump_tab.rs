@@ -182,7 +182,9 @@ impl Workbench {
                                             ),
                                     )
                                     .child(icon("computer", 14., t.accent))
-                                    .on_click(cx.listener(move |v, _, _, cx| {
+                                    .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                                        v.last_pointer =
+                                            point(e.position().x, e.position().y + px(6.));
                                         v.pick_inline_jump(index, cx)
                                     })),
                             )

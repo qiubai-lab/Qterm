@@ -1,7 +1,7 @@
-use crate::theme::{Theme, mono};
+use crate::theme::{Theme, mono_font};
 use gpui::{
     App, Bounds, ContentMask, Font, Pixels, Point, StrikethroughStyle, TextAlign, TextRun,
-    UnderlineStyle, Window, fill, font, point, px, rgb, size,
+    UnderlineStyle, Window, fill, point, px, rgb, size,
 };
 use qterm_terminal::{Cell, Cursor, Frame, Position, Size};
 
@@ -17,7 +17,7 @@ impl GridBox {
     pub fn new(bounds: Bounds<Pixels>, font_size: u8, cx: &App) -> Self {
         let font_size = px(f32::from(font_size));
         let system = cx.text_system();
-        let id = system.resolve_font(&font(mono()));
+        let id = system.resolve_font(&mono_font());
         let advance = system
             .em_advance(id, font_size)
             .unwrap_or(font_size * 0.6)
@@ -61,6 +61,7 @@ pub struct Paint<'a> {
     pub theme: Theme,
     pub frame: &'a Frame,
     pub focused: bool,
+    pub cursor_visible: bool,
     pub marked: &'a str,
 }
 
@@ -115,7 +116,10 @@ impl Paint<'_> {
             bg = t.selection;
             fg = t.selection_foreground;
         }
-        if self.focused && self.frame.cursor == Some((pos, Cursor::Block)) && self.marked.is_empty()
+        if self.focused
+            && self.cursor_visible
+            && self.frame.cursor == Some((pos, Cursor::Block))
+            && self.marked.is_empty()
         {
             bg = t.cursor;
             fg = t.canvas;
@@ -134,7 +138,7 @@ impl Paint<'_> {
     pub fn draw(&self, window: &mut Window, cx: &mut App) {
         let g = self.grid;
         window.with_content_mask(Some(ContentMask { bounds: g.bounds }), |window| {
-            let face = font(mono());
+            let face = mono_font();
             for y in 0..self.frame.size.rows.min(g.size().rows + 1) {
                 let row = self.frame.row(y);
                 let mut x = 0;
@@ -226,6 +230,9 @@ impl Paint<'_> {
             window.paint_quad(fill(rect, rgb(style.bg)));
             let _ = line.paint(rect.origin, g.height, TextAlign::Left, None, window, cx);
         } else {
+            if self.focused && !self.cursor_visible {
+                return;
+            }
             match (self.focused, shape) {
                 (true, Cursor::Block) => return,
                 (true, Cursor::Bar) => rect.size.width = px(2.),

@@ -4,7 +4,6 @@ use crate::{
     platform::window::{bind_maximize, titlebar_drag_region},
     ui::{ButtonTone, action_button, icon, tip},
     workbench::Workbench,
-    workspace::model,
 };
 use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::SplitDirection;
@@ -319,24 +318,16 @@ impl Workbench {
     }
 
     fn rail_active(&self, id: &str) -> bool {
-        use qterm_core::domain::workspace::LayoutNode;
-        if let Some(dialog) = self.dialogs.first() {
-            return match id {
-                "connect" => {
-                    dialog.connection_editor.is_some() || dialog.title.starts_with("连接管理")
-                }
-                "key" => dialog.credential_manager.is_some() || dialog.title.contains("凭证"),
-                "settings" => dialog.settings_editor.is_some() || dialog.title == "系统设置",
-                "about" => dialog.title.starts_with("关于"),
-                _ => false,
-            };
+        let Some(dialog) = self.dialogs.first() else {
+            return false;
+        };
+        match id {
+            "connect" => dialog.connection_editor.is_some() || dialog.title.starts_with("连接管理"),
+            "key" => dialog.credential_manager.is_some() || dialog.title.contains("凭证"),
+            "settings" => dialog.settings_editor.is_some() || dialog.title == "系统设置",
+            "about" => dialog.about_dialog || dialog.title.starts_with("关于"),
+            _ => false,
         }
-        matches!(
-            (id, model::block(&self.env.doc)),
-            ("files", LayoutNode::Files { .. })
-                | ("git", LayoutNode::Git { .. })
-                | ("network", LayoutNode::Network { .. })
-        )
     }
 
     pub(crate) fn open_terminal(&mut self, cx: &mut Context<Self>) {

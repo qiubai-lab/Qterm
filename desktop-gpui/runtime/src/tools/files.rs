@@ -74,12 +74,21 @@ impl Endpoint {
             })?;
         serde_json::from_value(result).map_err(|_| "文件服务返回了无效数据".into())
     }
-    pub async fn list(&self, mut path: String) -> Result<Directory> {
+    pub async fn list(&self, path: String) -> Result<Directory> {
         self.check(SessionPurpose::Files)?;
-        if path == "." && self.ssh.is_none() {
+        self.list_unchecked(path).await
+    }
+    pub async fn browse_directories(&self, path: String) -> Result<Directory> {
+        self.check_any(&[SessionPurpose::Files, SessionPurpose::Git])?;
+        let mut dir = self.list_unchecked(path).await?;
+        dir.entries.retain(|e| e.is_directory);
+        Ok(dir)
+    }
+    async fn list_unchecked(&self, mut path: String) -> Result<Directory> {
+        if (path.is_empty() || path == ".") && self.ssh.is_none() {
             path = "~".into()
         }
-        if path == "~" && self.ssh.is_some() {
+        if (path.is_empty() || path == "~") && self.ssh.is_some() {
             path = ".".into()
         }
         match &self.host {

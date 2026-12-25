@@ -44,7 +44,10 @@ impl Endpoint {
         })
     }
     fn check(&self, purpose: SessionPurpose) -> Result<()> {
-        if self.purpose != purpose {
+        self.check_any(&[purpose])
+    }
+    fn check_any(&self, allowed: &[SessionPurpose]) -> Result<()> {
+        if !allowed.contains(&self.purpose) {
             return Err("面板用途与会话不符".into());
         }
         if matches!(&self.host,Host::Server(_,scope) if scope.is_cancelled()) {

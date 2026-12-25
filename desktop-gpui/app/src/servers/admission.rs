@@ -1,13 +1,24 @@
 use super::env_menu::EnvMenu;
 use crate::{
+    design::{Type, Typography, motion, radius, size, space},
     dialogs::{Dialog, Field},
+    theme::mono,
+    ui::{ButtonTone, action_button, feedback_slot, icon, status_badge, tip},
     workbench::Workbench,
 };
-use gpui::Context;
+use gpui::{
+    Animation, AnimationExt, AnyElement, Context, FontWeight, IntoElement, MouseButton, Role,
+    canvas, div, ease_out_quint, fill, prelude::*, px, rgb, transparent_black,
+};
 use qterm_client::{Access, Client, Error};
 use std::sync::Arc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
+
+pub struct ServerLoginDialog {
+    pub address_locked: bool,
+    pub reveal_password: bool,
+}
 
 impl Workbench {
     pub fn servers(&mut self, cx: &mut Context<Self>) {
@@ -67,11 +78,15 @@ impl Workbench {
     }
 
     pub(super) fn login_form(&mut self, address: String, cx: &mut Context<Self>) {
+        let address_locked = !address.is_empty();
         let mut dialog = Dialog::new("连接 Qterm Server")
             .subtitle("验证访问密码以接入远程工作台")
-            .description("登录密码仅用于当前会话认证，不会保存在服务器列表中。")
+            .server_login_dialog(ServerLoginDialog {
+                address_locked,
+                reveal_password: false,
+            })
             .footer();
-        let initial_focus = usize::from(!address.is_empty());
+        let initial_focus = usize::from(address_locked);
         dialog
             .fields
             .push(Field::new("服务器地址", address, false).required());
@@ -109,6 +124,519 @@ impl Workbench {
                 }),
             cx,
         )
+    }
+
+    pub(crate) fn server_login_dialog_view(
+        &self,
+        d: &Dialog,
+        login: &ServerLoginDialog,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        let addr_value = d
+            .fields
+            .first()
+            .map(|f| f.value().to_owned())
+            .unwrap_or_default();
+        let is_https = addr_value.trim().starts_with("https://");
+
+        let header = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .px(px(space::XL))
+            .py(px(space::LG + 2.))
+            .rounded_t(px(radius::XL - 1.))
+            .bg(t.dialog_header_bg(false))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .min_w_0()
+                    .child(
+                        div()
+                            .size(px(30.))
+                            .flex_shrink_0()
+                            .rounded(px(radius::MD))
+                            .bg(rgb(t.accent_bg))
+                            .border_1()
+                            .border_color(rgb(t.group_heading_border()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon("server", size::ICON_MD, t.accent)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .typo(Type::TITLE)
+                                    .text_color(rgb(t.text_strong))
+                                    .child(d.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .typo(Type::CAPTION)
+                                    .text_color(rgb(t.dim))
+                                    .truncate()
+                                    .child("验证访问密码以接入远程工作台"),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("server-login-close")
+                    .role(Role::Button)
+                    .aria_label("关闭")
+                    .tooltip(tip("关闭 (Esc)", t))
+                    .size(px(size::CONTROL_SM))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(radius::MD))
+                    .border_1()
+                    .border_color(transparent_black())
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                    .child(icon("close", size::ICON_SM, t.muted))
+                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+            );
+
+        let address_block: AnyElement = if login.address_locked {
+            let (proto_label, proto_fg, proto_bg, proto_border, proto_icon) = if is_https {
+                (
+                    "HTTPS",
+                    t.accent,
+                    t.accent_bg,
+                    t.group_heading_border(),
+                    "lock",
+                )
+            } else {
+                ("HTTP", t.warning, t.warning_bg, t.warning, "unlock")
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(space::XS))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .typo(Type::LABEL)
+                                .text_color(rgb(t.muted))
+                                .child("服务器地址"),
+                        )
+                        .child(
+                            div()
+                                .typo(Type::MICRO)
+                                .text_color(rgb(t.dim))
+                                .child("已锁定"),
+                        ),
+                )
+                .child(
+                    div()
+                        .h(px(34.))
+                        .px(px(space::MD + 2.))
+                        .rounded(px(radius::MD))
+                        .bg(rgb(t.raised))
+                        .border_1()
+                        .border_color(rgb(t.subtle))
+                        .flex()
+                        .items_center()
+                        .gap(px(space::MD))
+                        .child(icon(proto_icon, size::ICON_XS, proto_fg))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_family(mono())
+                                .typo(Type::BODY)
+                                .text_color(rgb(t.text_strong))
+                                .child(addr_value),
+                        )
+                        .child(status_badge(
+                            proto_label,
+                            None,
+                            proto_fg,
+                            proto_bg,
+                            proto_border,
+                        )),
+                )
+                .into_any_element()
+        } else {
+            self.render_login_input(
+                0,
+                &d.fields[0],
+                "server",
+                "https://server.example.com",
+                d.selected == 0,
+                false,
+                a11y,
+                cx,
+            )
+        };
+
+        let password_block = self.render_login_input(
+            1,
+            &d.fields[1],
+            "key",
+            "输入访问密码",
+            d.selected == 1,
+            login.reveal_password,
+            a11y,
+            cx,
+        );
+
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(space::LG))
+            .px(px(space::XL))
+            .py(px(space::XL - 2.))
+            .child(address_block)
+            .child(password_block)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(t.dim))
+                    .child(icon("lock", 11., t.dim))
+                    .child("登录密码仅用于当前会话认证，不会保存在服务器列表中。"),
+            );
+
+        let footer = div()
+            .h(px(size::DIALOG_FOOTER))
+            .flex_shrink_0()
+            .px(px(space::XL))
+            .rounded_b(px(radius::XL - 1.))
+            .bg(rgb(t.raised))
+            .border_t_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(feedback_slot(d.error.as_deref(), true, t)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .child(
+                        action_button(
+                            "server-login-cancel",
+                            "close",
+                            "取消",
+                            ButtonTone::Default,
+                            t,
+                            false,
+                        )
+                        .h(px(30.))
+                        .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+                    )
+                    .child(
+                        action_button(
+                            "server-login-submit",
+                            "connect",
+                            "登录",
+                            ButtonTone::Primary,
+                            t,
+                            false,
+                        )
+                        .h(px(30.))
+                        .px(px(14.))
+                        .on_click(cx.listener(|v, _, w, cx| v.submit_top_dialog(w, cx))),
+                    ),
+            );
+
+        let duration = motion::duration(motion::DIALOG, cx.reduce_motion());
+        let card = div()
+            .id("server-login-card")
+            .role(Role::Dialog)
+            .aria_label(d.title.clone())
+            .w(px(388.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(radius::XL))
+            .bg(t.floating_bg())
+            .border_1()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(body)
+            .child(footer)
+            .with_animation(
+                "server-login-enter",
+                Animation::new(duration).with_easing(ease_out_quint()),
+                |el, p| el.opacity(0.65 + 0.35 * p),
+            );
+
+        div()
+            .id("server-login-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.scrim_bg())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    if let Some(login) = v
+                        .dialogs
+                        .last_mut()
+                        .and_then(|d| d.server_login_dialog.as_mut())
+                        && login.reveal_password
+                    {
+                        login.reveal_password = false;
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(card)
+            .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_login_input(
+        &self,
+        index: usize,
+        field: &Field,
+        icon_name: &'static str,
+        placeholder: &'static str,
+        active: bool,
+        reveal: bool,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        let range = field.range();
+        let empty = field.text.is_empty() && (!active || self.marked.is_empty());
+        let masked = field.secret && !reveal;
+        let show_slice = |r: std::ops::Range<usize>| {
+            if masked {
+                field.visible(r)
+            } else {
+                field.text[r].to_owned()
+            }
+        };
+        let mut content = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .overflow_hidden()
+            .whitespace_nowrap();
+        if active {
+            let pre = show_slice(0..range.start);
+            let marked = if masked {
+                "•".repeat(self.marked.chars().count())
+            } else {
+                self.marked.to_string()
+            };
+            let entity = cx.weak_entity();
+            content = content
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .justify_end()
+                        .child(pre),
+                )
+                .when(!range.is_empty(), |d| {
+                    d.child(div().bg(rgb(t.selection)).child(show_slice(range.clone())))
+                })
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(rgb(t.accent))
+                        .child(marked),
+                )
+                .child(
+                    canvas(
+                        move |bounds, _, cx| {
+                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
+                        },
+                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
+                    )
+                    .w(px(1.5))
+                    .h(px(16.))
+                    .flex_shrink_0(),
+                )
+                .child(show_slice(range.end..field.text.len()))
+                .when(empty, |d| {
+                    d.child(div().ml(px(2.)).text_color(rgb(t.dim)).child(placeholder))
+                });
+        } else if empty {
+            content = content.child(div().text_color(rgb(t.dim)).child(placeholder));
+        } else {
+            content = content.child(show_slice(0..field.text.len()));
+        }
+
+        let reveal_button = field.secret.then(|| {
+            div()
+                .id("server-login-reveal-password")
+                .role(Role::Button)
+                .aria_label("按住显示明文密码")
+                .tooltip(tip("按住显示明文密码", t))
+                .size(px(24.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(radius::SM))
+                .cursor_pointer()
+                .when(reveal, |d| d.bg(rgb(t.accent_bg)))
+                .hover(move |s| s.bg(rgb(t.hover)))
+                .child(icon(
+                    "contrast",
+                    size::ICON_XS,
+                    if reveal { t.accent } else { t.muted },
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(login) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.server_login_dialog.as_mut())
+                        {
+                            login.reveal_password = true;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|v, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(login) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.server_login_dialog.as_mut())
+                        {
+                            login.reveal_password = false;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|v, _, _, cx| {
+                        if let Some(login) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.server_login_dialog.as_mut())
+                            && login.reveal_password
+                        {
+                            login.reveal_password = false;
+                            cx.notify();
+                        }
+                    }),
+                )
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::XS))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::XXS))
+                    .typo(Type::LABEL)
+                    .text_color(rgb(t.muted))
+                    .child(
+                        div()
+                            .typo(Type::LABEL.weight(FontWeight::BOLD))
+                            .text_color(rgb(t.danger))
+                            .child("∗"),
+                    )
+                    .child(field.label.clone()),
+            )
+            .child(
+                div()
+                    .id(("server-login-field", index))
+                    .role(if field.secret {
+                        Role::PasswordInput
+                    } else {
+                        Role::TextInput
+                    })
+                    .aria_label(field.label.clone())
+                    .when(a11y && !field.secret, |d| {
+                        d.aria_value(field.value().to_owned())
+                    })
+                    .when(active, |d| d.aria_active_descendant())
+                    .h(px(34.))
+                    .pl(px(space::MD + 2.))
+                    .pr(px(if field.secret {
+                        space::SM
+                    } else {
+                        space::MD + 2.
+                    }))
+                    .rounded(px(radius::MD))
+                    .bg(rgb(t.control_bg()))
+                    .border_1()
+                    .border_color(rgb(if active { t.focus } else { t.border }))
+                    .when(active, |d| d.shadow(t.input_focus_shadow()))
+                    .cursor_text()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .typo(Type::BODY)
+                    .text_color(rgb(t.text_strong))
+                    .when(!masked, |d| d.font_family(mono()))
+                    .child(icon(
+                        icon_name,
+                        size::ICON_SM,
+                        if active { t.accent } else { t.muted },
+                    ))
+                    .child(content)
+                    .when_some(reveal_button, |d, btn| d.child(btn))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _, _, cx| {
+                            if let Some(d) = view.dialogs.last_mut() {
+                                d.selected = index;
+                            }
+                            view.marked.abandon();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element()
     }
     fn initialize_server(
         &mut self,
@@ -277,9 +805,11 @@ impl Workbench {
         match client.access() {
             Access::Locked => self.show(
                 Dialog::new("解锁服务端工作区")
-                    .description(client.origin())
+                    .subtitle(client.origin())
                     .secret("服务器凭证库主密码")
-                    .action("key", "解锁", move |v, f, _, cx| {
+                    .footer()
+                    .action("close", "取消", |_, _, _, _| {})
+                    .primary_action("key", "解锁", move |v, f, _, cx| {
                         let password = Zeroizing::new(f[0].take());
                         let job = v
                             .host

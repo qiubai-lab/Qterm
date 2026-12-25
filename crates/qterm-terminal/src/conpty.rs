@@ -43,7 +43,66 @@ impl Screen {
                 return;
             }
         }
+        if size.columns < self.size.columns && !self.term.mode().contains(TermMode::ALT_SCREEN) {
+            self.resize(Size::new(self.size.columns, size.rows));
+            let used = used_viewport_rows(self.term.grid(), size.rows);
+            if used < size.rows {
+                self.shrink_conpty(size, used);
+                return;
+            }
+        }
         self.resize(size);
+    }
+
+    // Alacritty's shrink_columns preserves trailing blank viewport rows and pushes
+    // newly wrapped lines into scrollback history even when the screen isn't full.
+    // Windows ConPTY wraps downward into those blank rows instead, then repaints
+    // from row 0—which would duplicate the top line and activate a phantom scrollbar.
+    fn shrink_conpty(&mut self, size: Size, used: usize) {
+        let old_cols = self.size.columns;
+        let max_history = used.saturating_mul(old_cols);
+        let grid = self.term.grid_mut();
+        let had_history = grid.history_size() > 0;
+        let wrapped = if had_history {
+            let boundary = &mut grid[Line(-1)][Column(old_cols - 1)].flags;
+            let was = boundary.contains(Flags::WRAPLINE);
+            boundary.remove(Flags::WRAPLINE);
+            was
+        } else {
+            false
+        };
+        let mut visible = Grid::<Cell>::new(size.rows, old_cols, max_history);
+        swap_viewport(grid, &mut visible, size.rows);
+        self.resize(size);
+
+        // Drop trailing blank rows before wrapping, then grow back so wrapped
+        // lines fill the viewport downward before spilling into history.
+        visible.resize(true, used, old_cols);
+        visible.resize(true, used, size.columns);
+        visible.resize(true, size.rows, size.columns);
+
+        let overflow = visible.history_size();
+        let grid = self.term.grid_mut();
+        if overflow > 0 {
+            let mut remaining = overflow;
+            while remaining > 0 {
+                let chunk = remaining.min(size.rows);
+                for i in 0..chunk {
+                    let src_line = Line(-((remaining - i) as i32));
+                    std::mem::swap(&mut grid[Line(i as i32)], &mut visible[src_line]);
+                }
+                let template = std::mem::take(&mut grid.cursor.template);
+                grid.scroll_up(&(Line(0)..Line(size.rows as i32)), chunk);
+                grid.cursor.template = template;
+                remaining -= chunk;
+            }
+        }
+        swap_viewport(grid, &mut visible, size.rows);
+        if wrapped && overflow == 0 && grid.history_size() != 0 {
+            grid[Line(-1)][Column(size.columns - 1)]
+                .flags
+                .insert(Flags::WRAPLINE);
+        }
     }
 
     // Alacritty normally fills space freed by merged soft wraps from history.
@@ -66,6 +125,17 @@ impl Screen {
                 .insert(Flags::WRAPLINE);
         }
     }
+}
+
+fn used_viewport_rows(grid: &Grid<Cell>, rows: usize) -> usize {
+    let mut last = grid.cursor.point.line.0.max(0) as usize;
+    for y in (last + 1..rows).rev() {
+        if !grid[Line(y as i32)].is_clear() {
+            last = y;
+            break;
+        }
+    }
+    (last + 1).clamp(1, rows)
 }
 
 fn swap_viewport(first: &mut Grid<Cell>, second: &mut Grid<Cell>, rows: usize) {
@@ -164,5 +234,56 @@ mod tests {
         screen.select_all();
         let text = screen.frame().selection.unwrap();
         assert_eq!(text.trim_end(), "oldest\none\ntwo\nthree");
+    }
+
+    #[test]
+    fn narrowing_uses_trailing_blank_rows_without_duplicating_top_line_or_activating_scrollbar() {
+        let mut screen = Screen::new(Role::Desktop, Size::new(60, 12));
+        screen.write(
+            "Microsoft Windows [版本 10.0.26100.10251]\r\n(c) Microsoft Corporation。保留所有权利。\r\n\r\nC:\\Users\\Test>"
+                .as_bytes(),
+        );
+        assert_eq!(screen.frame().history, 0);
+
+        // Narrow below line width: lines wrap downward into blank rows, history stays 0.
+        screen.resize_conpty(Size::new(30, 12));
+        let narrow = screen.frame();
+        assert_eq!(narrow.history, 0);
+        assert_eq!(narrow.offset, 0);
+        assert!(narrow.text(0).starts_with("Microsoft Windows"));
+
+        // ConPTY repaints from top after resize, then user widens back.
+        screen.write(
+            "\x1b[HMicrosoft Windows [版本 10.0.26100.10251]\r\n(c) Microsoft Corporation。保留所有权利。\r\n\r\nC:\\Users\\Test>\x1b[J"
+                .as_bytes(),
+        );
+        screen.resize_conpty(Size::new(60, 12));
+        let restored = screen.frame();
+        assert_eq!(restored.history, 0);
+        assert_eq!(
+            restored.text(0).trim_end(),
+            "Microsoft Windows [版本 10.0.26100.10251]"
+        );
+        assert!(
+            restored
+                .text(1)
+                .trim_end()
+                .starts_with("(c) Microsoft Corporation")
+        );
+    }
+
+    #[test]
+    fn narrowing_spills_only_true_overflow_into_history() {
+        let mut screen = Screen::new(Role::Desktop, Size::new(20, 4));
+        screen.write(b"12345678901234567890\r\nabcdefghij\r\nprompt>");
+        assert_eq!(screen.frame().history, 0);
+        // At 5 cols: 20->4 rows, 10->2 rows, 7->2 rows = 8 rows total in a 4-row viewport => 4 history rows.
+        screen.resize_conpty(Size::new(5, 4));
+        assert_eq!(screen.frame().history, 4);
+        screen.select_all();
+        assert_eq!(
+            screen.frame().selection.unwrap().trim_end(),
+            "12345678901234567890\nabcdefghij\nprompt>"
+        );
     }
 }

@@ -18,7 +18,7 @@ pub(super) enum Target {
 
 pub(super) struct Input {
     pub target: Target,
-    field: Field,
+    pub(super) field: Field,
 }
 
 impl Files {
@@ -155,6 +155,13 @@ impl Workbench {
         if empty {
             value = field.label.clone();
         }
+        let target = input.target;
+        let font_px = if target == Target::Path {
+            self.env.settings.appearance.file_browser_font_size.pixels() as f32
+        } else {
+            crate::design::Type::BODY_SM.size
+        };
+        let line_h = (font_px * 1.35).ceil().max(16.);
         let entity = cx.weak_entity();
         let hit = Rc::new(RefCell::new(None));
         let measured = hit.clone();
@@ -163,7 +170,7 @@ impl Workbench {
                 let run = w.text_style().to_run(value.len());
                 let line = w
                     .text_system()
-                    .shape_line(value.into(), px(12.), &[run], None);
+                    .shape_line(value.into(), px(font_px), &[run], None);
                 let caret = line.x_for_index(cursor);
                 let x = bounds.left() - (caret + px(3.) - bounds.size.width).max(px(0.));
                 let rect = Bounds::new(
@@ -200,21 +207,22 @@ impl Workbench {
             },
         )
         .w_full()
-        .h(px(17.));
+        .h(px(line_h));
         let block = id.to_owned();
-        let target = input.target;
         let button_key = id.to_owned();
         let mut bar = div()
             .flex()
             .flex_1()
             .min_w_0()
             .items_center()
-            .gap_1()
+            .gap(px(crate::design::space::SM))
             .h(px(26.))
-            .px_1()
-            .rounded(px(5.))
+            .pl(px(crate::design::space::MD))
+            .pr(px(crate::design::space::XS))
+            .rounded(px(crate::design::radius::MD))
             .border_1()
             .border_color(rgb(if active { t.focus } else { t.border }))
+            .when(active, |d| d.shadow(t.input_focus_shadow()))
             .bg(rgb(t.control_bg()))
             .child(icon(
                 if target == Target::Path {
@@ -222,8 +230,8 @@ impl Workbench {
                 } else {
                     "search"
                 },
-                12.,
-                t.muted,
+                crate::design::size::ICON_XS,
+                if active { t.accent } else { t.muted },
             ))
             .child(
                 div()
@@ -240,7 +248,8 @@ impl Workbench {
                     .whitespace_nowrap()
                     .font_family(mono())
                     .text_color(rgb(if empty { t.dim } else { t.text }))
-                    .text_size(px(12.))
+                    .text_size(px(font_px))
+                    .line_height(px(line_h))
                     .child(line)
                     .on_mouse_down(
                         MouseButton::Left,

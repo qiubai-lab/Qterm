@@ -25,6 +25,7 @@ pub struct GraphRow {
     pub lane_count: usize,
     pub incoming: bool,
     pub segments: Vec<Segment>,
+    pub continuing_lanes: Vec<(usize, usize)>,
 }
 
 #[derive(Clone)]
@@ -140,6 +141,11 @@ pub fn build_graph_rows(commits: &[GitCommitDto]) -> Vec<GraphRow> {
             }
 
             let lane_count = before.len().max(after.len()).max(1);
+            let continuing_lanes = after
+                .iter()
+                .enumerate()
+                .map(|(lane, active)| (lane, active.color))
+                .collect();
             lanes = after;
             GraphRow {
                 current_lane,
@@ -147,6 +153,7 @@ pub fn build_graph_rows(commits: &[GitCommitDto]) -> Vec<GraphRow> {
                 lane_count,
                 incoming,
                 segments,
+                continuing_lanes,
             }
         })
         .collect()

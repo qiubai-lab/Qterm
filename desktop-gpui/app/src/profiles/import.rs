@@ -155,7 +155,12 @@ impl Workbench {
                             Dialog::new("导入私钥到本机凭证库")
                                 .description(path)
                                 .secret("私钥口令（可选）")
-                                .action("check", "使用该私钥", move |v, f, _, cx| {
+                                .footer()
+                                .action("close", "取消", {
+                                    let back = back.clone();
+                                    move |v, _, _, cx| v.import_identity(back, index, cx)
+                                })
+                                .primary_action("check", "使用该私钥", move |v, f, _, cx| {
                                     let phrase = (!f[0].value().is_empty())
                                         .then(|| Zeroizing::new(f[0].take()));
                                     b.selections.borrow_mut().insert(
@@ -206,7 +211,9 @@ impl Workbench {
                             result.imported_private_keys,
                             result.reused_private_keys
                         ))
-                        .action("connect", "查看连接", |v, _, _, cx| v.connections(cx)),
+                        .footer()
+                        .action("close", "关闭", |_, _, _, _| {})
+                        .primary_action("connect", "查看连接", |v, _, _, cx| v.connections(cx)),
                     cx,
                 )
             },

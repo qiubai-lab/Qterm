@@ -1,7 +1,7 @@
 //! One target selector for terminal, files, Git and forwarding. Profiles come from
 //! the active environment. A delayed directory response may only decorate its own picker.
 use crate::{
-    design::{Type, Typography, radius, size, space},
+    design::{Type, Typography, motion, opacity, radius, size, space},
     dialogs::{Dialog, Field},
     popover::{Popover, clamp_origin},
     ui::{icon, tip},
@@ -370,23 +370,26 @@ impl Workbench {
                 .role(Role::MenuItem)
                 .aria_label(hint.clone())
                 .tooltip(tip(hint, t))
+                .relative()
+                .overflow_hidden()
                 .flex()
                 .items_center()
                 .flex_shrink_0()
-                .gap(px(space::MD))
+                .gap(px(space::SM))
                 .h(px(if detail.is_empty() {
                     size::MENU_ROW
                 } else {
                     size::MENU_ROW_DETAIL
                 }))
-                .px(px(space::MD))
-                .rounded(px(radius::MD))
+                .pl(px(space::MD))
+                .pr(px(7.))
+                .rounded(px(radius::SM))
                 .cursor_pointer()
                 .text_color(rgb(fg))
-                .typo(Type::BODY)
-                .when(active, |d| d.bg(rgb(t.selection_surface)))
+                .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                .when(active, |d| d.bg(t.active_row_bg()))
                 .hover(move |s| s.bg(rgb(t.hover)))
-                .child(icon(name, size::ICON_SM, if checked { fg } else { t.icon }))
+                .child(icon(name, size::ICON_XS, if checked { fg } else { t.icon }))
                 .child(
                     div()
                         .flex_1()
@@ -453,11 +456,11 @@ impl Workbench {
                         .child(
                             div()
                                 .px(px(space::MD))
-                                .h(px(20.))
+                                .h(px(18.))
                                 .flex()
                                 .items_center()
-                                .typo(Type::LABEL)
-                                .text_color(rgb(t.muted))
+                                .typo(Type::MICRO)
+                                .text_color(rgb(t.dim))
                                 .child(title),
                         )
                         .child(row),
@@ -483,22 +486,20 @@ impl Workbench {
             .enumerate()
             .filter(|(i, e)| p.section(e, *i).is_some())
             .count() as f32
-            * 22.;
-        let height = (51.
-            + sections
-            + rows
-                .iter()
-                .map(|e| {
-                    if matches!(e, Entry::Target(_) | Entry::Local) {
-                        42.
-                    } else {
-                        30.
-                    }
-                })
-                .sum::<f32>())
-        .clamp(106., 580.)
-        .min(f32::from(viewport.height) - 16.);
-        let width = 292.;
+            * 18.;
+        let row_h = |e: &Entry| {
+            if matches!(e, Entry::Target(_) | Entry::Local) {
+                size::MENU_ROW_DETAIL
+            } else {
+                size::MENU_ROW
+            }
+        };
+        let rows_height: f32 =
+            rows.iter().map(row_h).sum::<f32>() + rows.len().saturating_sub(1) as f32 * 2.;
+        let height = (45. + sections + rows_height)
+            .clamp(96., 480.)
+            .min(f32::from(viewport.height) - 16.);
+        let width = 258.;
         let pos = clamp_origin(anchor, width, height, viewport);
         let card = |x: Pixels, y: Pixels, w: f32, h: f32| {
             div()
@@ -511,7 +512,7 @@ impl Workbench {
                 .flex_col()
                 .rounded(px(radius::LG))
                 .bg(t.floating_bg())
-                .shadow(t.floating_shadow())
+                .shadow(t.tooltip_shadow())
                 .border_1()
                 .border_color(t.floating_border())
                 .occlude()
@@ -568,21 +569,26 @@ impl Workbench {
             .flex()
             .items_center()
             .gap_2()
-            .px_2()
-            .mx(px(6.))
-            .mt(px(6.))
-            .h(px(30.))
+            .px(px(7.))
+            .mx(px(5.))
+            .mt(px(5.))
+            .mb(px(2.))
+            .h(px(26.))
             .flex_shrink_0()
             .bg(rgb(t.control_bg()))
-            .rounded(px(6.))
+            .rounded(px(radius::SM))
             .border_1()
             .border_color(rgb(t.focus))
-            .text_size(px(12.))
-            .child(icon("search", 14., t.muted))
+            .shadow(t.input_focus_shadow())
+            .typo(Type::BODY_SM)
+            .child(icon("search", size::ICON_XS, t.muted))
             .child(content);
         let main = card(pos.x, pos.y, width, height)
             .child(input)
             .child(self.picker_list(p, rows, false, cx));
+        let reduced = cx.reduce_motion();
+        let enter_duration = motion::duration(motion::POPOVER, reduced);
+        let top_y = pos.y;
         let mut overlay = div()
             .id("picker-overlay")
             .absolute()
@@ -598,38 +604,36 @@ impl Workbench {
             )
             .child(main.with_animation(
                 "picker-in",
-                Animation::new(std::time::Duration::from_millis(100)),
-                |d, r| d.opacity(0.55 + 0.45 * r),
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
+                move |d, r| {
+                    let lift = if reduced { 0. } else { (1. - r) * 3. };
+                    d.top(top_y + px(lift))
+                        .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * r)
+                },
             ));
         if let Some(group) = p.group.and_then(|i| p.groups.get(i)) {
-            let h = (group.members.len() as f32 * 42. + 12.)
-                .min(360.)
-                .min(f32::from(viewport.height) - 16.);
+            let count = group.members.len();
+            let h =
+                (count as f32 * size::MENU_ROW_DETAIL + count.saturating_sub(1) as f32 * 2. + 12.)
+                    .min(360.)
+                    .min(f32::from(viewport.height) - 16.);
             let right = f32::from(viewport.width - pos.x) - width - 8.;
             let left = f32::from(pos.x) - 8.;
-            let w = 260f32.min(right.max(left).max(180.));
+            let w = 232f32.min(right.max(left).max(180.));
             let x = if right >= w {
                 pos.x + px(width)
             } else {
                 pos.x - px(w)
             };
+            let base_height: f32 = p.base.iter().map(|e| row_h(e) + 2.).sum();
             let side = clamp_origin(
                 point(
                     x,
                     pos.y
-                        + px(42.
+                        + px(38.
                             + sections
-                            + p.base
-                                .iter()
-                                .map(|e| {
-                                    if matches!(e, Entry::Target(_) | Entry::Local) {
-                                        42.
-                                    } else {
-                                        30.
-                                    }
-                                })
-                                .sum::<f32>()
-                            + p.group.unwrap_or(0) as f32 * 30.)
+                            + base_height
+                            + p.group.unwrap_or(0) as f32 * (size::MENU_ROW + 2.))
                         + p.scroll.offset().y,
                 ),
                 w,

@@ -222,33 +222,24 @@ impl Workbench {
                                 .role(Role::Tab)
                                 .aria_selected(selected)
                                 .tooltip(crate::ui::tip(format!("{} · {}", p.name(), endpoint), t))
+                                .relative()
+                                .overflow_hidden()
                                 .min_h(px(30.))
                                 .pl(px(9.))
                                 .pr(px(7.))
                                 .py(px(3.))
-                                .rounded(px(5.))
+                                .rounded(px(crate::design::radius::MD))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
                                 .gap(px(5.))
-                                .bg(rgb(if selected {
-                                    t.selection_surface
-                                } else {
-                                    t.panel_bg()
-                                }))
                                 .border_1()
-                                .border_color(rgb(if selected {
-                                    t.selection_border()
-                                } else {
-                                    t.panel_bg()
-                                }))
-                                .hover(move |s| {
-                                    s.bg(rgb(if selected {
-                                        t.selection_surface
-                                    } else {
-                                        t.hover
-                                    }))
+                                .border_color(transparent_black())
+                                .when(selected, |d| {
+                                    d.bg(t.active_row_bg())
+                                        .border_color(rgb(t.selection_border()))
                                 })
+                                .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
                                 .on_drag(drag_payload, |item, _, _, cx| cx.new(|_| item.clone()))
                                 .child(icon(
                                     "computer",

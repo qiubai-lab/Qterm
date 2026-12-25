@@ -1,0 +1,5 @@
+Bundled fonts in this directory are licensed under the SIL Open Font License 1.1:
+- Inter (Inter-Variable.ttf) — https://github.com/rsms/inter
+- Geist (Geist-Variable.ttf) — https://github.com/vercel/geist-font
+- JetBrains Mono (JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf) — https://github.com/JetBrains/JetBrainsMono
+- Fira Code (FiraCode-Variable.ttf) — https://github.com/tonsky/FiraCode

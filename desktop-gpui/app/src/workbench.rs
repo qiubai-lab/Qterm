@@ -155,7 +155,11 @@ impl Workbench {
         });
         let notifications =
             crate::terminal::attention::Notifications::load(&host.root, &mut notice);
+        crate::theme::load_font_preset(&host.root);
         Self::start_idle(cx);
+        if !smoke {
+            Self::start_cursor_blink(cx);
+        }
         let display = crate::platform::display::Preferences::load(high_contrast);
         display.sync(cx);
         let mut view = Self {
@@ -428,5 +432,31 @@ impl Workbench {
         }
         self.save_placement(window);
         true
+    }
+
+    fn start_cursor_blink(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(530))
+                    .await;
+                let keep = this.update(cx, |view, cx| {
+                    if view.active
+                        && !view.env.locked
+                        && view.dialogs.is_empty()
+                        && view.popover.is_none()
+                        && !view.tab_ui.editing()
+                        && !cx.reduce_motion()
+                        && view.env.pane().is_some()
+                    {
+                        cx.notify();
+                    }
+                });
+                if keep.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 }

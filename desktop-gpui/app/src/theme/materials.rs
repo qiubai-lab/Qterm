@@ -178,6 +178,45 @@ impl Theme {
         }
     }
 
+    /// Subtle atmospheric header wash for modal dialogs.
+    pub fn dialog_header_bg(&self, danger: bool) -> Background {
+        if self.high_contrast {
+            return rgb(self.surface).into();
+        }
+        match (self.kind(), danger) {
+            (AppTheme::Cyberpunk, true) => linear_gradient(
+                135.,
+                linear_color_stop(rgba(0x3a161ecc), 0.),
+                linear_color_stop(rgba(0x10151c00), 0.72),
+            ),
+            (AppTheme::Cyberpunk, false) => linear_gradient(
+                135.,
+                linear_color_stop(rgba(0x0b2c36cc), 0.),
+                linear_color_stop(rgba(0x10151c00), 0.72),
+            ),
+            (AppTheme::Dark, true) => linear_gradient(
+                135.,
+                linear_color_stop(rgba(0x2e1919b8), 0.),
+                linear_color_stop(rgba(0x13151900), 0.72),
+            ),
+            (AppTheme::Dark, false) => linear_gradient(
+                135.,
+                linear_color_stop(rgba(0x162d29b0), 0.),
+                linear_color_stop(rgba(0x13151900), 0.72),
+            ),
+            (AppTheme::Light, true) => linear_gradient(
+                135.,
+                linear_color_stop(rgba(0xfbe8e7cc), 0.),
+                linear_color_stop(rgba(0xffffff00), 0.75),
+            ),
+            (AppTheme::Light, false) => linear_gradient(
+                135.,
+                linear_color_stop(rgba(0xdcefe9cc), 0.),
+                linear_color_stop(rgba(0xffffff00), 0.75),
+            ),
+        }
+    }
+
     pub fn floating_border(&self) -> Rgba {
         if self.high_contrast {
             return with_alpha(self.border, 0xff);
@@ -303,6 +342,124 @@ impl Theme {
         match self.kind() {
             AppTheme::Cyberpunk => self.accent,
             AppTheme::Dark | AppTheme::Light => self.accent,
+        }
+    }
+
+    /// Subtle outer focus halo for inputs; uses BoxShadow so border width never shifts.
+    pub fn input_focus_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => vec![
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x00ddeb38)))
+                    .blur_radius(px(6.))
+                    .spread_radius(px(1.)),
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x00ddeb1c)))
+                    .spread_radius(px(1.))
+                    .inset(),
+            ],
+            AppTheme::Dark => vec![
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf2c)))
+                    .blur_radius(px(6.))
+                    .spread_radius(px(1.)),
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf16)))
+                    .spread_radius(px(1.))
+                    .inset(),
+            ],
+            AppTheme::Light => vec![
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x167b6928)))
+                    .blur_radius(px(5.))
+                    .spread_radius(px(1.)),
+            ],
+        }
+    }
+
+    /// Crisp 1 px top inset specular highlight + contact shadow for 28 px action buttons.
+    pub fn button_surface_shadow(&self, primary: bool) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match (self.kind(), primary) {
+            (AppTheme::Light, true) => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x167b6938))).blur_radius(px(3.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff38))).inset(),
+            ],
+            (AppTheme::Light, false) => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x1b262218))).blur_radius(px(2.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffffff))).inset(),
+            ],
+            (AppTheme::Cyberpunk, true) => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00000055))).blur_radius(px(4.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff42))).inset(),
+            ],
+            (AppTheme::Cyberpunk, false) => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00000048))).blur_radius(px(3.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00ddeb18))).inset(),
+            ],
+            (AppTheme::Dark, true) => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00000044))).blur_radius(px(4.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff40))).inset(),
+            ],
+            (AppTheme::Dark, false) => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00000038))).blur_radius(px(3.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff14))).inset(),
+            ],
+        }
+    }
+
+    /// Horizontal fade highlight for active/selected list & menu rows.
+    pub fn active_row_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.selection_surface).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => linear_gradient(
+                90.,
+                linear_color_stop(rgba(0x07383fe6), 0.),
+                linear_color_stop(rgba(0x10151c80), 1.),
+            ),
+            AppTheme::Dark => linear_gradient(
+                90.,
+                linear_color_stop(rgba(0x153b35e6), 0.),
+                linear_color_stop(rgba(0x15181c70), 1.),
+            ),
+            AppTheme::Light => linear_gradient(
+                90.,
+                linear_color_stop(rgba(0xdcefe9ff), 0.),
+                linear_color_stop(rgba(0xf3f7f5a8), 1.),
+            ),
+        }
+    }
+
+    /// Elevated sliding thumb for segmented controls across all three themes.
+    pub fn segmented_thumb_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.accent_bg).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => linear_gradient(
+                120.,
+                linear_color_stop(rgba(0x00ddebff), 0.),
+                linear_color_stop(rgba(0xfcee0aff), 1.),
+            ),
+            AppTheme::Dark => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x282d34ff), 0.),
+                linear_color_stop(rgba(0x1d2126ff), 1.),
+            ),
+            AppTheme::Light => rgb(self.accent).into(),
+        }
+    }
+
+    /// Foreground color paired with [`Self::segmented_thumb_bg`].
+    pub fn segmented_thumb_fg(&self) -> u32 {
+        if self.high_contrast {
+            return self.accent;
+        }
+        match self.kind() {
+            AppTheme::Dark => self.text_strong,
+            AppTheme::Light | AppTheme::Cyberpunk => self.accent_contrast,
         }
     }
 }

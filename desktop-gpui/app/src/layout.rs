@@ -166,6 +166,13 @@ impl Render for Workbench {
         let previous_caret = self.caret.take();
         let previous_scale = self.caret_scale;
         self.caret_scale = window.scale_factor();
+        // Keep last_pointer fresh even while an occluded modal dialog is open.
+        if self.popover.is_none() && window.is_window_active() {
+            let pos = window.mouse_position();
+            if pos.x > px(0.) || pos.y > px(0.) {
+                self.last_pointer = pos;
+            }
+        }
         self.release_images(window, cx);
         let t = self.theme();
         let mut root = div()

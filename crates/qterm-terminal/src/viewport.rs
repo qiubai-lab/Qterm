@@ -284,12 +284,20 @@ impl Screen {
             SelectionKind::Line => SelectionType::Lines,
             SelectionKind::Rectangle => SelectionType::Block,
         };
-        self.term.selection = Some(Selection::new(ty, self.point(pos), Side::Left));
+        let anchor = self.point(pos);
+        self.selection_anchor = Some((anchor, ty));
+        self.term.selection = Some(Selection::new(ty, anchor, Side::Left));
     }
 
     pub fn extend(&mut self, pos: Position) {
         let point = self.point(pos);
-        if let Some(selection) = self.term.selection.as_mut() {
+        if let Some((anchor, ty)) = self.selection_anchor {
+            let backwards = point < anchor;
+            let mut selection =
+                Selection::new(ty, anchor, if backwards { Side::Right } else { Side::Left });
+            selection.update(point, if backwards { Side::Left } else { Side::Right });
+            self.term.selection = Some(selection);
+        } else if let Some(selection) = self.term.selection.as_mut() {
             selection.update(point, Side::Right);
         }
     }
@@ -306,6 +314,7 @@ impl Screen {
 
     pub fn deselect(&mut self) {
         self.term.selection = None;
+        self.selection_anchor = None;
     }
 
     /// Search logical rows, including soft wraps, in terminal cell coordinates.
@@ -364,5 +373,33 @@ impl Screen {
         selection.update(end, Side::Right);
         self.term.selection = Some(selection);
         (active + 1, matches.len())
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use crate::{Role, Screen, Size};
+
+    #[test]
+    fn forward_and_backward_selection_both_include_column_zero() {
+        let mut screen = Screen::new(Role::Desktop, Size::new(40, 6));
+        screen.write(b"npm warn cleanup ]");
+
+        // Drag right-to-left from col 17 back to col 0
+        screen.select(Position { row: 0, col: 17 }, SelectionKind::Simple);
+        screen.extend(Position { row: 0, col: 0 });
+        assert_eq!(
+            screen.frame().selection.as_deref(),
+            Some("npm warn cleanup ]")
+        );
+
+        // Drag left-to-right from col 0 to col 17
+        screen.select(Position { row: 0, col: 0 }, SelectionKind::Simple);
+        screen.extend(Position { row: 0, col: 17 });
+        assert_eq!(
+            screen.frame().selection.as_deref(),
+            Some("npm warn cleanup ]")
+        );
     }
 }

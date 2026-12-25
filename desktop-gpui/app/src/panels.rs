@@ -1,5 +1,5 @@
 mod files;
-mod git;
+pub(crate) mod git;
 mod jobs;
 pub mod network;
 mod targets;
@@ -17,6 +17,52 @@ use qterm_core::domain::{
 use qterm_runtime::{Phase, SessionPurpose, Target};
 use uuid::Uuid;
 
+#[derive(Clone, PartialEq, Eq)]
+enum SurfaceKind {
+    Files(String),
+    Git,
+}
+
+/// Cached child Entity isolating Files and Git panel rendering from high-frequency
+/// Workbench animations (tab sliding, focus ring springs, popovers, terminal output).
+pub struct PanelSurface {
+    workbench: WeakEntity<Workbench>,
+    block_id: String,
+    kind: SurfaceKind,
+    last_sig: u64,
+}
+
+impl Render for PanelSurface {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(workbench) = self.workbench.upgrade() else {
+            return div().into_any_element();
+        };
+        let block_id = self.block_id.clone();
+        let kind = self.kind.clone();
+        let content = workbench.update(cx, |v, cx| match &kind {
+            SurfaceKind::Files(path) => v.file_view(&block_id, path, cx),
+            SurfaceKind::Git => v.git_view(&block_id, cx),
+        });
+        div()
+            .id(SharedString::from(format!(
+                "panel-surface-{}",
+                self.block_id
+            )))
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_mouse_move(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.notify()))
+            .on_mouse_down(MouseButton::Right, cx.listener(|_, _, _, cx| cx.notify()))
+            .child(content)
+            .into_any_element()
+    }
+}
+
 #[derive(Default)]
 pub struct ToolState {
     pub running: Option<Uuid>,
@@ -26,6 +72,7 @@ pub struct ToolState {
     pub git: git::Git,
     pub network_editor: network::Editor,
     pub network: Option<qterm_runtime::tools::network::Rules>,
+    surface: Option<Entity<PanelSurface>>,
 }
 
 impl Environment {
@@ -288,30 +335,59 @@ impl Workbench {
         }
         let state = &self.env.tools[id];
         let active = self.env.active() == id;
-        let (name, label) = match node {
-            LayoutNode::Files { .. } => ("files", "文件"),
-            LayoutNode::Git { .. } => ("git", "Git"),
-            _ => ("network", "网络"),
+        let (name, local_label, remote_label) = match node {
+            LayoutNode::Files { .. } => ("files", "本机文件", "服务器文件"),
+            LayoutNode::Git { .. } => ("git", "本机仓库", "服务器仓库"),
+            _ => ("network", "本机网络", "服务器网络"),
         };
         let target = binding(node).0;
-        let title = if target.is_some() {
-            format!("{label} · {}", self.env.label(&target))
-        } else {
-            label.to_owned()
+        let target_label = match &target {
+            Some(_) => self.env.label(&target),
+            None if self.env.remote.is_some() => remote_label.to_owned(),
+            None => local_label.to_owned(),
         };
+        let endpoint_meta = match &target {
+            Some(pid) => self
+                .env
+                .profiles
+                .iter()
+                .find(|p| p.id().as_str() == pid)
+                .map(|p| format!("{}@{}:{}", p.username(), p.host(), p.port()))
+                .unwrap_or_else(|| "SSH".to_owned()),
+            None if self.env.remote.is_some() => "服务器".to_owned(),
+            None => local_label.to_owned(),
+        };
+        let status_dot = match &phase {
+            Phase::Ready => t.accent,
+            Phase::Connecting(_) | Phase::Verify(_) => t.warning,
+            Phase::Failed(_) => t.danger,
+            Phase::Closed => t.dim,
+        };
+        let remote_connected = target.is_some() && phase == Phase::Ready;
+        let trigger_color = if active { t.selection_marker } else { t.text };
+        let endpoint_color = if active && remote_connected {
+            t.block_active_endpoint_text
+        } else {
+            t.dim
+        };
+        let is_git = matches!(node, LayoutNode::Git { .. });
         let choose = id.to_owned();
-        let choose_title = choose.clone();
+        let open_repo = id.to_owned();
         let close = id.to_owned();
         let refresh = id.to_owned();
         let focus = id.to_owned();
         let head = div()
+            .id(SharedString::from(format!("tool-drag-{id}")))
+            .on_drag(self.drag(id, &target_label, false), |item, _, _, cx| {
+                cx.new(|_| item.clone())
+            })
             .flex()
             .items_center()
             .h(px(crate::design::HEADER_HEIGHT))
             .flex_shrink_0()
-            .gap_2()
-            .pl_2()
-            .pr_1()
+            .gap(px(5.))
+            .pl(px(8.))
+            .pr(px(5.))
             .bg(t.block_header_background(active))
             .border_b_1()
             .border_color(rgb(if active {
@@ -319,43 +395,86 @@ impl Workbench {
             } else {
                 t.subtle
             }))
-            .child(icon(
-                name,
-                14.,
-                if active { t.selection_marker } else { t.icon },
-            ))
             .child(
                 div()
-                    .id(SharedString::from(format!("tool-drag-{id}")))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(crate::design::Type::BODY_SM.size))
-                    .line_height(px(crate::design::Type::BODY_SM.line))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(if active { t.selection_marker } else { t.muted }))
-                    .cursor_pointer()
-                    .on_click(
-                        cx.listener(move |v, _, _, cx| v.tool_target(choose_title.clone(), cx)),
-                    )
-                    .on_drag(self.drag(id, &title, false), |item, _, _, cx| {
-                        cx.new(|_| item.clone())
-                    })
-                    .child(title),
+                    .size(px(6.))
+                    .rounded_full()
+                    .flex_shrink_0()
+                    .bg(rgb(status_dot)),
             )
-            .when(state.running.is_some(), |d| {
-                d.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(t.muted))
-                        .child("处理中"),
-                )
-            })
             .child(
-                tool(format!("{id}-target"), "connect", "", t, false)
-                    .on_click(cx.listener(move |v, _, _, cx| v.tool_target(choose.clone(), cx))),
+                div()
+                    .id(SharedString::from(format!("{id}-target")))
+                    .role(Role::Button)
+                    .aria_label("选择连接")
+                    .tooltip(crate::ui::tip(
+                        format!("{target_label} · {endpoint_meta} · 选择连接"),
+                        t,
+                    ))
+                    .flex()
+                    .items_center()
+                    .gap(px(crate::design::space::XS))
+                    .h(px(crate::design::size::CONTROL_XS + 2.))
+                    .px(px(crate::design::space::XS))
+                    .rounded(px(crate::design::radius::SM))
+                    .cursor_pointer()
+                    .min_w_0()
+                    .max_w(px(190.))
+                    .overflow_hidden()
+                    .hover(move |s| s.bg(rgb(t.selection_surface)))
+                    .child(icon(name, crate::design::size::ICON_XS, trigger_color))
+                    .child(
+                        div()
+                            .text_size(px(crate::design::Type::BODY_SM.size))
+                            .line_height(px(crate::design::Type::BODY_SM.line))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(trigger_color))
+                            .child(target_label),
+                    )
+                    .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                        v.last_pointer = point(e.position().x, e.position().y + px(6.));
+                        v.tool_target(choose.clone(), cx);
+                    })),
             )
-            .when(phase == Phase::Ready, |d| {
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(crate::design::space::XS))
+                    .min_w_0()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .max_w(px(170.))
+                            .min_w_0()
+                            .truncate()
+                            .font_family(crate::theme::mono())
+                            .font_features(crate::theme::tabular_figures())
+                            .text_size(px(crate::design::Type::CAPTION.size))
+                            .line_height(px(crate::design::Type::CAPTION.line))
+                            .text_color(rgb(endpoint_color))
+                            .child(endpoint_meta),
+                    )
+                    .when(state.running.is_some(), |d| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(crate::design::Type::CAPTION.size))
+                                .line_height(px(crate::design::Type::CAPTION.line))
+                                .text_color(rgb(t.muted))
+                                .child("处理中"),
+                        )
+                    }),
+            )
+            .when(is_git && phase == Phase::Ready, |d| {
+                d.child(tool(format!("{id}-repo"), "files", "", t, false).on_click(
+                    cx.listener(move |v, _, _, cx| v.repository_menu(open_repo.clone(), cx)),
+                ))
+            })
+            .when(phase == Phase::Ready && !is_git, |d| {
                 d.child(
                     tool(format!("{id}-reload"), "refresh", "", t, false)
                         .on_click(cx.listener(move |v, _, _, cx| v.refresh_tool(&refresh, cx))),
@@ -389,37 +508,20 @@ impl Workbench {
                 cx.listener(move |v, _, _, cx| v.change(Action::Focus(focus.clone()), cx)),
             )
             .child(head);
-        let error_banner =
-            state.error.as_ref().map(|err| {
-                let clear = id.to_owned();
-                div()
-                    .absolute()
-                    .bottom(px(crate::design::space::MD))
-                    .left(px(crate::design::space::MD))
-                    .right(px(crate::design::space::MD))
-                    .flex()
-                    .items_center()
-                    .gap(px(crate::design::space::MD))
-                    .px(px(crate::design::space::MD))
-                    .py(px(crate::design::space::XS))
-                    .rounded(px(crate::design::radius::MD))
-                    .bg(t.floating_bg())
-                    .border_1()
-                    .border_color(rgb(t.danger))
-                    .shadow(t.tooltip_shadow())
-                    .text_color(rgb(t.danger))
-                    .text_size(px(crate::design::Type::BODY_SM.size))
-                    .line_height(px(crate::design::Type::BODY_SM.line))
-                    .child(div().flex_1().min_w_0().truncate().child(err.clone()))
-                    .child(tool(format!("clear-{id}"), "close", "", t, false).on_click(
-                        cx.listener(move |v, _, _, cx| {
+        let error_banner = state.error.as_ref().map(|err| {
+            let clear = id.to_owned();
+            crate::ui::block_banner(crate::ui::BannerTone::Danger, "alertCircle", err.clone(), t)
+                .child(
+                    tool(format!("clear-{id}"), "close", "", t, false).on_click(cx.listener(
+                        move |v, _, _, cx| {
                             if let Some(t) = v.env.tools.get_mut(&clear) {
                                 t.error = None;
                                 cx.notify()
                             }
-                        }),
-                    ))
-            });
+                        },
+                    )),
+                )
+        });
         if phase != Phase::Ready {
             return body
                 .child(self.phase_view(id, phase, cx))
@@ -449,13 +551,99 @@ impl Workbench {
                     .into_any_element();
             }
         }
-        body.child(match node {
-            LayoutNode::Files { path, .. } => self.file_view(id, path, cx),
-            LayoutNode::Git { .. } => self.git_view(id, cx),
+        let content_elem = match node {
+            LayoutNode::Files { path, .. } => {
+                self.cached_panel_surface(id, SurfaceKind::Files(path.clone()), active, cx)
+            }
+            LayoutNode::Git { .. } => self.cached_panel_surface(id, SurfaceKind::Git, active, cx),
             LayoutNode::Network { profile_id, .. } => self.network_view(id, profile_id, cx),
             _ => div().into_any_element(),
-        })
-        .when_some(error_banner, |d, banner| d.child(banner))
-        .into_any_element()
+        };
+        body.child(content_elem)
+            .when_some(error_banner, |d, banner| d.child(banner))
+            .into_any_element()
+    }
+
+    fn cached_panel_surface(
+        &mut self,
+        id: &str,
+        kind: SurfaceKind,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.env.settings.appearance.theme as u8).hash(&mut h);
+        self.theme().high_contrast.hash(&mut h);
+        crate::theme::current_font_preset().as_u8().hash(&mut h);
+        active.hash(&mut h);
+        if let Some(state) = self.env.tools.get(id) {
+            state.running.hash(&mut h);
+            match &kind {
+                SurfaceKind::Files(path) => {
+                    self.env
+                        .settings
+                        .appearance
+                        .file_browser_font_size
+                        .pixels()
+                        .hash(&mut h);
+                    path.hash(&mut h);
+                    state.files.render_signature().hash(&mut h);
+                }
+                SurfaceKind::Git => {
+                    self.env
+                        .settings
+                        .appearance
+                        .git_font_size
+                        .pixels()
+                        .hash(&mut h);
+                    state.git.render_signature().hash(&mut h);
+                }
+            }
+        }
+        if active {
+            self.marked.to_string().hash(&mut h);
+        }
+        let sig = h.finish();
+
+        let weak = cx.weak_entity();
+        let state = self.env.tools.entry(id.to_owned()).or_default();
+        let surface = match &state.surface {
+            Some(existing) if existing.read(cx).kind == kind => {
+                if existing.read(cx).last_sig != sig {
+                    existing.update(cx, |s, cx| {
+                        s.last_sig = sig;
+                        cx.notify();
+                    });
+                }
+                existing.clone()
+            }
+            _ => {
+                let block_id = id.to_owned();
+                let created = cx.new(|_| PanelSurface {
+                    workbench: weak,
+                    block_id,
+                    kind,
+                    last_sig: sig,
+                });
+                state.surface = Some(created.clone());
+                created
+            }
+        };
+
+        let style = StyleRefinement {
+            size: gpui::SizeRefinement {
+                width: Some(relative(1.).into()),
+                height: Some(relative(1.).into()),
+            },
+            ..Default::default()
+        };
+        div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .child(surface.cached(style))
+            .into_any_element()
     }
 }

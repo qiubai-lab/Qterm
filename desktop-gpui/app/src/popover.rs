@@ -2,7 +2,7 @@
 use crate::{
     design::{Type, Typography, motion, opacity, radius, size, space},
     theme::mono,
-    ui::{hairline, icon},
+    ui::icon,
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -17,6 +17,7 @@ pub struct PopoverItem {
     pub shortcut: Option<&'static str>,
     pub danger: bool,
     pub divider_before: bool,
+    pub section_before: Option<String>,
     pub run: Callback,
 }
 
@@ -36,7 +37,7 @@ impl Popover {
             picker: None,
             title: None,
             anchor,
-            width: 248.,
+            width: 212.,
             items: Vec::new(),
             selected: 0,
             scroll: Default::default(),
@@ -66,6 +67,7 @@ impl Popover {
             shortcut: None,
             danger: false,
             divider_before: false,
+            section_before: None,
             run: Box::new(run),
         });
         self
@@ -85,6 +87,7 @@ impl Popover {
             shortcut: None,
             danger: false,
             divider_before: false,
+            section_before: None,
             run: Box::new(run),
         });
         self
@@ -111,6 +114,13 @@ impl Popover {
         self
     }
 
+    pub fn section(mut self, title: impl Into<String>) -> Self {
+        if let Some(last) = self.items.last_mut() {
+            last.section_before = Some(title.into());
+        }
+        self
+    }
+
     pub fn estimated_height(&self) -> f32 {
         let header = if self.title.is_some() {
             size::MENU_HEADER
@@ -126,15 +136,17 @@ impl Popover {
                 } else {
                     size::MENU_ROW
                 };
-                let sep = if item.divider_before {
+                let sep = if item.section_before.is_some() {
+                    28.
+                } else if item.divider_before {
                     size::MENU_DIVIDER
                 } else {
                     0.
                 };
-                h + sep
+                h + sep + 1.
             })
             .sum();
-        (header + rows + size::MENU_PADDING * 2. + 4.).min(size::MENU_MAX_HEIGHT)
+        (header + rows + size::MENU_PADDING * 2. + 2.).min(size::MENU_MAX_HEIGHT)
     }
 }
 
@@ -243,11 +255,38 @@ impl Workbench {
             .flex()
             .flex_col()
             .p(px(size::MENU_PADDING))
-            .gap(px(space::XXS));
+            .gap(px(1.));
 
         for (i, item) in pop.items.iter().enumerate() {
-            if item.divider_before {
-                list = list.child(hairline(t).my(px(space::XS)));
+            if let Some(section) = &item.section_before {
+                list = list.child(
+                    div()
+                        .h(px(24.))
+                        .flex_shrink_0()
+                        .mt(px(if i > 0 { 4. } else { 2. }))
+                        .px(px(space::MD))
+                        .flex()
+                        .items_center()
+                        .gap(px(space::MD))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .typo(Type::MICRO.weight(FontWeight::SEMIBOLD))
+                                .font_features(crate::theme::tabular_figures())
+                                .text_color(rgb(t.accent))
+                                .child(section.clone()),
+                        )
+                        .child(div().flex_1().h(px(1.)).bg(rgb(t.border))),
+                );
+            } else if item.divider_before {
+                list = list.child(
+                    div()
+                        .h(px(1.))
+                        .flex_shrink_0()
+                        .my(px(3.))
+                        .mx(px(space::SM))
+                        .bg(rgb(t.subtle)),
+                );
             }
             let active = pop.selected == i;
             let danger = item.danger;
@@ -258,39 +297,40 @@ impl Workbench {
             } else {
                 t.text
             };
-            let bg = if active {
-                if danger {
-                    t.danger_bg
-                } else {
-                    t.selection_surface
-                }
-            } else {
-                t.surface
-            };
             list = list.child(
                 div()
                     .id(("popover-item", i))
                     .role(Role::MenuItem)
                     .aria_label(item.label.clone())
+                    .relative()
+                    .overflow_hidden()
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
-                    .gap(px(space::MD))
+                    .gap(px(7.))
                     .h(px(if item.secondary.is_some() {
                         size::MENU_ROW_DETAIL
                     } else {
                         size::MENU_ROW
                     }))
-                    .px(px(space::MD))
-                    .rounded(px(radius::MD))
+                    .pl(px(space::MD))
+                    .pr(px(7.))
+                    .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .bg(rgb(bg))
+                    .when(active, |d| {
+                        d.bg(if danger {
+                            rgb(t.danger_bg).into()
+                        } else {
+                            t.active_row_bg()
+                        })
+                    })
                     .hover(move |s| {
                         s.bg(rgb(if danger { t.danger_bg } else { t.hover }))
                             .text_color(rgb(if danger { t.danger } else { t.text_strong }))
                     })
                     .child(icon(
                         item.icon,
-                        size::ICON_SM,
+                        size::ICON_XS,
                         if danger {
                             t.danger
                         } else if active {
@@ -307,7 +347,7 @@ impl Workbench {
                             .flex_col()
                             .child(
                                 div()
-                                    .typo(Type::BODY)
+                                    .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
                                     .text_color(rgb(fg))
                                     .truncate()
                                     .child(item.label.clone()),
@@ -326,7 +366,10 @@ impl Workbench {
                     .when_some(item.shortcut, |row, sc| {
                         row.child(
                             div()
-                                .typo(Type::CAPTION)
+                                .ml(px(space::MD))
+                                .typo(Type::MICRO)
+                                .font_family(mono())
+                                .font_features(crate::theme::tabular_figures())
                                 .text_color(rgb(t.dim))
                                 .flex_shrink_0()
                                 .child(sc),
@@ -354,7 +397,7 @@ impl Workbench {
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
-            .shadow(t.floating_shadow())
+            .shadow(t.tooltip_shadow())
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
 
@@ -362,21 +405,23 @@ impl Workbench {
             card = card.child(
                 div()
                     .h(px(size::MENU_HEADER))
-                    .px(px(space::LG))
+                    .px(px(space::MD))
                     .flex()
                     .items_center()
                     .flex_shrink_0()
                     .border_b_1()
                     .border_color(rgb(t.subtle))
-                    .typo(Type::LABEL)
-                    .text_color(rgb(t.muted))
+                    .typo(Type::MICRO)
+                    .text_color(rgb(t.dim))
                     .truncate()
                     .child(title.clone()),
             );
         }
         card = card.child(list);
 
-        let enter_duration = motion::duration(motion::FAST, cx.reduce_motion());
+        let reduced = cx.reduce_motion();
+        let enter_duration = motion::duration(motion::POPOVER, reduced);
+        let top_y = origin.y;
         div()
             .id("popover-backdrop")
             .occlude()
@@ -390,11 +435,15 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.close_popover(cx)),
             )
-            .child(
-                card.with_animation("menu-in", Animation::new(enter_duration), |d, p| {
-                    d.opacity(opacity::ENTER_FROM + p * (1. - opacity::ENTER_FROM))
-                }),
-            )
+            .child(card.with_animation(
+                "menu-in",
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
+                move |d, p| {
+                    let lift = if reduced { 0. } else { (1. - p) * 3. };
+                    d.top(top_y + px(lift))
+                        .opacity(opacity::ENTER_FROM + p * (1. - opacity::ENTER_FROM))
+                },
+            ))
             .into_any_element()
     }
 }

@@ -36,8 +36,14 @@ pub struct Dialog {
     pub network_dialog: Option<crate::panels::network::dialogs::NetworkDialog>,
     pub server_manager: Option<crate::servers::manager::ServerManager>,
     pub env_menu: Option<crate::servers::env_menu::EnvMenu>,
+    pub server_login_dialog: Option<crate::servers::admission::ServerLoginDialog>,
     pub settings_editor: Option<crate::settings::editor::SettingsEditor>,
     pub merge_wizard: Option<crate::settings::merge::MergeWizard>,
+    pub git_repo_dialog: Option<crate::panels::git::menus::GitRepoDialog>,
+    pub git_preview_dialog: Option<crate::panels::git::preview::GitPreviewDialog>,
+    pub workspace_origin_dialog: Option<crate::workspace::tabs::OriginPicker>,
+    pub access_log_dialog: Option<crate::servers::log::AccessLogDialog>,
+    pub about_dialog: bool,
 }
 
 impl Dialog {
@@ -62,8 +68,14 @@ impl Dialog {
             network_dialog: None,
             server_manager: None,
             env_menu: None,
+            server_login_dialog: None,
             settings_editor: None,
             merge_wizard: None,
+            git_repo_dialog: None,
+            git_preview_dialog: None,
+            workspace_origin_dialog: None,
+            access_log_dialog: None,
+            about_dialog: false,
             scroll: Default::default(),
         }
     }
@@ -91,6 +103,29 @@ impl Dialog {
         self.footer_mode = true;
         self
     }
+    pub fn about_mode(mut self) -> Self {
+        self.about_dialog = true;
+        self
+    }
+    pub fn git_repo_dialog(mut self, dialog: crate::panels::git::menus::GitRepoDialog) -> Self {
+        self.git_repo_dialog = Some(dialog);
+        self
+    }
+    pub fn git_preview_dialog(
+        mut self,
+        dialog: crate::panels::git::preview::GitPreviewDialog,
+    ) -> Self {
+        self.git_preview_dialog = Some(dialog);
+        self
+    }
+    pub fn workspace_origin_dialog(mut self, picker: crate::workspace::tabs::OriginPicker) -> Self {
+        self.workspace_origin_dialog = Some(picker);
+        self
+    }
+    pub fn access_log_dialog(mut self, log: crate::servers::log::AccessLogDialog) -> Self {
+        self.access_log_dialog = Some(log);
+        self
+    }
     pub fn connection_editor(mut self, editor: crate::profiles::manager::ConnectionEditor) -> Self {
         self.connection_editor = Some(editor);
         self
@@ -112,6 +147,13 @@ impl Dialog {
     }
     pub fn env_menu(mut self, menu: crate::servers::env_menu::EnvMenu) -> Self {
         self.env_menu = Some(menu);
+        self
+    }
+    pub fn server_login_dialog(
+        mut self,
+        dialog: crate::servers::admission::ServerLoginDialog,
+    ) -> Self {
+        self.server_login_dialog = Some(dialog);
         self
     }
     pub fn settings_editor(mut self, editor: crate::settings::editor::SettingsEditor) -> Self {
@@ -194,6 +236,10 @@ impl Dialog {
         if let Some(nd) = self.network_dialog.as_mut() {
             return nd.current_field_mut();
         }
+        if let Some(repo) = self.git_repo_dialog.as_mut() {
+            repo.selected = None;
+            return self.fields.first_mut();
+        }
         if let Some(sm) = self.server_manager.as_mut() {
             return sm.current_field_mut(false);
         }
@@ -231,6 +277,16 @@ impl Workbench {
         }
         self.finish(None, window, cx);
     }
+    pub(crate) fn submit_top_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .dialogs
+            .last()
+            .and_then(|d| d.choices.len().checked_sub(1))
+        else {
+            return;
+        };
+        self.finish(Some(index), window, cx);
+    }
     fn finish(&mut self, selected: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut d) = self.dialogs.pop() else {
             return;
@@ -263,6 +319,104 @@ impl Workbench {
         };
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
+        if let Some(login) = dialog.server_login_dialog.as_ref() {
+            let locked = login.address_locked;
+            if locked {
+                dialog.selected = 1;
+            }
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "tab" if !locked && dialog.fields.len() > 1 => {
+                    dialog.selected = (dialog.selected + 1) % dialog.fields.len();
+                    cx.notify();
+                }
+                "enter" | "return" => {
+                    let submit_idx = dialog.choices.len().saturating_sub(1);
+                    self.finish(Some(submit_idx), window, cx);
+                }
+                _ if dialog
+                    .fields
+                    .get_mut(dialog.selected)
+                    .is_some_and(|f| f.key(key, m, cx)) =>
+                {
+                    cx.notify();
+                }
+                _ => return false,
+            }
+            return true;
+        }
+        if let Some(preview) = dialog.git_preview_dialog.as_mut() {
+            match key {
+                "escape" => {
+                    if preview.files_expanded {
+                        preview.files_expanded = false;
+                        cx.notify();
+                    } else {
+                        self.dismiss(window, cx);
+                    }
+                }
+                "left" => self.step_git_preview(-1, cx),
+                "right" => self.step_git_preview(1, cx),
+                _ => return false,
+            }
+            return true;
+        }
+        if let Some(log) = dialog.access_log_dialog.as_mut() {
+            let count = log.entries.len();
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "up" | "down" if count > 0 => {
+                    if key == "up" {
+                        log.selected = log.selected.saturating_sub(1);
+                    } else {
+                        log.selected = (log.selected + 1).min(count - 1);
+                    }
+                    log.scroll.scroll_to_item(log.selected);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if let Some(picker) = dialog.workspace_origin_dialog.as_mut() {
+            let count = picker.options.len();
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => self.confirm_workspace_origin(None, window, cx),
+                "up" | "down" | "tab" if count > 0 => {
+                    let prev = key == "up" || (key == "tab" && m.shift);
+                    for _ in 0..count {
+                        picker.selected =
+                            (picker.selected + if prev { count - 1 } else { 1 }) % count;
+                        if picker.options[picker.selected].available {
+                            break;
+                        }
+                    }
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if dialog.git_repo_dialog.is_some() {
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => self.submit_git_repo_dialog(window, cx),
+                _ if !e.prefer_character_input => {
+                    if !dialog.fields.first_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    if let Some(repo) = dialog.git_repo_dialog.as_mut() {
+                        repo.selected = None;
+                    }
+                    dialog.error = None;
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
         if let Some(ed) = dialog.connection_editor.as_mut() {
             if ed.saving {
                 return true;
@@ -506,7 +660,9 @@ impl Workbench {
             match key {
                 "escape" => self.dismiss(window, cx),
                 "enter" | "return" => match ed.tab {
-                    SettingsTab::Appearance => self.apply_settings_appearance(cx),
+                    SettingsTab::Appearance | SettingsTab::Typography => {
+                        self.apply_settings_appearance(cx)
+                    }
                     SettingsTab::Security => self.apply_settings_security(cx),
                     SettingsTab::General => self.apply_settings_general(cx),
                     SettingsTab::About => self.about(cx),

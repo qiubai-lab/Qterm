@@ -242,35 +242,187 @@ impl Theme {
 // Font stacks: the first installed family wins; CJK falls back per platform.
 // Windows 11 ships Cascadia Mono and Segoe UI Variable; older systems keep
 // Consolas and Segoe UI. See the design skill's typography reference.
-const MONO_STACK: &[&str] = if cfg!(target_os = "windows") {
-    &["Cascadia Mono", "Consolas"]
-} else if cfg!(target_os = "macos") {
-    &["SF Mono", "SFMono-Regular", "Menlo", "Monaco"]
-} else {
-    &["JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono"]
-};
-const UI_STACK: &[&str] = if cfg!(target_os = "windows") {
-    &["Segoe UI Variable Text", "Segoe UI"]
-} else if cfg!(target_os = "macos") {
-    &[".SystemUIFont"]
-} else {
-    &["Inter", "Cantarell", "Noto Sans", "DejaVu Sans"]
-};
-const CJK_FALLBACKS: &[&str] = if cfg!(target_os = "windows") {
-    &["Microsoft YaHei UI", "Microsoft YaHei", "SimSun"]
-} else if cfg!(target_os = "macos") {
-    &["PingFang SC", "Hiragino Sans GB"]
-} else {
-    &[
-        "Noto Sans CJK SC",
-        "Source Han Sans SC",
-        "WenQuanYi Micro Hei",
-    ]
-};
+// Embedded open-source fonts (SIL OFL 1.1) registered once at startup via
+// GPUI's `text_system().add_fonts(...)`, paired with modern CJK fallbacks.
+const EMBEDDED_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/Inter-Variable.ttf"),
+    include_bytes!("../assets/fonts/Geist-Variable.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/FiraCode-Variable.ttf"),
+];
 
-static TERMINAL_FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-static UI_FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-static FALLBACKS: std::sync::OnceLock<gpui::FontFallbacks> = std::sync::OnceLock::new();
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FontPreset {
+    #[default]
+    Modern,
+    Studio,
+    Engineer,
+    Classic,
+}
+
+impl FontPreset {
+    pub const ALL: [Self; 4] = [Self::Modern, Self::Studio, Self::Engineer, Self::Classic];
+
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Studio,
+            2 => Self::Engineer,
+            3 => Self::Classic,
+            _ => Self::Modern,
+        }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Self::Modern => 0,
+            Self::Studio => 1,
+            Self::Engineer => 2,
+            Self::Classic => 3,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Modern => "现代精致",
+            Self::Studio => "极简几何",
+            Self::Engineer => "系统工程",
+            Self::Classic => "经典原生",
+        }
+    }
+
+    pub fn pair_tag(self) -> &'static str {
+        match self {
+            Self::Modern => "Inter · JetBrains Mono",
+            Self::Studio => "Geist · Fira Code",
+            Self::Engineer => "Inter · Cascadia Mono",
+            Self::Classic => "系统默认 · Consolas",
+        }
+    }
+
+    pub fn ui_stack(self) -> &'static [&'static str] {
+        match self {
+            Self::Modern | Self::Engineer => &["Inter", "Segoe UI Variable Text", "Segoe UI"],
+            Self::Studio => &["Geist", "Inter", "Segoe UI"],
+            Self::Classic => {
+                if cfg!(target_os = "macos") {
+                    &[".SystemUIFont"]
+                } else if cfg!(target_os = "windows") {
+                    &["Segoe UI Variable Text", "Segoe UI"]
+                } else {
+                    &["Cantarell", "Noto Sans", "DejaVu Sans"]
+                }
+            }
+        }
+    }
+
+    pub fn mono_stack(self) -> &'static [&'static str] {
+        match self {
+            Self::Modern => &["JetBrains Mono", "Cascadia Mono", "Consolas"],
+            Self::Studio => &["Fira Code", "JetBrains Mono", "Consolas"],
+            Self::Engineer => {
+                if cfg!(target_os = "macos") {
+                    &["SF Mono", "SFMono-Regular", "JetBrains Mono", "Menlo"]
+                } else {
+                    &["Cascadia Mono", "JetBrains Mono", "Consolas"]
+                }
+            }
+            Self::Classic => {
+                if cfg!(target_os = "macos") {
+                    &["Menlo", "Monaco", "JetBrains Mono"]
+                } else if cfg!(target_os = "windows") {
+                    &["Consolas", "JetBrains Mono"]
+                } else {
+                    &["DejaVu Sans Mono", "JetBrains Mono"]
+                }
+            }
+        }
+    }
+
+    pub fn cjk_stack(self) -> &'static [&'static str] {
+        match self {
+            Self::Classic => {
+                if cfg!(target_os = "windows") {
+                    &["Microsoft YaHei UI", "Microsoft YaHei", "SimSun"]
+                } else if cfg!(target_os = "macos") {
+                    &["PingFang SC", "Hiragino Sans GB"]
+                } else {
+                    &["Noto Sans CJK SC", "WenQuanYi Micro Hei"]
+                }
+            }
+            Self::Studio => {
+                if cfg!(target_os = "windows") {
+                    &[
+                        "Noto Sans SC",
+                        "HarmonyOS Sans SC",
+                        "MiSans",
+                        "Microsoft YaHei UI",
+                    ]
+                } else if cfg!(target_os = "macos") {
+                    &["PingFang SC", "Hiragino Sans GB"]
+                } else {
+                    &[
+                        "Noto Sans CJK SC",
+                        "HarmonyOS Sans SC",
+                        "Source Han Sans SC",
+                    ]
+                }
+            }
+            Self::Modern | Self::Engineer => {
+                if cfg!(target_os = "windows") {
+                    &[
+                        "HarmonyOS Sans SC",
+                        "MiSans",
+                        "Noto Sans SC",
+                        "Microsoft YaHei UI",
+                        "Microsoft YaHei",
+                        "SimSun",
+                    ]
+                } else if cfg!(target_os = "macos") {
+                    &["PingFang SC", "Hiragino Sans GB"]
+                } else {
+                    &[
+                        "HarmonyOS Sans SC",
+                        "Noto Sans CJK SC",
+                        "Source Han Sans SC",
+                        "WenQuanYi Micro Hei",
+                    ]
+                }
+            }
+        }
+    }
+
+    pub fn mono(self) -> &'static str {
+        if let Some(cache) = RESOLVED_PRESETS.get() {
+            return cache[self.as_u8() as usize].mono;
+        }
+        self.mono_stack()[self.mono_stack().len() - 1]
+    }
+
+    pub fn ui_font(self) -> gpui::Font {
+        if let Some(cache) = RESOLVED_PRESETS.get() {
+            return cache[self.as_u8() as usize].ui_font.clone();
+        }
+        gpui::font(self.ui_stack()[self.ui_stack().len() - 1])
+    }
+
+    pub fn mono_font(self) -> gpui::Font {
+        if let Some(cache) = RESOLVED_PRESETS.get() {
+            return cache[self.as_u8() as usize].mono_font.clone();
+        }
+        gpui::font(self.mono_stack()[self.mono_stack().len() - 1])
+    }
+}
+
+struct ResolvedPreset {
+    mono: &'static str,
+    ui_font: gpui::Font,
+    mono_font: gpui::Font,
+}
+
+static RESOLVED_PRESETS: std::sync::OnceLock<[ResolvedPreset; 4]> = std::sync::OnceLock::new();
+static ACTIVE_PRESET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn first_installed(families: &[String], stack: &'static [&'static str]) -> Option<&'static str> {
     stack
@@ -279,41 +431,91 @@ fn first_installed(families: &[String], stack: &'static [&'static str]) -> Optio
         .find(|name| name.starts_with('.') || families.iter().any(|s| s == name))
 }
 
-/// Resolve the UI and monospace stacks once, before the first window opens.
-pub(crate) fn configure_fonts(cx: &gpui::App) {
-    let families = cx.text_system().all_font_names();
-    if let Some(name) = first_installed(&families, MONO_STACK) {
-        let _ = TERMINAL_FONT.set(name);
-    }
-    if let Some(name) = first_installed(&families, UI_STACK) {
-        let _ = UI_FONT.set(name);
-    }
-    let fallbacks = CJK_FALLBACKS
+fn resolve_preset(preset: FontPreset, families: &[String]) -> ResolvedPreset {
+    let cjk: Vec<String> = preset
+        .cjk_stack()
         .iter()
         .filter(|name| families.iter().any(|s| s == *name))
         .map(|name| (*name).to_owned())
         .collect();
-    let _ = FALLBACKS.set(gpui::FontFallbacks::from_fonts(fallbacks));
+    let fallbacks = (!cjk.is_empty()).then(|| gpui::FontFallbacks::from_fonts(cjk));
+
+    let mono = first_installed(families, preset.mono_stack())
+        .unwrap_or(preset.mono_stack()[preset.mono_stack().len() - 1]);
+    let ui_primary = first_installed(families, preset.ui_stack())
+        .unwrap_or(preset.ui_stack()[preset.ui_stack().len() - 1]);
+
+    let mut ui_font = gpui::font(ui_primary);
+    ui_font.fallbacks = fallbacks.clone();
+
+    let mut mono_font = gpui::font(mono);
+    mono_font.fallbacks = fallbacks;
+
+    ResolvedPreset {
+        mono,
+        ui_font,
+        mono_font,
+    }
+}
+
+/// Register embedded Inter, Geist, JetBrains Mono & Fira Code fonts and
+/// pre-resolve all 4 presets once at startup so per-frame lookups are O(1).
+pub(crate) fn configure_fonts(cx: &gpui::App) {
+    let embedded = EMBEDDED_FONTS
+        .iter()
+        .map(|bytes| std::borrow::Cow::Borrowed(*bytes))
+        .collect();
+    let _ = cx.text_system().add_fonts(embedded);
+    let families = cx.text_system().all_font_names();
+    let resolved = FontPreset::ALL.map(|preset| resolve_preset(preset, &families));
+    let _ = RESOLVED_PRESETS.set(resolved);
+}
+
+pub fn current_font_preset() -> FontPreset {
+    FontPreset::from_u8(ACTIVE_PRESET.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn set_font_preset(preset: FontPreset) {
+    ACTIVE_PRESET.store(preset.as_u8(), std::sync::atomic::Ordering::Relaxed);
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct FontPresetFile {
+    preset: FontPreset,
+}
+
+pub fn load_font_preset(root: &std::path::Path) {
+    let path = root.join("device/font-preset-gpui.json");
+    if let Ok(bytes) = std::fs::read(path)
+        && let Ok(parsed) = serde_json::from_slice::<FontPresetFile>(&bytes)
+    {
+        set_font_preset(parsed.preset);
+    }
+}
+
+pub fn save_font_preset(root: &std::path::Path, preset: FontPreset) {
+    let path = root.join("device/font-preset-gpui.json");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_vec(&FontPresetFile { preset }) {
+        let _ = std::fs::write(path, json);
+    }
 }
 
 /// Monospace family for the terminal, paths, hashes and numeric inputs.
 pub fn mono() -> &'static str {
-    TERMINAL_FONT
-        .get()
-        .copied()
-        .unwrap_or(MONO_STACK[MONO_STACK.len() - 1])
+    current_font_preset().mono()
+}
+
+/// Monospace [`gpui::Font`] with CJK fallbacks for terminal grid painting.
+pub fn mono_font() -> gpui::Font {
+    current_font_preset().mono_font()
 }
 
 /// Proportional UI family applied once at the workbench root.
 pub fn ui_font() -> gpui::Font {
-    let mut font = gpui::font(
-        UI_FONT
-            .get()
-            .copied()
-            .unwrap_or(UI_STACK[UI_STACK.len() - 1]),
-    );
-    font.fallbacks = FALLBACKS.get().cloned();
-    font
+    current_font_preset().ui_font()
 }
 
 /// Tabular figures keep counters, sizes and timers from jittering in width.

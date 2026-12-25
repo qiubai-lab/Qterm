@@ -163,6 +163,8 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(detail));
 
+        let enter_duration =
+            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
         div()
             .absolute()
             .inset_0()
@@ -173,7 +175,7 @@ impl Workbench {
             .occlude()
             .child(panel.with_animation(
                 "settings-dialog-in",
-                Animation::new(Duration::from_millis(130)).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
                 |el, p| el.opacity(0.62 + 0.38 * p),
             ))
             .into_any_element()
@@ -197,8 +199,9 @@ impl Workbench {
                 .left_0()
                 .right_0()
                 .h(px(NAV_ROW_HEIGHT))
-                .rounded(px(8.))
-                .bg(rgb(t.selection_surface))
+                .rounded(px(crate::design::radius::MD))
+                .overflow_hidden()
+                .bg(t.active_row_bg())
                 .border_1()
                 .border_color(rgb(t.selection_border()))
                 .with_spring(
@@ -373,6 +376,7 @@ impl Workbench {
         let content = match ed.tab {
             SettingsTab::General => self.settings_general_stage(ed, a11y, cx),
             SettingsTab::Appearance => self.settings_appearance_stage(ed, a11y, cx),
+            SettingsTab::Typography => self.settings_typography_stage(ed, a11y, cx),
             SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),
             SettingsTab::Advanced => self.settings_advanced_stage(cx),
             SettingsTab::About => self.settings_about_stage(cx),
@@ -495,6 +499,27 @@ impl Workbench {
                     )
                     .h(px(28.))
                     .on_click(cx.listener(|v, _, _, cx| v.apply_settings_appearance(cx))),
+                );
+            }
+            SettingsTab::Typography => {
+                actions = actions.child(
+                    action_button(
+                        "settings-reset-font-preset",
+                        "refresh",
+                        "恢复默认字体",
+                        ButtonTone::Default,
+                        t,
+                        false,
+                    )
+                    .h(px(28.))
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        crate::theme::set_font_preset(crate::theme::FontPreset::Modern);
+                        crate::theme::save_font_preset(
+                            &v.host.root,
+                            crate::theme::FontPreset::Modern,
+                        );
+                        cx.notify();
+                    })),
                 );
             }
             SettingsTab::Security => {

@@ -623,11 +623,19 @@ impl Workbench {
             .justify_center()
             .bg(self.theme().scrim_bg())
             .occlude()
-            .child(panel.with_animation(
-                id,
-                Animation::new(Duration::from_millis(120)).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.65 + 0.35 * p),
-            ))
+            .child(
+                panel.with_animation(
+                    id,
+                    Animation::new(Duration::from_millis(crate::design::motion::DIALOG))
+                        .with_easing(ease_out_quint()),
+                    |el, p| {
+                        el.opacity(
+                            crate::design::opacity::ENTER_FROM
+                                + (1. - crate::design::opacity::ENTER_FROM) * p,
+                        )
+                    },
+                ),
+            )
             .into_any_element()
     }
 }

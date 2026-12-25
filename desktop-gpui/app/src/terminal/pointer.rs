@@ -66,15 +66,15 @@ impl Workbench {
                 self.show(
                     Dialog::new("在系统浏览器中打开链接？")
                         .description(url.clone())
-                        .action("externalLink", "打开链接", move |view, _, _, cx| {
+                        .footer()
+                        .action("close", "取消", |_, _, _, _| {})
+                        .primary_action("externalLink", "打开链接", move |view, _, _, cx| {
                             if generation.is_some()
                                 && view.env.pane().and_then(super::Pane::generation) == generation
                             {
                                 cx.open_url(&url);
                             }
-                        })
-                        .action("close", "取消", |_, _, _, _| {})
-                        .initial(1),
+                        }),
                     cx,
                 );
                 return;

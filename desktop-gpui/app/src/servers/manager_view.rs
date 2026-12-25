@@ -8,7 +8,6 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use qterm_client::Access;
-use std::time::Duration;
 
 const SEL_SPRING: SpringConfig = SpringConfig::new(520.0, 42.0, 1.0);
 const ROW_STRIDE: f32 = 47.0;
@@ -134,6 +133,8 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(editor));
 
+        let enter_duration =
+            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
         div()
             .absolute()
             .inset_0()
@@ -144,7 +145,7 @@ impl Workbench {
             .occlude()
             .child(panel.with_animation(
                 "server-mgr-in",
-                Animation::new(Duration::from_millis(130)).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
                 |el, p| el.opacity(0.65 + 0.35 * p),
             ))
             .into_any_element()
@@ -163,6 +164,7 @@ impl Workbench {
             .child(
                 div()
                     .font_family(mono())
+                    .font_features(crate::theme::tabular_figures())
                     .text_color(rgb(t.dim))
                     .child(format!("{:02}", mgr.entries.len())),
             );
@@ -170,9 +172,9 @@ impl Workbench {
         let add_btn = div()
             .id("srv-add-new")
             .role(Role::Button)
-            .h(px(28.))
+            .h(px(crate::design::size::CONTROL_MD))
             .px(px(8.))
-            .rounded(px(6.))
+            .rounded(px(crate::design::radius::MD))
             .cursor_pointer()
             .bg(rgb(t.raised))
             .border_1()
@@ -181,6 +183,7 @@ impl Workbench {
             } else {
                 t.border
             }))
+            .shadow(t.button_surface_shadow(false))
             .hover(move |s| s.bg(rgb(t.hover)))
             .flex()
             .items_center()
@@ -206,10 +209,11 @@ impl Workbench {
                     .left_0()
                     .right_0()
                     .h(px(45.))
-                    .rounded(px(5.))
-                    .bg(rgb(t.selection_surface))
+                    .rounded(px(crate::design::radius::MD))
+                    .overflow_hidden()
+                    .bg(t.active_row_bg())
                     .border_1()
-                    .border_color(rgb(t.selection_marker))
+                    .border_color(rgb(t.selection_border()))
                     .with_spring(
                         "srv-sel-pill",
                         SpringAnimation::new(SEL_SPRING)

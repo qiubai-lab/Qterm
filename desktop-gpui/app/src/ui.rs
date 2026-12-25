@@ -17,6 +17,56 @@ pub enum ButtonTone {
     DangerFilled,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BannerTone {
+    Info,
+    Warning,
+    Danger,
+}
+
+/// Unified floating bottom-of-block status/error banner (zero layout shift).
+/// Always mount inside a `.relative()` block container.
+pub fn block_banner(
+    tone: BannerTone,
+    glyph: &'static str,
+    message: impl Into<SharedString>,
+    t: Theme,
+) -> Div {
+    let (accent, border_col, fg) = match tone {
+        BannerTone::Danger => (t.danger, t.danger, t.danger),
+        BannerTone::Warning => (t.warning, t.warning, t.warning),
+        BannerTone::Info => (t.accent, t.group_heading_border(), t.text_strong),
+    };
+    div()
+        .absolute()
+        .bottom(px(space::MD))
+        .left(px(space::MD))
+        .right(px(space::MD))
+        .overflow_hidden()
+        .min_h(px(32.))
+        .pl(px(10.))
+        .pr(px(space::SM))
+        .py(px(space::XS))
+        .rounded(px(radius::MD))
+        .bg(t.floating_bg())
+        .border_1()
+        .border_color(rgb(border_col))
+        .shadow(t.tooltip_shadow())
+        .flex()
+        .items_center()
+        .gap(px(space::MD))
+        .child(icon(glyph, size::ICON_SM, accent))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                .text_color(rgb(fg))
+                .truncate()
+                .child(message.into()),
+        )
+}
+
 pub fn icon(name: &'static str, side: f32, color: u32) -> impl IntoElement {
     svg()
         .path(format!("{name}.svg"))
@@ -71,10 +121,73 @@ pub fn section_heading(label: impl Into<SharedString>, t: Theme) -> Div {
         .child(label.into())
 }
 
-/// Fixed-height, layout-stable list row with constant 1 px border and weight.
+pub fn status_badge(
+    label: impl Into<SharedString>,
+    dot: Option<u32>,
+    fg: u32,
+    bg: u32,
+    border: u32,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(space::XS))
+        .flex_shrink_0()
+        .h(px(18.))
+        .px(px(space::SM))
+        .rounded(px(radius::SM))
+        .bg(rgb(bg))
+        .border_1()
+        .border_color(rgb(border))
+        .typo(Type::MICRO)
+        .text_color(rgb(fg))
+        .when_some(dot, |d, color| {
+            d.child(
+                div()
+                    .size(px(5.))
+                    .rounded_full()
+                    .flex_shrink_0()
+                    .bg(rgb(color)),
+            )
+        })
+        .child(label.into())
+}
+
+/// 28 px square ghost icon button matching the specimen kit.
+pub fn ghost_icon_button(
+    id: impl Into<ElementId>,
+    name: &'static str,
+    hint: impl Into<SharedString>,
+    t: Theme,
+) -> Stateful<Div> {
+    let hint = hint.into();
+    div()
+        .id(id.into())
+        .role(Role::Button)
+        .aria_label(hint.clone())
+        .tooltip(tip(hint, t))
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .size(px(size::CONTROL_MD))
+        .rounded(px(radius::MD))
+        .bg(rgb(t.surface))
+        .border_1()
+        .border_color(rgb(t.border))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(t.hover)))
+        .active(|s| s.opacity(opacity::PRESSED))
+        .child(icon(name, size::ICON_SM, t.icon))
+}
+
+/// Fixed-height, layout-stable list row with constant 1 px border, horizontal
+/// active fade, and a 2 px left accent indicator bar.
 pub fn list_row(id: impl Into<ElementId>, selected: bool, detail: bool, t: Theme) -> Stateful<Div> {
     div()
         .id(id.into())
+        .relative()
+        .overflow_hidden()
         .flex()
         .items_center()
         .flex_shrink_0()
@@ -83,22 +196,17 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, detail: bool, t: Theme
         .px(px(space::MD))
         .rounded(px(radius::MD))
         .border_1()
-        .border_color(if selected {
-            rgb(t.selection_border()).into()
-        } else {
-            transparent_black()
-        })
-        .bg(if selected {
-            rgb(t.selection_surface).into()
-        } else {
-            transparent_black()
+        .border_color(transparent_black())
+        .when(selected, |d| {
+            d.bg(t.active_row_bg())
+                .border_color(rgb(t.selection_border()))
         })
         .cursor_pointer()
         .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
         .text_color(rgb(if selected { t.text_strong } else { t.text }))
         .hover(move |s| {
             if selected {
-                s.bg(rgb(t.selection_surface))
+                s
             } else {
                 s.bg(rgb(t.hover)).text_color(rgb(t.text_strong))
             }
@@ -155,7 +263,7 @@ pub fn modal_backdrop(
     t: Theme,
     reduce_motion: bool,
 ) -> Div {
-    let duration = crate::design::motion::duration(crate::design::motion::BASE, reduce_motion);
+    let duration = crate::design::motion::duration(crate::design::motion::DIALOG, reduce_motion);
     div()
         .absolute()
         .inset_0()
@@ -164,13 +272,11 @@ pub fn modal_backdrop(
         .justify_center()
         .bg(t.scrim_bg())
         .occlude()
-        .child(
-            div()
-                .child(panel)
-                .with_animation(anim_id, Animation::new(duration), |d, p| {
-                    d.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
-                }),
-        )
+        .child(div().child(panel).with_animation(
+            anim_id,
+            Animation::new(duration).with_easing(ease_out_quint()),
+            |d, p| d.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
+        ))
 }
 
 /// Shared modal outer container with fixed width, max viewport bounds, and floating material.
@@ -217,7 +323,8 @@ pub fn action_button(
         ButtonTone::DangerFilled => (t.danger, t.accent_contrast, t.danger, t.danger),
     };
     let label = label.into();
-    let role = if matches!(tone, ButtonTone::Primary | ButtonTone::DangerFilled) {
+    let primary = matches!(tone, ButtonTone::Primary | ButtonTone::DangerFilled);
+    let role = if primary {
         Type::BODY_STRONG.weight(FontWeight::SEMIBOLD)
     } else {
         Type::BODY_STRONG
@@ -238,6 +345,7 @@ pub fn action_button(
         .bg(rgb(bg))
         .border_1()
         .border_color(rgb(if focused { t.focus } else { border }))
+        .shadow(t.button_surface_shadow(primary))
         .typo(role)
         .text_color(rgb(fg))
         .hover(move |s| s.bg(rgb(hover_bg)))
@@ -356,8 +464,10 @@ pub fn tool_with_hint(
 
 struct Hint(SharedString, Theme);
 impl Render for Hint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.1;
+        let duration =
+            crate::design::motion::duration(crate::design::motion::TOOLTIP, cx.reduce_motion());
         div()
             .max_w(px(size::TOOLTIP_MAX_WIDTH))
             .px(px(space::MD))
@@ -370,6 +480,11 @@ impl Render for Hint {
             .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
             .text_color(rgb(t.text_strong))
             .child(self.0.clone())
+            .with_animation(
+                "tooltip-in",
+                Animation::new(duration).with_easing(ease_out_quint()),
+                |d, p| d.opacity(0.45 + 0.55 * p),
+            )
     }
 }
 

@@ -91,6 +91,10 @@ pub struct Screen {
     cwd: Option<String>,
     replay_prefix: bool,
     muted_prefix: bool,
+    selection_anchor: Option<(
+        alacritty_terminal::index::Point,
+        alacritty_terminal::selection::SelectionType,
+    )>,
 }
 
 impl Screen {
@@ -115,6 +119,7 @@ impl Screen {
             cwd: None,
             replay_prefix: false,
             muted_prefix: false,
+            selection_anchor: None,
         }
     }
 
@@ -150,6 +155,7 @@ impl Screen {
     pub fn clear(&mut self) {
         self.term.grid_mut().clear_history();
         self.term.selection = None;
+        self.selection_anchor = None;
     }
 
     pub fn scroll(&mut self, lines: i32) {

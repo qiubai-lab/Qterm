@@ -2,30 +2,70 @@ mod changes;
 mod discard;
 mod graph;
 mod header;
-use changes::{ChangeRow, Changes, Group, Primary, stageable};
-mod menus;
-mod preview;
+mod input;
+use changes::{ChangeRow, Changes, Primary, PrimaryKind, StatusTone, present_status, stageable};
+pub(crate) mod menus;
+pub(crate) mod preview;
 mod view;
 use super::{Environment, Workbench, binding, model};
-use crate::dialogs::Dialog;
+use crate::dialogs::{Dialog, Field};
 use gpui::Context;
+use preview::{GitPreviewDialog, PreviewEntry};
 use qterm_client::Scope;
 use qterm_core::domain::workspace::{GitTarget, LayoutNode, RecentGitRepository as Recent};
 use qterm_protocol::git::{
     GitCommitFileDto, GitConflictResolutionDto as Resolution, GitSnapshotDto as Snapshot,
     RemoteGitActionDto as Action,
 };
-use qterm_runtime::tools::git::Diff;
 use std::sync::Arc;
 use uuid::Uuid;
 
-#[derive(Default, PartialEq, Eq, Clone, Copy)]
-enum Tab {
-    #[default]
-    Changes,
-    History,
-    Branches,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Sections {
+    pub repository_collapsed: bool,
+    pub changes_collapsed: bool,
+    pub graph_collapsed: bool,
 }
+
+impl Default for Sections {
+    fn default() -> Self {
+        Self {
+            repository_collapsed: false,
+            changes_collapsed: false,
+            graph_collapsed: true,
+        }
+    }
+}
+
+impl Sections {
+    pub fn toggle_repository(&mut self) {
+        self.repository_collapsed = !self.repository_collapsed;
+    }
+
+    pub fn toggle_changes(&mut self) {
+        if !self.changes_collapsed {
+            self.changes_collapsed = true;
+        } else {
+            self.changes_collapsed = false;
+            self.graph_collapsed = true;
+        }
+    }
+
+    pub fn toggle_graph(&mut self) {
+        if !self.graph_collapsed {
+            self.graph_collapsed = true;
+        } else {
+            self.graph_collapsed = false;
+            self.changes_collapsed = true;
+        }
+    }
+
+    pub fn show_changes(&mut self) {
+        self.changes_collapsed = false;
+        self.graph_collapsed = true;
+    }
+}
+
 struct Watch {
     id: Uuid,
     stop: Scope,
@@ -35,35 +75,93 @@ impl Drop for Watch {
         self.stop.cancel()
     }
 }
-struct Preview {
-    path: String,
-    diff: Arc<Diff>,
-    conflict: bool,
-    staged: bool,
-    revision: Option<String>,
-    numbers: Arc<Vec<(usize, usize)>>,
-    widest: Option<usize>,
-}
-#[derive(Default)]
 pub struct Git {
     pub(crate) snapshot: Option<Arc<Snapshot>>,
     pub(crate) graph: Arc<Vec<graph::GraphRow>>,
     changes: Changes,
     watch: Option<Watch>,
-    preview: Option<Preview>,
-    tab: Tab,
+    pub(super) last_diff: Option<(usize, usize)>,
+    sections: Sections,
+    commit_message: Field,
+    commit_focused: bool,
     history: Option<(String, Arc<Vec<GitCommitFileDto>>)>,
+    history_loading: Option<String>,
     observation_error: bool,
+    pub(super) uninitialized_path: Option<String>,
+    pub(super) graph_list: gpui::ListState,
 }
+
+impl Default for Git {
+    fn default() -> Self {
+        Self {
+            snapshot: None,
+            graph: Arc::default(),
+            changes: Changes::default(),
+            watch: None,
+            last_diff: None,
+            sections: Sections::default(),
+            commit_message: Field::new("提交消息", String::new(), false),
+            commit_focused: false,
+            history: None,
+            history_loading: None,
+            observation_error: false,
+            uninitialized_path: None,
+            graph_list: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(160.)),
+        }
+    }
+}
+
 impl Git {
+    pub fn editing_text(&self) -> bool {
+        self.commit_focused
+    }
+
+    pub(crate) fn render_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.snapshot.as_ref().map(Arc::as_ptr).hash(&mut h);
+        Arc::as_ptr(&self.graph).hash(&mut h);
+        self.sections.repository_collapsed.hash(&mut h);
+        self.sections.changes_collapsed.hash(&mut h);
+        self.sections.graph_collapsed.hash(&mut h);
+        self.changes.rows.len().hash(&mut h);
+        self.changes.collapsed.hash(&mut h);
+        self.changes.selected.len().hash(&mut h);
+        let selected_xor = self.changes.selected.iter().fold(0u64, |acc, s| {
+            let mut sh = std::collections::hash_map::DefaultHasher::new();
+            s.hash(&mut sh);
+            acc ^ sh.finish()
+        });
+        selected_xor.hash(&mut h);
+        self.commit_focused.hash(&mut h);
+        self.commit_message.value().hash(&mut h);
+        self.commit_message.cursor.hash(&mut h);
+        self.commit_message.anchor.hash(&mut h);
+        self.history.as_ref().map(|(s, _)| s).hash(&mut h);
+        self.history_loading.hash(&mut h);
+        self.observation_error.hash(&mut h);
+        self.uninitialized_path.hash(&mut h);
+        self.last_diff.hash(&mut h);
+        h.finish()
+    }
     fn update_snapshot(&mut self, next: Arc<Snapshot>) {
         let same_repository = self
             .snapshot
             .as_ref()
             .is_some_and(|old| old.repository_path == next.repository_path);
+        let was_merging = self
+            .snapshot
+            .as_ref()
+            .is_some_and(|old| old.merge_in_progress);
         if !same_repository {
-            self.tab = Tab::Changes;
+            self.sections = Sections::default();
             self.changes = Changes::default();
+            self.commit_message = Field::new("提交消息", String::new(), false);
+            self.commit_focused = false;
+            self.history = None;
+            self.history_loading = None;
+        } else if next.merge_in_progress && !was_merging {
+            self.sections.show_changes();
         }
         let unchanged = same_repository
             && self.snapshot.as_ref().is_some_and(|old| {
@@ -82,37 +180,11 @@ impl Git {
         self.snapshot = Some(next);
     }
     pub(crate) fn difference(&self) -> Option<(usize, usize)> {
-        self.preview
-            .as_ref()
-            .map(|d| (d.diff.added, d.diff.removed))
+        self.last_diff
     }
     pub fn pause(&mut self) {
         self.watch = None
     }
-}
-
-fn line_numbers(diff: &Diff) -> Vec<(usize, usize)> {
-    use qterm_runtime::tools::git::Kind;
-    let (mut old, mut new) = (0, 0);
-    diff.lines
-        .iter()
-        .map(|line| match line.kind {
-            Kind::Context => {
-                old += 1;
-                new += 1;
-                (old, new)
-            }
-            Kind::Insert => {
-                new += 1;
-                (0, new)
-            }
-            Kind::Delete => {
-                old += 1;
-                (old, 0)
-            }
-            Kind::Info => (0, 0),
-        })
-        .collect()
 }
 
 fn remember(list: &mut Vec<Recent>, item: Recent) {
@@ -143,7 +215,8 @@ fn accept(env: &mut Environment, id: &str, snapshot: Snapshot) {
     };
     t.git.watch = None;
     t.git.observation_error = false;
-    t.git.preview = None;
+    t.git.uninitialized_path = None;
+    t.git.last_diff = None;
     t.git.history = None;
     t.git.update_snapshot(Arc::new(snapshot));
     let Some(node) = model::lookup(&env.doc, id) else {
@@ -183,9 +256,26 @@ fn accept(env: &mut Environment, id: &str, snapshot: Snapshot) {
 impl Workbench {
     fn git_operation(&mut self, id: &str, action: Action, cx: &mut Context<Self>) {
         if let Some(state) = self.env.tools.get_mut(id) {
-            state.git.pause()
+            state.git.pause();
+            if matches!(action, Action::Commit { .. }) {
+                state.git.commit_focused = false;
+            }
+            if let Action::Snapshot { path } = &action {
+                state.git.uninitialized_path = Some(path.clone());
+            }
         }
-        self.perform(id, cx, move |e| async move { e.git(action).await }, accept)
+        let clear_message = matches!(action, Action::Commit { .. });
+        self.perform(
+            id,
+            cx,
+            move |e| async move { e.git(action).await },
+            move |env, id, snapshot| {
+                if clear_message && let Some(t) = env.tools.get_mut(id) {
+                    t.git.commit_message = Field::new("提交消息", String::new(), false);
+                }
+                accept(env, id, snapshot);
+            },
+        )
     }
     pub(super) fn refresh_git(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(path) = model::lookup(&self.env.doc, id).and_then(|n| binding(n).1) {
@@ -260,43 +350,104 @@ impl Workbench {
         commit: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let Some(repository) = self.repository(id) else {
+        let Some(tool) = self.env.tools.get(id) else {
             return;
         };
-        let file = path.clone();
-        let revision = commit.clone();
-        self.perform(
-            id,
-            cx,
-            move |e| async move {
-                let diff = if let Some(oid) = commit {
-                    e.commit_diff(repository, oid, file).await
-                } else if conflict {
-                    e.conflict(repository, file).await
-                } else {
-                    e.change_diff(repository, file, staged).await
-                }?;
-                Ok(Preview {
-                    path,
-                    numbers: Arc::new(line_numbers(&diff)),
-                    widest: diff
-                        .lines
-                        .iter()
-                        .enumerate()
-                        .max_by_key(|(_, line)| {
-                            unicode_width::UnicodeWidthStr::width(line.text.as_str())
-                        })
-                        .map(|(i, _)| i),
+        let Some(snapshot) = tool.git.snapshot.as_ref().cloned() else {
+            return;
+        };
+        let mut commit_subject = None;
+        let entries: Vec<PreviewEntry> = if let Some(oid) = &commit {
+            commit_subject = snapshot
+                .commits
+                .iter()
+                .find(|c| &c.oid == oid)
+                .map(|c| c.subject.clone());
+            if let Some((hist_oid, files)) = &tool.git.history
+                && hist_oid == oid
+                && !files.is_empty()
+            {
+                files
+                    .iter()
+                    .map(|f| PreviewEntry {
+                        path: f.path.clone(),
+                        original_path: f.original_path.clone(),
+                        status: f.status.clone(),
+                        staged: false,
+                        conflict: false,
+                        revision: Some(oid.clone()),
+                    })
+                    .collect()
+            } else {
+                vec![PreviewEntry {
+                    path: path.clone(),
+                    original_path: None,
+                    status: "M".into(),
+                    staged: false,
+                    conflict: false,
+                    revision: Some(oid.clone()),
+                }]
+            }
+        } else {
+            let mut list: Vec<PreviewEntry> = Vec::new();
+            for want_staged in [true, false] {
+                for c in snapshot.changes.iter().filter(|c| {
+                    c.submodule.is_none()
+                        && ((conflict && c.conflict)
+                            || (!conflict && !c.conflict && c.staged == want_staged))
+                }) {
+                    if conflict && !want_staged {
+                        continue;
+                    }
+                    list.push(PreviewEntry {
+                        path: c.path.clone(),
+                        original_path: c.original_path.clone(),
+                        status: c.status.clone(),
+                        staged: c.staged,
+                        conflict: c.conflict,
+                        revision: None,
+                    });
+                }
+            }
+            if list.is_empty() {
+                list.push(PreviewEntry {
+                    path: path.clone(),
+                    original_path: None,
+                    status: if conflict { "!" } else { "M" }.into(),
                     staged,
-                    revision,
-                    diff: Arc::new(diff),
                     conflict,
-                })
-            },
-            move |env, id, preview| {
-                env.tools.get_mut(id).unwrap().git.preview = Some(preview);
-            },
-        )
+                    revision: None,
+                });
+            }
+            list
+        };
+        let selected = entries
+            .iter()
+            .position(|e| {
+                e.path == path
+                    && e.staged == staged
+                    && e.conflict == conflict
+                    && e.revision == commit
+            })
+            .unwrap_or(0);
+        let initial_entry = entries[selected].clone();
+        let request_id = 1u64;
+        let dialog = Dialog::new("预览 Git 更改").git_preview_dialog(GitPreviewDialog {
+            block_id: id.to_owned(),
+            repository_name: snapshot.repository_name.clone(),
+            commit_subject,
+            env_title: self.env.title().to_owned(),
+            entries,
+            selected,
+            files_expanded: false,
+            loading: true,
+            error: None,
+            diff: None,
+            scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(240.)),
+            request_id,
+        });
+        self.show(dialog, cx);
+        self.load_git_preview_entry(id.to_owned(), initial_entry, request_id, cx);
     }
     fn repository(&self, id: &str) -> Option<String> {
         Some(
@@ -310,6 +461,23 @@ impl Workbench {
                 .clone(),
         )
     }
+    fn toggle_commit_files(&mut self, id: &str, oid: String, cx: &mut Context<Self>) {
+        if let Some(t) = self.env.tools.get_mut(id) {
+            if t.git.history.as_ref().is_some_and(|(o, _)| o == &oid)
+                || t.git.history_loading.as_deref() == Some(oid.as_str())
+            {
+                t.git.history = None;
+                t.git.history_loading = None;
+                cx.notify();
+                return;
+            }
+            t.git.history = None;
+            t.git.history_loading = Some(oid.clone());
+            cx.notify();
+        }
+        self.commit_files(id, oid, cx);
+    }
+
     fn commit_files(&mut self, id: &str, oid: String, cx: &mut Context<Self>) {
         let Some(repo) = self.repository(id) else {
             return;
@@ -321,6 +489,7 @@ impl Workbench {
             move |e| async move { e.commit_files(repo, revision).await },
             move |env, id, files| {
                 let state = &mut env.tools.get_mut(id).unwrap().git;
+                state.history_loading = None;
                 state.history = Some((oid, Arc::new(files)));
             },
         )
@@ -389,33 +558,6 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn replacement_lines_have_independent_original_and_new_numbers() {
-        use qterm_runtime::tools::git::{Kind, Line};
-        let diff = Diff {
-            lines: [
-                Kind::Context,
-                Kind::Delete,
-                Kind::Delete,
-                Kind::Insert,
-                Kind::Context,
-                Kind::Info,
-            ]
-            .into_iter()
-            .map(|kind| Line {
-                kind,
-                number: 0,
-                text: String::new(),
-            })
-            .collect(),
-            added: 1,
-            removed: 2,
-        };
-        assert_eq!(
-            line_numbers(&diff),
-            [(1, 1), (2, 0), (3, 0), (0, 2), (4, 3), (0, 0)]
-        );
-    }
 
     #[test]
     fn recents_are_bound_to_the_target_host() {

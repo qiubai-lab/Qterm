@@ -1,6 +1,6 @@
 //! System settings domain preferences, persistence orchestration, and dialog entrypoints.
 mod appearance_view;
-mod controls;
+pub(crate) mod controls;
 pub mod editor;
 mod general_view;
 pub mod merge;

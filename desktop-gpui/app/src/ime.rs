@@ -85,6 +85,7 @@ impl EntityInputHandler for Workbench {
             if self.tab_rename_text(text, cx)
                 || self.network_text(text, cx)
                 || self.edit_text(text, cx)
+                || self.git_input_text(text, cx)
             {
                 return;
             }

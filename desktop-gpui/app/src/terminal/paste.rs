@@ -91,8 +91,9 @@ impl Workbench {
                         v.show(
                             Dialog::new("确认粘贴")
                                 .description(msg)
+                                .footer()
                                 .action("close", "取消", |v, _, _, _| v.pasting = None)
-                                .action("copy", "粘贴到终端", move |v, _, _, cx| {
+                                .primary_action("copy", "粘贴到终端", move |v, _, _, cx| {
                                     v.commit_paste(id, &text, cx);
                                 })
                                 .cancel(|v, _, _, _| v.pasting = None),
@@ -126,8 +127,9 @@ impl Workbench {
                         v.show(
                             Dialog::new("粘贴文件或图片")
                                 .description(description)
+                                .footer()
                                 .action("close", "取消", |v, _, _, _| v.pasting = None)
-                                .action(
+                                .primary_action(
                                     if local { "copy" } else { "upload" },
                                     if local {
                                         "插入路径"

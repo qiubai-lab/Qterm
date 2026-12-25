@@ -1,6 +1,6 @@
 mod browser;
 mod drafts;
-mod editor;
+pub(crate) mod editor;
 mod input;
 mod preview;
 mod transfers;
@@ -15,12 +15,22 @@ use qterm_protocol::files::{Directory, Entry};
 use qterm_runtime::tools::files::Mutation;
 use std::{collections::HashSet, sync::Arc};
 
+pub(super) struct RowMeta {
+    pub(super) name: gpui::SharedString,
+    pub(super) size: gpui::SharedString,
+    pub(super) modified: gpui::SharedString,
+    pub(super) mode: gpui::SharedString,
+    pub(super) tooltip: gpui::SharedString,
+}
+
 #[derive(Default)]
 pub struct Files {
     pub draft: drafts::Draft,
     transfer_label: String,
     pub ticket: Option<qterm_runtime::tools::transfers::Ticket>,
     pub listing: Option<Arc<Directory>>,
+    pub(super) row_meta: Vec<RowMeta>,
+    pub(super) folder_count: usize,
     pub editor: Option<Editor>,
     pub(super) forward_paths: Vec<String>,
     filter: String,
@@ -42,6 +52,44 @@ impl Files {
     pub fn dirty(&self) -> bool {
         self.editor.as_ref().is_some_and(|e| e.buffer.dirty())
     }
+
+    pub(crate) fn render_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.listing.as_ref().map(Arc::as_ptr).hash(&mut h);
+        self.rows.len().hash(&mut h);
+        self.filter.hash(&mut h);
+        self.selected.len().hash(&mut h);
+        let selected_xor = self.selected.iter().fold(0u64, |acc, s| {
+            let mut sh = std::collections::hash_map::DefaultHasher::new();
+            s.hash(&mut sh);
+            acc ^ sh.finish()
+        });
+        selected_xor.hash(&mut h);
+        self.current.hash(&mut h);
+        self.anchor.hash(&mut h);
+        self.forward_paths.len().hash(&mut h);
+        self.transfer_label.hash(&mut h);
+        self.ticket.is_some().hash(&mut h);
+        self.image.is_some().hash(&mut h);
+        self.draft.loaded.hash(&mut h);
+        self.draft.error.hash(&mut h);
+        if let Some(input) = &self.input {
+            true.hash(&mut h);
+            input.field.value().hash(&mut h);
+            input.field.cursor.hash(&mut h);
+            input.field.anchor.hash(&mut h);
+        }
+        if let Some(ed) = &self.editor {
+            true.hash(&mut h);
+            ed.editing.hash(&mut h);
+            ed.buffer.dirty().hash(&mut h);
+            ed.buffer.version.hash(&mut h);
+            ed.buffer.cursor.hash(&mut h);
+            ed.buffer.anchor.hash(&mut h);
+        }
+        h.finish()
+    }
 }
 fn listed(env: &mut Environment, id: &str, dir: Directory) {
     let path = dir.path.clone();
@@ -60,6 +108,35 @@ fn listed(env: &mut Environment, id: &str, dir: Directory) {
         {
             files.input = None;
         }
+        files.folder_count = dir.entries.iter().filter(|e| e.is_directory).count();
+        files.row_meta = dir
+            .entries
+            .iter()
+            .map(|entry| {
+                let size_str = if entry.is_directory {
+                    "—".to_owned()
+                } else {
+                    view::bytes(entry.size)
+                };
+                let tip_size = if entry.is_directory {
+                    "目录"
+                } else {
+                    size_str.as_str()
+                };
+                let mod_str = view::modified(entry.modified_at);
+                let mode_str = entry
+                    .permission_mode
+                    .map_or_else(|| "—".to_owned(), view::format_mode);
+                let tooltip = format!("{} · {} · {} · {}", entry.name, tip_size, mod_str, mode_str);
+                RowMeta {
+                    name: entry.name.clone().into(),
+                    size: size_str.into(),
+                    modified: mod_str.into(),
+                    mode: mode_str.into(),
+                    tooltip: tooltip.into(),
+                }
+            })
+            .collect();
         files.listing = Some(Arc::new(dir));
         files.rebuild();
     }
@@ -76,7 +153,7 @@ fn copy_name(name: &str) -> String {
     }
 }
 
-fn parent(path: &str) -> String {
+pub(crate) fn parent(path: &str) -> String {
     // Path syntax belongs to the target host, which can be a different OS.
     let b = path.as_bytes();
     let windows = b.get(1) == Some(&b':') || path.starts_with("\\\\");

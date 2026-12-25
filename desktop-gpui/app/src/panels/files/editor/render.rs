@@ -1,7 +1,11 @@
 use super::{Editor, Workbench, display::Mapping, syntax};
-use crate::{ui::tool, workspace::model::Action};
+use crate::{
+    theme::{mono, tabular_figures},
+    ui::tool,
+    workspace::model::Action,
+};
 use gpui::{prelude::*, *};
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{rc::Rc, time::Duration};
 
 impl Workbench {
     pub fn editor_view(&self, id: &str, doc: &Editor, cx: &mut Context<Self>) -> AnyElement {
@@ -21,7 +25,7 @@ impl Workbench {
             ("identity", doc.entry.name.as_str()),
             ("search", ""),
             if doc.editing {
-                ("file", "预览")
+                ("close", "取消编辑")
             } else {
                 ("edit", "编辑")
             },
@@ -76,32 +80,37 @@ impl Workbench {
                 )
                 .on_click(cx.listener(move |v, _, _, cx| match icon {
                     "search" => v.editor_search(key.clone(), false, cx),
-                    "edit" | "file" => v.toggle_editing(&key, cx),
+                    "edit" | "close" => v.toggle_editing(&key, cx),
                     "save" => v.save_document(&key, cx),
                     _ => v.close_document(key.clone(), false, cx),
                 })),
             );
         }
         let block = id.to_owned();
-        let list = uniform_list(
-            SharedString::from(format!("editor-{id}")),
-            doc.buffer.lines.len(),
-            cx.processor(move |v, range: Range<usize>, _, cx| {
-                let Some(doc) = v
-                    .env
-                    .tools
-                    .get(&block)
-                    .and_then(|t| t.files.editor.as_ref())
-                else {
-                    return vec![];
-                };
-                range
-                    .filter(|&i| i < doc.buffer.lines.len())
-                    .map(|i| v.editor_line(&block, doc, i, cx))
-                    .collect()
-            }),
-        )
-        .track_scroll(&doc.scroll)
+        let font_px = self.env.settings.appearance.file_browser_font_size.pixels();
+        doc.sync_scroll(font_px);
+        let owner = cx.weak_entity();
+        let code_list = list(doc.scroll.clone(), move |i, _, cx| {
+            owner
+                .upgrade()
+                .map(|entity| {
+                    entity.update(cx, |v, cx| {
+                        let Some(doc) = v
+                            .env
+                            .tools
+                            .get(&block)
+                            .and_then(|t| t.files.editor.as_ref())
+                        else {
+                            return div().into_any_element();
+                        };
+                        if i >= doc.buffer.lines.len() {
+                            return div().into_any_element();
+                        }
+                        v.editor_line(&block, doc, i, cx)
+                    })
+                })
+                .unwrap_or_else(|| div().into_any_element())
+        })
         .flex_1()
         .min_h_0();
         let b = &doc.buffer;
@@ -177,7 +186,7 @@ impl Workbench {
                                 + 2.,
                             cx,
                         ),
-                        None => list.into_any_element(),
+                        None => code_list.into_any_element(),
                     }),
             )
             .when(doc.markdown.is_none(), |d| {
@@ -226,9 +235,10 @@ impl Workbench {
             && self.env.active() == id
             && self.active
             && self.dialogs.is_empty();
-        let font_size =
-            px(f32::from(self.env.settings.appearance.file_browser_font_size.pixels()) + 2.);
+        let font_px = f32::from(self.env.settings.appearance.file_browser_font_size.pixels()) + 2.;
+        let font_size = px(font_px);
         let row_height = font_size + px(8.);
+        let gutter_w = editor_gutter_width(b.lines.len(), font_px);
         let line = b.line(index);
         // Bound shaping work for a minified document on a single line.
         let start = if current {
@@ -242,99 +252,144 @@ impl Workbench {
         let composition = if focused { self.marked.as_str() } else { "" };
         let (value, map) = Mapping::prepare(&b.text[start..end], cursor, composition);
         let selected = b.range();
+        let has_selection = !selected.is_empty();
+        let full_line_selected =
+            has_selection && selected.start <= line.start && selected.end > line.end;
         let from = map.display(selected.start.clamp(start, end) - start);
         let to = map.display(selected.end.clamp(start, end) - start);
         let marked = composition.len();
         let cursor = map.display(cursor);
         let language = e.language;
-        let hit = Rc::new(RefCell::new(None::<(Pixels, ShapedLine)>));
-        let measured = hit.clone();
-        let weak = cx.weak_entity();
-        let canvas = canvas(
-            move |bounds, w, cx| {
-                let runs = syntax::runs(language, &value, t);
-                let line = w
-                    .text_system()
-                    .shape_line(value.into(), font_size, &runs, None);
-                let caret = line.x_for_index(cursor + marked);
-                let offset = if current {
-                    (caret + px(6.) - bounds.size.width).max(px(0.))
-                } else {
-                    px(0.)
-                };
-                let x = bounds.left() - offset;
-                let rect = Bounds::new(
-                    point(x + caret, bounds.top()),
-                    size(px(1.5), bounds.size.height),
-                );
-                if focused {
-                    let _ = weak.update(cx, |v, _| v.caret = Some(rect));
-                }
-                *measured.borrow_mut() = Some((x, line.clone()));
-                (line, x, rect)
-            },
-            move |bounds, (line, x, caret), w, cx| {
-                w.with_content_mask(Some(ContentMask { bounds }), |w| {
-                    let span = |a, b| {
-                        Bounds::from_corners(
-                            point(x + line.x_for_index(a), bounds.top()),
-                            point(x + line.x_for_index(b), bounds.bottom()),
-                        )
-                    };
-                    if marked > 0 {
-                        w.paint_quad(fill(span(cursor, cursor + marked), rgb(t.accent_bg)))
-                    } else if to > from {
-                        w.paint_quad(fill(span(from, to), rgb(t.selection)))
-                    }
-                    let _ = line.paint(
-                        point(x, bounds.top()),
-                        bounds.size.height,
-                        TextAlign::Left,
-                        None,
-                        w,
-                        cx,
-                    );
-                    if focused {
-                        w.paint_quad(fill(caret, rgb(t.cursor)))
-                    }
-                });
-            },
-        )
-        .size_full();
-        let position = Rc::new(move |x: Pixels| {
-            let hit = hit.borrow();
-            let (left, shaped) = hit.as_ref()?;
-            let offset = shaped.closest_index_for_x(x - *left);
-            Some(start + map.source(offset).min(end - start))
+        let mut runs = syntax::runs(language, &value, t);
+        if marked > 0 {
+            runs = syntax::apply_run_background(
+                runs,
+                cursor..cursor + marked,
+                rgb(t.accent_bg).into(),
+            );
+        } else if !full_line_selected && to > from {
+            runs = syntax::apply_run_background(runs, from..to, rgb(t.selection).into());
+        }
+        let styled = StyledText::new(value).with_runs(runs);
+        let layout = styled.layout().clone();
+        let caret_index = cursor + marked;
+        let caret_layout = layout.clone();
+        let reduced_motion = cx.reduce_motion();
+        let caret_overlay = focused.then(|| {
+            let weak = cx.weak_entity();
+            let caret_color = t.file_active_marker;
+            let blink_id = SharedString::from(format!(
+                "editor-caret-{id}-{index}-{}-{}",
+                e.buffer.cursor, e.buffer.version
+            ));
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    canvas(
+                        move |bounds, _, cx| {
+                            let pos = caret_layout
+                                .position_for_index(caret_index)
+                                .unwrap_or(bounds.origin);
+                            let rect = Bounds::new(pos, size(px(2.), row_height));
+                            let _ = weak.update(cx, |v, _| v.caret = Some(rect));
+                            rect
+                        },
+                        move |_, caret, w, _| {
+                            w.paint_quad(fill(caret, rgb(caret_color)));
+                        },
+                    )
+                    .size_full(),
+                )
+                .with_animation(
+                    blink_id,
+                    Animation::new(Duration::from_millis(1060)).repeat(),
+                    move |el, delta| {
+                        let visible = reduced_motion || delta < 0.54;
+                        el.opacity(if visible { 1.0 } else { 0.0 })
+                    },
+                )
+        });
+        let position = Rc::new(move |pt: Point<Pixels>| {
+            let offset = layout.index_for_position(pt).unwrap_or_else(|at| at);
+            start + map.source(offset).min(end - start)
         });
         let begin = position.clone();
         let key = id.to_owned();
         let file = e.id;
+        let show_active_line = current && e.editing && !has_selection;
+        let show_active_gutter = current && (e.editing || has_selection);
         div()
             .id(SharedString::from(format!("editor-{id}-{index}")))
             .flex()
-            .h(row_height)
-            .items_center()
+            .min_h(row_height)
+            .items_stretch()
             .w_full()
             .cursor_text()
-            .when(current, |d| d.bg(rgb(t.surface)))
+            .when(show_active_line, |d| d.bg(rgb(t.surface)))
             .child(
                 div()
                     .flex_shrink_0()
-                    .w(px(55.))
-                    .pr_2()
-                    .text_size(px(11.))
-                    .text_right()
-                    .text_color(rgb(if current { t.accent } else { t.dim }))
-                    .child((index + 1).to_string()),
+                    .w(px(gutter_w))
+                    .flex()
+                    .items_stretch()
+                    .bg(rgb(if show_active_gutter && e.editing {
+                        t.raised
+                    } else {
+                        t.surface
+                    }))
+                    .border_r_1()
+                    .border_color(rgb(t.subtle))
+                    .child(
+                        div()
+                            .w(px(2.))
+                            .flex_shrink_0()
+                            .when(show_active_gutter, |d| d.bg(rgb(t.file_active_marker))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .pr(px(6.))
+                            .font_family(mono())
+                            .font_features(tabular_figures())
+                            .text_size(px(11.))
+                            .line_height(row_height)
+                            .text_right()
+                            .text_color(rgb(if show_active_gutter {
+                                t.file_active_marker
+                            } else {
+                                t.dim
+                            }))
+                            .child((index + 1).to_string()),
+                    ),
             )
-            .child(div().flex_1().min_w_0().h_full().child(canvas))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(row_height)
+                    .pl(px(8.))
+                    .flex()
+                    .items_stretch()
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h(row_height)
+                            .pr_2()
+                            .when(full_line_selected, |d| d.bg(rgb(t.selection)))
+                            .font_family(mono())
+                            .text_size(font_size)
+                            .line_height(row_height)
+                            .child(styled)
+                            .when_some(caret_overlay, |d, overlay| d.child(overlay)),
+                    ),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, ev: &MouseDownEvent, _, cx| {
-                    let Some(at) = begin(ev.position.x) else {
-                        return;
-                    };
+                    let at = begin(ev.position);
                     if v.env.locked || !v.dialogs.is_empty() {
                         return;
                     }
@@ -351,16 +406,24 @@ impl Workbench {
                 }),
             )
             .on_mouse_move(cx.listener(move |v, ev: &MouseMoveEvent, _, cx| {
-                if ev.pressed_button == Some(MouseButton::Left)
-                    && v.editor_selection == Some(file)
-                    && let Some(at) = position(ev.position.x)
-                    && let Some(doc) = v.editor_mut().filter(|doc| doc.id == file)
-                    && doc.buffer.cursor != at
+                if ev.pressed_button == Some(MouseButton::Left) && v.editor_selection == Some(file)
                 {
-                    doc.buffer.set(at, true);
-                    cx.notify();
+                    let at = position(ev.position);
+                    if let Some(doc) = v.editor_mut().filter(|doc| doc.id == file)
+                        && doc.buffer.cursor != at
+                    {
+                        doc.buffer.set(at, true);
+                        cx.notify();
+                    }
                 }
             }))
             .into_any_element()
     }
+}
+
+fn editor_gutter_width(line_count: usize, font_px: f32) -> f32 {
+    let digits = line_count.max(1).ilog10() as usize + 1;
+    (digits.max(2) as f32 * (font_px * 0.56).max(6.5) + 16.)
+        .round()
+        .clamp(30., 62.)
 }

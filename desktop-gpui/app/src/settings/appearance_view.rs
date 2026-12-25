@@ -2,7 +2,8 @@
 //! and a live typography preview canvas.
 use super::editor::{FONT_ROWS, SettingsEditor};
 use crate::{
-    theme::{Theme, mono},
+    design::{Type, Typography, radius, space},
+    theme::{FontPreset, Theme, current_font_preset, mono},
     ui::icon,
     workbench::Workbench,
 };
@@ -42,6 +43,158 @@ impl Workbench {
             .child(self.font_segment_bar(ed, cx))
             .child(self.font_live_preview_card(ed, a11y, cx))
             .into_any_element()
+    }
+
+    pub(super) fn settings_typography_stage(
+        &self,
+        _ed: &SettingsEditor,
+        _a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::LG))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .line_height(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.muted))
+                            .child("字体风格"),
+                    )
+                    .child(self.font_preset_grid(cx)),
+            )
+            .into_any_element()
+    }
+
+    fn font_preset_grid(&self, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let active_preset = current_font_preset();
+        let active_border = if t.kind() == AppTheme::Cyberpunk {
+            t.selection_marker
+        } else {
+            t.accent
+        };
+
+        let mut grid = div().flex().flex_col().gap(px(space::SM)).flex_shrink_0();
+        for row_presets in FontPreset::ALL.chunks(2) {
+            let mut row = div().flex().gap(px(space::MD));
+            for &preset in row_presets {
+                let selected = active_preset == preset;
+                row = row.child(
+                    div()
+                        .id(("font-preset-card", preset.as_u8() as usize))
+                        .role(Role::Button)
+                        .aria_label(format!("{} · {}", preset.label(), preset.pair_tag()))
+                        .aria_selected(selected)
+                        .relative()
+                        .overflow_hidden()
+                        .flex_1()
+                        .min_w_0()
+                        .p(px(space::MD))
+                        .rounded(px(radius::LG))
+                        .cursor_pointer()
+                        .border_1()
+                        .border_color(rgb(if selected { active_border } else { t.border }))
+                        .when(selected, |el| el.bg(t.active_row_bg()))
+                        .when(!selected, |el| {
+                            el.bg(rgb(t.panel_bg())).hover(move |s| s.bg(rgb(t.hover)))
+                        })
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::XS))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(space::XS))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(space::SM))
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                                                .text_color(rgb(if selected {
+                                                    t.text_strong
+                                                } else {
+                                                    t.text
+                                                }))
+                                                .child(preset.label()),
+                                        )
+                                        .child(
+                                            div()
+                                                .typo(Type::MICRO)
+                                                .text_color(rgb(t.dim))
+                                                .truncate()
+                                                .child(preset.pair_tag()),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .size(px(14.))
+                                        .rounded_full()
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .when(selected, |dot| {
+                                            dot.bg(rgb(active_border)).child(icon(
+                                                "check",
+                                                9.,
+                                                t.primary_action_contrast,
+                                            ))
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px(px(space::SM))
+                                .py(px(space::XS))
+                                .rounded(px(radius::SM))
+                                .bg(rgb(t.canvas))
+                                .border_1()
+                                .border_color(rgb(t.subtle))
+                                .flex()
+                                .flex_col()
+                                .gap(px(space::XXS))
+                                .child(
+                                    div()
+                                        .font(preset.ui_font())
+                                        .typo(Type::CAPTION)
+                                        .text_color(rgb(t.text_strong))
+                                        .truncate()
+                                        .child("工作区 · prod-api-01"),
+                                )
+                                .child(
+                                    div()
+                                        .font(preset.mono_font())
+                                        .typo(Type::MICRO)
+                                        .text_color(rgb(t.accent))
+                                        .truncate()
+                                        .child("ssh root@10.0.4.12 -p 22"),
+                                ),
+                        )
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            crate::theme::set_font_preset(preset);
+                            crate::theme::save_font_preset(&v.host.root, preset);
+                            cx.notify();
+                        })),
+                );
+            }
+            grid = grid.child(row);
+        }
+        grid
     }
 
     fn theme_preset_row(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
@@ -275,7 +428,7 @@ impl Workbench {
     fn font_segment_bar(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
         let muted = Hsla::from(rgb(t.muted));
-        let active_fg = Hsla::from(rgb(t.text_strong));
+        let active_fg = Hsla::from(rgb(t.segmented_thumb_fg()));
         let segments = [("terminal", "终端"), ("files", "文件管理"), ("git", "Git")];
 
         let mut track = div()
@@ -290,10 +443,11 @@ impl Workbench {
                     .top_0()
                     .bottom_0()
                     .w(relative(1.0 / 3.0))
-                    .rounded(px(6.))
-                    .bg(rgb(t.selection_surface))
+                    .rounded(px(crate::design::radius::MD))
+                    .bg(t.segmented_thumb_bg())
                     .border_1()
                     .border_color(rgb(t.selection_border()))
+                    .shadow(t.button_surface_shadow(false))
                     .with_spring(
                         "appearance-font-tab-pill",
                         SpringAnimation::new(SEGMENT_SPRING)
@@ -313,7 +467,7 @@ impl Workbench {
                     .aria_selected(selected)
                     .flex_1()
                     .h_full()
-                    .rounded(px(6.))
+                    .rounded(px(crate::design::radius::MD))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -322,7 +476,11 @@ impl Workbench {
                     .child(icon(
                         glyph,
                         13.,
-                        if selected { t.text_strong } else { t.muted },
+                        if selected {
+                            t.segmented_thumb_fg()
+                        } else {
+                            t.muted
+                        },
                     ))
                     .child(
                         div()
@@ -404,6 +562,7 @@ impl Workbench {
                     .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
+                    .when(active, |d| d.shadow(t.input_focus_shadow()))
                     .child(
                         div()
                             .id(("font-dec", row))

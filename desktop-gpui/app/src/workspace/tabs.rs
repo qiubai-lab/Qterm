@@ -2,7 +2,10 @@ mod deck;
 mod view;
 
 use crate::{
+    design::{Type, Typography, motion, opacity, radius, size, space},
     dialogs::{Dialog, Field},
+    theme::{mono, tabular_figures},
+    ui::{ButtonTone, action_button, icon, status_badge, tool},
     workbench::{Environment, Workbench},
     workspace::model::{self, Action},
 };
@@ -10,6 +13,22 @@ use gpui::{prelude::*, *};
 use qterm_client::Access;
 use std::time::Instant;
 use uuid::Uuid;
+
+pub struct OriginOption {
+    pub env_id: Uuid,
+    pub title: String,
+    pub subtitle: String,
+    pub status: &'static str,
+    pub is_remote: bool,
+    pub count: usize,
+    pub available: bool,
+    pub reason: Option<&'static str>,
+}
+
+pub struct OriginPicker {
+    pub options: Vec<OriginOption>,
+    pub selected: usize,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TabKey {
@@ -153,42 +172,419 @@ impl Workbench {
             }
             return;
         }
-        let mut dialog = Dialog::new("选择工作区来源");
-        let mut unavailable = Vec::new();
-        let mut choices = 0;
+        let mut options = Vec::new();
+        let mut selected = 0;
         for env in self.origins() {
-            let id = env.id;
+            let env_id = env.id;
             let count = env.doc.workspaces.len();
+            let is_remote = env.remote.is_some();
             let (_, status) = origin_status(env.remote.as_ref().map(|r| r.access), env.locked);
-            if env.locked || count >= 10 {
-                let why = if env.locked { status } else { "已达上限" };
-                unavailable.push(format!("{} · {why}", env.title()));
-                continue;
+            let available = !env.locked && count < 10;
+            let reason = if env.locked {
+                Some(status)
+            } else if count >= 10 {
+                Some("已达上限")
+            } else {
+                None
+            };
+            let title = if is_remote {
+                env.title()
+            } else {
+                "本机工作台".to_owned()
+            };
+            let subtitle = if let Some(remote) = &env.remote {
+                remote.client.origin()
+            } else {
+                "当前设备 · 本地终端与文件".to_owned()
+            };
+            if env_id == self.env.id && available {
+                selected = options.len();
             }
-            if id == self.env.id {
-                dialog.selected = choices;
+            options.push(OriginOption {
+                env_id,
+                title,
+                subtitle,
+                status,
+                is_remote,
+                count,
+                available,
+                reason,
+            });
+        }
+        if !options.get(selected).is_some_and(|o| o.available)
+            && let Some(first_avail) = options.iter().position(|o| o.available)
+        {
+            selected = first_avail;
+        }
+        self.show(
+            Dialog::new("选择工作区来源")
+                .workspace_origin_dialog(OriginPicker { options, selected }),
+            cx,
+        );
+    }
+
+    pub(crate) fn confirm_workspace_origin(
+        &mut self,
+        explicit: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self
+            .dialogs
+            .last()
+            .and_then(|d| d.workspace_origin_dialog.as_ref())
+            .and_then(|p| {
+                let idx = explicit.unwrap_or(p.selected);
+                p.options.get(idx).filter(|o| o.available).map(|o| o.env_id)
+            });
+        self.dismiss(window, cx);
+        if let Some(id) = target {
+            self.switch(id, cx);
+            if self.env.id == id && !self.env.locked {
+                self.change(Action::Add, cx);
             }
-            let icon = if env.remote.is_some() {
+        }
+    }
+
+    pub(crate) fn workspace_origin_dialog_view(
+        &self,
+        d: &Dialog,
+        picker: &OriginPicker,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        let has_available = picker.options.iter().any(|o| o.available);
+
+        let header = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(space::LG))
+            .px(px(space::XL))
+            .py(px(space::LG))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .min_w_0()
+                    .child(
+                        div()
+                            .size(px(30.))
+                            .rounded(px(radius::MD))
+                            .bg(rgb(t.accent_bg))
+                            .border_1()
+                            .border_color(rgb(t.group_heading_border()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(icon("workspace", size::ICON_MD, t.accent)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::XXS))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .typo(Type::TITLE)
+                                    .text_color(rgb(t.text_strong))
+                                    .child("选择工作区来源"),
+                            )
+                            .child(
+                                div()
+                                    .typo(Type::CAPTION)
+                                    .text_color(rgb(t.muted))
+                                    .truncate()
+                                    .child("选择要在哪台设备或远程服务器上新建工作区"),
+                            ),
+                    ),
+            )
+            .child(
+                tool("dialog-dismiss", "close", "", t, false)
+                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+            );
+
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .px(px(space::XL))
+            .py(px(space::LG))
+            .gap(px(space::SM));
+
+        for (i, opt) in picker.options.iter().enumerate() {
+            let selected = opt.available && picker.selected == i;
+            let glyph = if !opt.available {
+                "lock"
+            } else if opt.is_remote {
                 "server"
             } else {
                 "computer"
             };
-            dialog = dialog.action(
-                icon,
-                format!("{} · {status}    {count} / 10", env.title()),
-                move |v, _, _, cx| {
-                    v.switch(id, cx);
-                    if v.env.id == id && !v.env.locked {
-                        v.change(Action::Add, cx);
-                    }
-                },
+            let badge_label = opt.reason.unwrap_or(opt.status);
+            let badge_dot = if !opt.available {
+                Some(t.warning)
+            } else if opt.is_remote {
+                Some(t.accent)
+            } else {
+                Some(t.signature)
+            };
+
+            list = list.child(
+                div()
+                    .id(("ws-origin", i))
+                    .role(Role::Button)
+                    .aria_label(format!("{} · {}", opt.title, badge_label))
+                    .relative()
+                    .overflow_hidden()
+                    .h(px(48.))
+                    .px(px(space::LG))
+                    .rounded(px(radius::LG))
+                    .border_1()
+                    .border_color(rgb(if selected {
+                        t.selection_border()
+                    } else {
+                        t.subtle
+                    }))
+                    .when(selected, |row| row.bg(t.active_row_bg()))
+                    .when(!selected, |row| row.bg(rgb(t.panel_bg())))
+                    .when(!opt.available, |row| row.opacity(opacity::DISABLED))
+                    .when(opt.available, |row| {
+                        row.cursor_pointer()
+                            .hover(move |s| {
+                                if selected {
+                                    s
+                                } else {
+                                    s.bg(rgb(t.hover)).border_color(rgb(t.border))
+                                }
+                            })
+                            .on_mouse_move(cx.listener(move |v, _, _, cx| {
+                                if let Some(p) = v
+                                    .dialogs
+                                    .last_mut()
+                                    .and_then(|d| d.workspace_origin_dialog.as_mut())
+                                    && p.selected != i
+                                {
+                                    p.selected = i;
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.confirm_workspace_origin(Some(i), w, cx);
+                            }))
+                    })
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .child(
+                        div()
+                            .size(px(28.))
+                            .rounded(px(radius::MD))
+                            .bg(rgb(if selected { t.accent_bg } else { t.raised }))
+                            .border_1()
+                            .border_color(rgb(if selected {
+                                t.group_heading_border()
+                            } else {
+                                t.border
+                            }))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(icon(
+                                glyph,
+                                size::ICON_SM,
+                                if selected { t.selection_marker } else { t.icon },
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::XXS))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(space::SM))
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .typo(Type::BODY_STRONG)
+                                            .text_color(rgb(if selected {
+                                                t.text_strong
+                                            } else {
+                                                t.text
+                                            }))
+                                            .truncate()
+                                            .child(opt.title.clone()),
+                                    )
+                                    .child(status_badge(
+                                        badge_label,
+                                        badge_dot,
+                                        if !opt.available {
+                                            t.warning
+                                        } else if selected {
+                                            t.accent
+                                        } else {
+                                            t.muted
+                                        },
+                                        if !opt.available {
+                                            t.warning_bg
+                                        } else if selected {
+                                            t.accent_bg
+                                        } else {
+                                            t.raised
+                                        },
+                                        if !opt.available {
+                                            t.warning
+                                        } else if selected {
+                                            t.group_heading_border()
+                                        } else {
+                                            t.border
+                                        },
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .font_family(mono())
+                                    .typo(Type::MICRO)
+                                    .text_color(rgb(t.dim))
+                                    .truncate()
+                                    .child(opt.subtitle.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::SM))
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .h(px(20.))
+                                    .px(px(space::SM))
+                                    .rounded(px(radius::SM))
+                                    .bg(rgb(t.raised))
+                                    .border_1()
+                                    .border_color(rgb(t.border))
+                                    .flex()
+                                    .items_center()
+                                    .font_family(mono())
+                                    .font_features(tabular_figures())
+                                    .typo(Type::MICRO)
+                                    .text_color(rgb(if opt.count >= 10 {
+                                        t.warning
+                                    } else {
+                                        t.muted
+                                    }))
+                                    .child(format!("{} / 10", opt.count)),
+                            )
+                            .when(opt.available, |r| {
+                                r.child(icon(
+                                    "forward",
+                                    size::ICON_XS,
+                                    if selected { t.selection_marker } else { t.dim },
+                                ))
+                            }),
+                    ),
             );
-            choices += 1;
         }
-        if choices == 0 {
-            dialog = dialog.action("back", "返回", |_, _, _, _| {});
-        }
-        self.show(dialog.description(unavailable.join("\n")), cx);
+
+        let footer = div()
+            .h(px(size::DIALOG_FOOTER))
+            .px(px(space::XL))
+            .border_t_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(t.dim))
+                    .child("↑↓ 选择 · Enter 新建"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .child(
+                        action_button(
+                            "ws-origin-cancel",
+                            "",
+                            "取消",
+                            ButtonTone::Default,
+                            t,
+                            false,
+                        )
+                        .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+                    )
+                    .when(has_available, |bar| {
+                        bar.child(
+                            action_button(
+                                "ws-origin-confirm",
+                                "plus",
+                                "新建工作区",
+                                ButtonTone::Primary,
+                                t,
+                                true,
+                            )
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                v.confirm_workspace_origin(None, w, cx);
+                            })),
+                        )
+                    }),
+            );
+
+        let panel = div()
+            .id("dialog")
+            .role(Role::Dialog)
+            .aria_label(d.title.clone())
+            .flex()
+            .flex_col()
+            .w(px(436.))
+            .max_w(relative(0.92))
+            .overflow_hidden()
+            .rounded(px(radius::XL))
+            .bg(t.floating_bg())
+            .border_1()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(list)
+            .child(footer);
+
+        let enter_duration = motion::duration(motion::DIALOG, cx.reduce_motion());
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.scrim_bg())
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+            )
+            .child(panel.with_animation(
+                "ws-origin-in",
+                Animation::new(enter_duration).with_easing(ease_out_quint()),
+                |el, p| el.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
+            ))
+            .into_any_element()
     }
 
     pub fn workspace_picker(&mut self, cx: &mut Context<Self>) {

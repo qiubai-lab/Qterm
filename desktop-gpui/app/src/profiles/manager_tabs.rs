@@ -78,7 +78,10 @@ impl Workbench {
                     .hover(move |s| s.bg(rgb(t.hover)))
                     .child(ed.group_name().to_owned())
                     .child(icon("chevronDown", 12., t.muted))
-                    .on_click(cx.listener(|v, _, _, cx| v.pick_inline_group(cx))),
+                    .on_click(cx.listener(|v, e: &ClickEvent, _, cx| {
+                        v.last_pointer = point(e.position().x, e.position().y + px(6.));
+                        v.pick_inline_group(cx)
+                    })),
             );
 
         div()
@@ -132,7 +135,10 @@ impl Workbench {
                     .hover(move |s| s.bg(rgb(t.hover)))
                     .child(ed.auth_select_label())
                     .child(icon("chevronDown", 12., t.muted))
-                    .on_click(cx.listener(|v, _, _, cx| v.pick_inline_auth_mode(cx))),
+                    .on_click(cx.listener(|v, e: &ClickEvent, _, cx| {
+                        v.last_pointer = point(e.position().x, e.position().y + px(6.));
+                        v.pick_inline_auth_mode(cx)
+                    })),
             );
 
         let mut col = div().flex().flex_col().gap(px(11.)).child(mode_select);
@@ -209,7 +215,9 @@ impl Workbench {
                                                 12.,
                                                 t.icon,
                                             ))
-                                            .on_click(cx.listener(|v, _, _, cx| {
+                                            .on_click(cx.listener(|v, e: &ClickEvent, _, cx| {
+                                                v.last_pointer =
+                                                    point(e.position().x, e.position().y + px(6.));
                                                 v.pick_inline_credential(cx)
                                             })),
                                     ),

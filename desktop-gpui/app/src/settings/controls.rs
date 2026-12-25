@@ -8,7 +8,7 @@ use gpui::{prelude::*, *};
 
 const SWITCH_SPRING: SpringConfig = SpringConfig::new(620.0, 46.0, 1.0);
 
-pub(super) fn spring_switch(
+pub(crate) fn spring_switch(
     id: impl Into<ElementId>,
     on: bool,
     muted: bool,
@@ -24,8 +24,8 @@ pub(super) fn spring_switch(
     }));
     div()
         .relative()
-        .w(px(34.))
-        .h(px(19.))
+        .w(px(crate::design::size::SWITCH_WIDTH))
+        .h(px(crate::design::size::SWITCH_HEIGHT))
         .rounded_full()
         .flex_shrink_0()
         .with_spring(
@@ -34,13 +34,13 @@ pub(super) fn spring_switch(
                 .to(on)
                 .with_epsilon(0.01),
             move |el, phase| {
-                let x = phase.interpolate_clamped(2.5_f32, 17.5_f32);
+                let x = phase.interpolate_clamped(2.0_f32, 15.0_f32);
                 el.bg(phase.interpolate_clamped(off_bg, on_bg)).child(
                     div()
                         .absolute()
-                        .top(px(2.5))
+                        .top(px(2.))
                         .left(px(x))
-                        .size(px(14.))
+                        .size(px(13.))
                         .rounded_full()
                         .bg(phase.interpolate_clamped(off_knob, on_knob)),
                 )
@@ -72,8 +72,8 @@ impl Workbench {
             ))
             .aria_toggled(on.into())
             .cursor_pointer()
-            .px(px(12.))
-            .py(px(10.))
+            .px(px(10.))
+            .py(px(8.))
             .flex()
             .items_center()
             .justify_between()
@@ -273,9 +273,9 @@ impl Workbench {
             .tooltip(crate::ui::tip(field.value().to_owned(), t))
             .flex_1()
             .min_w_0()
-            .h(px(30.))
-            .px(px(10.))
-            .rounded(px(6.))
+            .h(px(crate::design::size::CONTROL_MD))
+            .px(px(crate::design::space::MD))
+            .rounded(px(crate::design::radius::MD))
             .bg(rgb(t.control_bg()))
             .border_1()
             .border_color(rgb(if active && editable {
@@ -283,6 +283,7 @@ impl Workbench {
             } else {
                 t.border
             }))
+            .when(active && editable, |d| d.shadow(t.input_focus_shadow()))
             .flex()
             .items_center()
             .font_family(mono())
