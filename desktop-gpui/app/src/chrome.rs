@@ -227,13 +227,13 @@ impl Workbench {
             .flex_col()
             .items_center()
             .flex_shrink_0()
-            .w(px(62.))
-            .gap(px(2.))
-            .py(px(6.))
+            .w(px(66.))
+            .gap(px(4.))
+            .py(px(8.))
             .bg(rgb(t.chrome))
             .border_l_1()
             .border_color(rgb(t.subtle));
-        let item_height = ((height - 72.) / 9.).clamp(34., 47.);
+        let item_height = ((height - 86.) / 9.).clamp(40., 54.);
         for (id, icon_name, label) in [
             ("connect", "computer", "连接管理"),
             ("key", "key", "凭证管理"),
@@ -270,27 +270,39 @@ impl Workbench {
                     .aria_label(label)
                     .aria_toggled(active.into())
                     .tooltip(tip(if locked { "解锁后可用" } else { label }, t))
-                    .when(active, |d| {
-                        d.bg(rgb(t.accent_bg))
-                            .border_1()
-                            .border_color(rgb(t.workspace_tab_active_border))
+                    .border_1()
+                    .border_color(if active {
+                        rgb(t.workspace_tab_active_border).into()
+                    } else {
+                        transparent_black()
                     })
+                    .when(active, |d| d.bg(rgb(t.accent_bg)))
                     .flex()
                     .flex_col()
-                    .gap(px(3.))
+                    .gap(px(5.))
                     .items_center()
                     .justify_center()
                     .w(px(54.))
                     .h(px(item_height))
-                    .rounded(px(7.))
+                    .rounded(px(9.))
                     .when(!locked, |d| {
-                        d.cursor_pointer()
-                            .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
+                        d.cursor_pointer().hover(move |s| {
+                            if active {
+                                s.bg(rgb(t.accent_bg))
+                            } else {
+                                s.bg(rgb(t.hover)).text_color(rgb(t.text_strong))
+                            }
+                        })
                     })
-                    .text_size(px(8.))
-                    .line_height(px(8.))
+                    .text_size(px(9.))
+                    .line_height(px(11.))
+                    .font_weight(if active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(rgb(button_color))
-                    .child(icon(icon_name, 18., icon_color))
+                    .child(icon(icon_name, 19., icon_color))
                     .child(label)
                     .when(!locked, |d| {
                         d.on_click(cx.listener(move |v, _, _, cx| match id {
@@ -312,9 +324,11 @@ impl Workbench {
         use qterm_core::domain::workspace::LayoutNode;
         if let Some(dialog) = self.dialogs.first() {
             return match id {
-                "connect" => dialog.title.starts_with("连接管理"),
-                "key" => dialog.title.contains("凭证"),
-                "settings" => dialog.title == "系统设置",
+                "connect" => {
+                    dialog.connection_editor.is_some() || dialog.title.starts_with("连接管理")
+                }
+                "key" => dialog.credential_manager.is_some() || dialog.title.contains("凭证"),
+                "settings" => dialog.settings_editor.is_some() || dialog.title == "系统设置",
                 "about" => dialog.title.starts_with("关于"),
                 _ => false,
             };

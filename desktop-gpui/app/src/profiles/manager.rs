@@ -1,10 +1,11 @@
-//! Inline Connection Manager state: collapsible groups + 3-tab profile editor.
-use crate::{dialogs::Field, workbench::Workbench};
-use gpui::Context;
+//! Tauri-faithful Connection Manager state: collapsible groups, drag-to-group, context menus,
+//! and 3-tab profile editor (Connection, Authentication, Jump).
+use crate::{dialogs::Field, theme::Theme, workbench::Workbench};
+use gpui::{prelude::*, *};
 use qterm_core::{
     application::profile_service::{ProfileInput, build_profile},
     domain::profile::{
-        AuthPreference as Auth, ConnectionProfile, MAX_JUMP_PROFILES, ProfileId,
+        AuthPreference as Auth, ConnectionProfile, JumpRouteError, MAX_JUMP_PROFILES, ProfileId,
         evaluate_jump_candidate,
     },
 };
@@ -21,10 +22,57 @@ pub enum EditorTab {
     Jump,
 }
 
+#[derive(Clone)]
+pub struct ProfileDrag {
+    pub id: String,
+    pub name: String,
+    pub endpoint: String,
+    pub theme: Theme,
+}
+
+impl Render for ProfileDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme;
+        div()
+            .w(px(188.))
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(px(6.))
+            .bg(t.floating_bg())
+            .border_1()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
+            .opacity(0.94)
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .line_height(px(13.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(t.text_strong))
+                    .truncate()
+                    .child(self.name.clone()),
+            )
+            .child(
+                div()
+                    .font_family(crate::theme::mono())
+                    .text_size(px(8.))
+                    .line_height(px(11.))
+                    .text_color(rgb(t.muted))
+                    .truncate()
+                    .child(self.endpoint.clone()),
+            )
+    }
+}
+
 pub struct ConnectionEditor {
     pub directory: Rc<Directory>,
     pub editing_id: Option<String>,
     pub tab: EditorTab,
+    pub tab_dir: f32,
+    pub tab_seq: u64,
     pub fields: [Field; 4], // 0: name, 1: host, 2: port, 3: username
     pub active_field: Option<usize>,
     pub filter: Field,
@@ -33,7 +81,7 @@ pub struct ConnectionEditor {
     pub group_id: Option<String>,
     pub mode: Auth,
     pub credential_id: Option<String>,
-    pub jumps: Vec<ProfileId>,
+    pub jump_rows: Vec<Option<ProfileId>>,
     pub collapsed: HashSet<String>,
     pub sidebar_scroll: gpui::ScrollHandle,
     pub detail_scroll: gpui::ScrollHandle,
@@ -44,37 +92,39 @@ impl ConnectionEditor {
         let initial = selected_id
             .and_then(|id| directory.profiles.iter().find(|p| p.id().as_str() == id))
             .or_else(|| directory.profiles.first());
+        let mut collapsed = HashSet::new();
+        collapsed.insert(UNGROUPED_KEY.to_owned());
+        for g in &directory.groups {
+            collapsed.insert(g.id.clone());
+        }
         let mut editor = Self {
             directory: directory.clone(),
             editing_id: None,
             tab: EditorTab::Basic,
+            tab_dir: 0.0,
+            tab_seq: 0,
             fields: blank_fields(),
             active_field: Some(0),
             filter: Field::new("查找连接", String::new(), false),
             saving: false,
             instance: uuid::Uuid::new_v4(),
             group_id: None,
-            mode: Auth::Manual,
+            mode: Auth::Password,
             credential_id: None,
-            jumps: Vec::new(),
-            collapsed: HashSet::new(),
+            jump_rows: vec![None],
+            collapsed,
             sidebar_scroll: Default::default(),
             detail_scroll: Default::default(),
         };
         if let Some(profile) = initial {
             editor.load_profile(profile);
-        } else {
-            // Collapse empty default groups when none exist; expand ungrouped.
-            for g in &directory.groups {
-                editor.collapsed.insert(g.id.clone());
-            }
         }
         editor
     }
 
     pub fn open_new(directory: Rc<Directory>) -> Self {
         let mut editor = Self::open(directory, None);
-        editor.reset_new();
+        editor.reset_new(None);
         editor
     }
 
@@ -90,7 +140,12 @@ impl ConnectionEditor {
         self.group_id = p.group_id().map(|id| id.as_str().to_owned());
         self.mode = p.auth_preference();
         self.credential_id = p.credential_id().map(|id| id.as_str().to_owned());
-        self.jumps = p.jump_profile_ids().to_vec();
+        let jumps = p.jump_profile_ids();
+        self.jump_rows = if jumps.is_empty() {
+            vec![None]
+        } else {
+            jumps.iter().cloned().map(Some).collect()
+        };
         let group_key = self
             .group_id
             .clone()
@@ -98,15 +153,54 @@ impl ConnectionEditor {
         self.collapsed.remove(&group_key);
     }
 
-    pub fn reset_new(&mut self) {
+    pub fn reset_new(&mut self, group_id: Option<String>) {
         self.editing_id = None;
         self.tab = EditorTab::Basic;
         self.fields = blank_fields();
         self.active_field = Some(0);
-        self.group_id = None;
-        self.mode = Auth::Manual;
+        self.group_id = group_id;
+        self.mode = Auth::Password;
         self.credential_id = None;
-        self.jumps.clear();
+        self.jump_rows = vec![None];
+    }
+
+    pub fn select_tab(&mut self, next: EditorTab) {
+        if self.tab == next {
+            return;
+        }
+        self.tab_dir = if (next as usize) >= (self.tab as usize) {
+            1.0
+        } else {
+            -1.0
+        };
+        self.tab_seq = self.tab_seq.wrapping_add(1);
+        self.tab = next;
+        self.active_field = (next == EditorTab::Basic).then_some(0);
+    }
+
+    pub fn auth_select_label(&self) -> &'static str {
+        match self.mode {
+            Auth::Password => "密码凭证",
+            Auth::PrivateKey => "私钥凭证",
+            Auth::SshAgent => "SSH Agent（推荐）",
+            Auth::Manual => "手动选择",
+        }
+    }
+
+    pub fn add_jump_row(&mut self) {
+        if self.jump_rows.len() < MAX_JUMP_PROFILES
+            && self.jump_rows.last().is_some_and(Option::is_some)
+        {
+            self.jump_rows.push(None);
+        }
+    }
+
+    pub fn remove_jump_row(&mut self, index: usize) {
+        if self.jump_rows.len() <= 1 {
+            self.jump_rows = vec![None];
+        } else if index < self.jump_rows.len() {
+            self.jump_rows.remove(index);
+        }
     }
 
     pub fn toggle_group(&mut self, key: &str) {
@@ -127,15 +221,26 @@ impl ConnectionEditor {
     }
 
     pub fn to_input(&self) -> ProfileInput {
+        let name = self.fields[0].value().trim();
+        let host = self.fields[1].value().trim();
         ProfileInput {
-            name: self.fields[0].value().trim().to_owned(),
-            host: self.fields[1].value().trim().to_owned(),
+            name: if name.is_empty() {
+                host.to_owned()
+            } else {
+                name.to_owned()
+            },
+            host: host.to_owned(),
             port: self.fields[2].value().trim().parse().unwrap_or(0),
             username: self.fields[3].value().trim().to_owned(),
             auth_preference: self.mode,
             credential_id: self.credential_id.clone(),
             group_id: self.group_id.clone(),
-            jump_profile_ids: self.jumps.iter().map(|id| id.as_str().to_owned()).collect(),
+            jump_profile_ids: self
+                .jump_rows
+                .iter()
+                .flatten()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
         }
     }
 
@@ -150,28 +255,88 @@ impl ConnectionEditor {
         self.directory.credentials.is_some()
     }
 
-    pub fn available_jumps(&self, is_remote: bool) -> Vec<&ConnectionProfile> {
-        if self.jumps.len() >= MAX_JUMP_PROFILES {
-            return Vec::new();
+    pub fn linked_credential_label(&self) -> String {
+        let Some(id) = self.credential_id.as_deref() else {
+            return "未选择凭证".to_owned();
+        };
+        if let Some(items) = &self.directory.credentials
+            && let Some(c) = items.iter().find(|c| c.id == id)
+        {
+            return c.name.clone();
         }
+        "已关联凭证".to_owned()
+    }
+
+    pub fn jump_candidates_for(
+        &self,
+        row_index: usize,
+        is_remote: bool,
+    ) -> Vec<(&ConnectionProfile, Result<(), &'static str>)> {
         let current = self
             .editing_id
             .as_deref()
             .and_then(|id| ProfileId::parse(id).ok());
+        let prior: Vec<ProfileId> = self
+            .jump_rows
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != row_index)
+            .filter_map(|(_, id)| id.clone())
+            .collect();
         self.directory
             .profiles
             .iter()
-            .filter(|p| {
-                evaluate_jump_candidate(
+            .filter(|p| current.as_ref() != Some(p.id()))
+            .map(|p| {
+                let mut check = evaluate_jump_candidate(
                     &self.directory.profiles,
                     current.as_ref(),
-                    &self.jumps,
+                    &prior,
                     p.id(),
                 )
-                .is_ok()
-                    && !(is_remote && p.auth_preference() == Auth::SshAgent)
+                .map(|_| ())
+                .map_err(jump_route_error_label);
+                if check.is_ok() && is_remote && p.auth_preference() == Auth::SshAgent {
+                    check = Err("远程服务不支持 SSH Agent 跃点");
+                }
+                (p, check)
             })
             .collect()
+    }
+}
+
+fn jump_route_error_label(err: JumpRouteError) -> &'static str {
+    match err {
+        JumpRouteError::SelfReference => "不能引用自身",
+        JumpRouteError::TooDeep => "最多 4 个跃点",
+        JumpRouteError::MissingProfile => "连接不存在",
+        JumpRouteError::ManualAuthentication => "手动认证不可作跃点",
+        JumpRouteError::MissingCredential => "未绑定保存凭证",
+        JumpRouteError::DuplicateProfile => "已在当前链路中",
+    }
+}
+
+pub fn auth_short_label(mode: Auth) -> &'static str {
+    match mode {
+        Auth::PrivateKey => "私钥",
+        Auth::SshAgent => "代理",
+        Auth::Manual => "手动",
+        Auth::Password => "密码",
+    }
+}
+
+pub fn duplicate_profile_name(name: &str, profiles: &[ConnectionProfile]) -> String {
+    let base = format!("{name} 副本");
+    if !profiles.iter().any(|p| p.name() == base) {
+        return base;
+    }
+    let mut suffix = 2;
+    loop {
+        let candidate = format!("{base} {suffix}");
+        if !profiles.iter().any(|p| p.name() == candidate) {
+            return candidate;
+        }
+        suffix += 1;
     }
 }
 
@@ -182,6 +347,26 @@ fn blank_fields() -> [Field; 4] {
         Field::new("端口", "22".to_owned(), false).required(),
         Field::new("用户名", String::new(), false).required(),
     ]
+}
+
+pub(super) fn profile_to_input(
+    profile: &ConnectionProfile,
+    group_id: Option<String>,
+) -> ProfileInput {
+    ProfileInput {
+        name: profile.name().to_owned(),
+        host: profile.host().to_owned(),
+        port: u32::from(profile.port()),
+        username: profile.username().to_owned(),
+        auth_preference: profile.auth_preference(),
+        credential_id: profile.credential_id().map(|id| id.as_str().to_owned()),
+        group_id,
+        jump_profile_ids: profile
+            .jump_profile_ids()
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
+    }
 }
 
 impl Workbench {
@@ -230,7 +415,17 @@ impl Workbench {
                         && let Some(ed) = d.connection_editor.as_mut()
                         && ed.instance == instance
                     {
-                        let collapsed = ed.collapsed.clone();
+                        let mut collapsed = ed.collapsed.clone();
+                        if let Some(id) = next_id.as_deref()
+                            && let Some(saved) =
+                                directory.profiles.iter().find(|p| p.id().as_str() == id)
+                        {
+                            let key = saved
+                                .group_id()
+                                .map(|g| g.as_str().to_owned())
+                                .unwrap_or_else(|| UNGROUPED_KEY.to_owned());
+                            collapsed.remove(&key);
+                        }
                         let filter = ed.filter.take();
                         let tab = ed.tab;
                         *ed = ConnectionEditor::open(Rc::new(directory), next_id.as_deref());
@@ -239,7 +434,7 @@ impl Workbench {
                         ed.filter.insert(&filter);
                         d.error = None;
                     }
-                    v.notice = Some("已保存连接配置".to_owned());
+                    v.notice = Some("连接配置已保存".to_owned());
                     cx.notify();
                 }
                 Err(error) => {
@@ -255,62 +450,33 @@ impl Workbench {
             },
         );
     }
-
-    pub(crate) fn pick_inline_group(&mut self, cx: &mut Context<Self>) {
-        let Some(groups) = self
-            .dialogs
-            .last()
-            .and_then(|d| d.connection_editor.as_ref())
-            .map(|ed| ed.directory.groups.clone())
-        else {
-            return;
-        };
-        let mut menu = crate::popover::Popover::new(self.last_pointer)
-            .title("选择所属分组")
-            .width(220.)
-            .item("files", "未分组", |v, _, cx| {
-                if let Some(ed) = v
-                    .dialogs
-                    .last_mut()
-                    .and_then(|d| d.connection_editor.as_mut())
-                {
-                    ed.group_id = None;
-                    cx.notify();
-                }
-            });
-        for g in groups {
-            let gid = g.id.clone();
-            menu = menu.item("files", g.name, move |v, _, cx| {
-                if let Some(ed) = v
-                    .dialogs
-                    .last_mut()
-                    .and_then(|d| d.connection_editor.as_mut())
-                {
-                    ed.group_id = Some(gid);
-                    cx.notify();
-                }
-            });
-        }
-        self.open_popover(menu, cx);
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{ConnectionEditor, EditorTab};
+    use qterm_core::domain::profile::AuthPreference as Auth;
+    use qterm_runtime::account::profiles::Directory;
+    use std::rc::Rc;
 
     #[test]
-    fn blank_connection_editor_defaults_to_port_22_and_manual_auth() {
+    fn blank_connection_editor_matches_tauri_defaults() {
         let dir = Rc::new(Directory {
             profiles: Vec::new(),
             groups: Vec::new(),
             credentials: None,
         });
-        let editor = ConnectionEditor::open(dir, None);
+        let mut editor = ConnectionEditor::open(dir, None);
         assert_eq!(editor.editing_id, None);
         assert_eq!(editor.fields[2].value(), "22");
-        assert_eq!(editor.mode, Auth::Manual);
+        assert_eq!(editor.mode, Auth::Password);
         assert_eq!(editor.group_name(), "未分组");
+        assert_eq!(editor.jump_rows, vec![None]);
         assert!(!editor.vault_unlocked());
+
+        editor.select_tab(EditorTab::Auth);
+        assert_eq!(editor.tab, EditorTab::Auth);
+        assert_eq!(editor.tab_dir, 1.0);
+        assert_eq!(editor.active_field, None);
     }
 }

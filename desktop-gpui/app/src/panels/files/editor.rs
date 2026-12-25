@@ -267,10 +267,12 @@ impl Workbench {
         }
         let initial = (doc.buffer.row() + 1).to_string();
         self.show(
-            Dialog::new("跳转到行").field("行号", initial).action(
-                "search",
-                "定位",
-                move |v, f, _, cx| {
+            Dialog::new("跳转到行")
+                .subtitle(doc.entry.name.clone())
+                .field("行号", initial)
+                .footer()
+                .action("close", "取消", |_, _, _, _| {})
+                .primary_action("search", "定位", move |v, f, _, cx| {
                     if let Some(editor) = v
                         .env
                         .tools
@@ -286,8 +288,7 @@ impl Workbench {
                         editor.reveal();
                         cx.notify();
                     }
-                },
-            ),
+                }),
             cx,
         )
     }
@@ -310,10 +311,26 @@ impl Workbench {
             return;
         }
         if t.files.dirty() && !discard {
+            let entry_name = t
+                .files
+                .editor
+                .as_ref()
+                .map(|e| e.entry.name.clone())
+                .unwrap_or_default();
+            let entry_path = t
+                .files
+                .editor
+                .as_ref()
+                .map(|e| e.entry.path.clone())
+                .unwrap_or_default();
             self.show(
-                Dialog::new("关闭未保存的文件？")
+                Dialog::new("放弃未保存的修改？")
+                    .subtitle(entry_name)
+                    .description("当前修改尚未保存。退出编辑后，这些修改将丢失且无法恢复。")
+                    .detail_card(entry_path)
+                    .footer()
                     .action("back", "继续编辑", |_, _, _, _| {})
-                    .action("trash", "放弃修改", move |v, _, _, cx| {
+                    .danger_filled_action("trash", "放弃并退出", move |v, _, _, cx| {
                         v.close_document(id, true, cx)
                     }),
                 cx,

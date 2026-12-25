@@ -22,6 +22,7 @@ pub struct Files {
     pub ticket: Option<qterm_runtime::tools::transfers::Ticket>,
     pub listing: Option<Arc<Directory>>,
     pub editor: Option<Editor>,
+    pub(super) forward_paths: Vec<String>,
     filter: String,
     input: Option<Input>,
     sort: Option<(browser::Column, bool)>,
@@ -199,36 +200,44 @@ impl Workbench {
             .title(entry.name.clone())
             .width(210.)
             .item(
-                if entry.is_directory { "files" } else { "file" },
-                "打开",
+                if entry.is_directory { "files" } else { "eye" },
+                if entry.is_directory {
+                    "打开"
+                } else {
+                    "预览"
+                },
                 move |v, _, cx| v.preview_entry(&open, item, cx),
             );
-        if !entry.is_directory && !preview::supported(&entry.name) {
+        if !entry.is_directory && !entry.is_symlink && !preview::supported(&entry.name) {
             let edit = id.clone();
             let item = entry.clone();
-            menu = menu.item("edit", "编辑", move |v, _, cx| {
+            menu = menu.item("edit", "编辑（实验）", move |v, _, cx| {
                 v.open_entry(&edit, item, cx)
             });
         }
-        let path = entry.path.clone();
-        menu = menu.item("copy", "复制路径", move |_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(path))
-        });
-        if self.supports_transfer(&id) {
+        if self.supports_transfer(&id) && !entry.is_symlink {
             let block = id.clone();
             let item = entry.clone();
             menu = menu.item(
                 "download",
                 if item.is_directory && self.env.remote.is_some() {
-                    "下载为 TAR"
+                    "下载为 TAR…"
                 } else {
-                    "下载"
+                    "下载到本地…"
                 },
                 move |v, _, cx| v.select_download(block, item, cx),
             );
         }
-        for (copy, name, icon) in [(false, "重命名", "edit"), (true, "复制文件", "copy")] {
-            if entry.is_directory && copy {
+        let path = entry.path.clone();
+        menu = menu.item("copy", "复制路径", move |_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(path))
+        });
+        let mut sep_added = false;
+        for (copy, title, label, btn, icon) in [
+            (true, "复制文件", "副本名称", "创建副本", "copy"),
+            (false, "改名", "新名称", "保存名称", "edit"),
+        ] {
+            if (entry.is_directory || entry.is_symlink) && copy {
                 continue;
             }
             let id = id.clone();
@@ -237,50 +246,92 @@ impl Workbench {
             } else {
                 entry.name.clone()
             };
+            let entry_name = entry.name.clone();
             let path = entry.path.clone();
-            menu = menu.item(icon, name, move |v, _, cx| {
+            let menu_label = if copy { "复制文件…" } else { "改名…" };
+            menu = menu.item(icon, menu_label, move |v, _, cx| {
+                let mut dialog = Dialog::new(title).subtitle(entry_name).footer();
+                dialog
+                    .fields
+                    .push(crate::dialogs::Field::new(label, filename, false).required());
                 v.show(
-                    Dialog::new(name).field("新名称", filename).action(
-                        "check",
-                        name,
-                        move |v, f, _, cx| {
+                    dialog
+                        .action("close", "取消", |_, _, _, _| {})
+                        .primary_action("check", btn, move |v, f, _, cx| {
                             let name = f[0].take();
+                            if name.trim().is_empty() {
+                                return;
+                            }
                             let change = if copy {
                                 Mutation::Copy(name)
                             } else {
                                 Mutation::Rename(name)
                             };
                             v.file_action(&id, path, change, cx)
-                        },
-                    ),
+                        }),
                     cx,
                 )
-            })
+            });
+            if !sep_added {
+                menu = menu.divider();
+                sep_added = true;
+            }
         }
+        let kind_title = if entry.is_directory {
+            "删除文件夹？"
+        } else if entry.is_symlink {
+            "删除链接？"
+        } else {
+            "删除文件？"
+        };
+        let kind_desc = if entry.is_directory {
+            "文件夹及其中的全部内容将被永久删除，此操作无法撤销。"
+        } else if entry.is_symlink {
+            "只会删除此链接，不会删除链接指向的目标。此操作无法撤销。"
+        } else {
+            "文件将被永久删除，此操作无法撤销。"
+        };
+        let entry_name = entry.name.clone();
         menu = menu
-            .item("trash", "删除…", move |v, _, cx| {
+            .item("trash", "删除", move |v, _, cx| {
                 v.show(
-                    Dialog::new("永久删除？")
-                        .description(format!(
-                            "{} · {}。目录中的所有内容也将被删除。",
-                            v.env.title(),
-                            entry.path
-                        ))
+                    Dialog::new(kind_title)
+                        .subtitle(entry_name)
+                        .description(kind_desc)
+                        .footer()
                         .action("close", "取消", |_, _, _, _| {})
-                        .action("trash", "确认永久删除", move |v, _, _, cx| {
+                        .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
                             v.file_action(&id, entry.path, Mutation::Delete, cx)
                         }),
                     cx,
                 )
             })
-            .divider()
             .danger();
         self.open_popover(menu, cx)
     }
 
     fn file_command(&mut self, id: String, path: String, op: &str, cx: &mut Context<Self>) {
         match op {
-            "back" => self.browse(&id, parent(&path), cx),
+            "back" => {
+                let next = parent(&path);
+                if next != path {
+                    if let Some(state) = self.env.tools.get_mut(&id) {
+                        state.files.forward_paths.push(path);
+                    }
+                    self.browse(&id, next, cx);
+                }
+            }
+            "forward" => {
+                let next = self
+                    .env
+                    .tools
+                    .get_mut(&id)
+                    .and_then(|s| s.files.forward_paths.pop());
+                if let Some(next) = next {
+                    self.browse(&id, next, cx);
+                }
+            }
+            "refresh" => self.browse(&id, path, cx),
             "edit" => self.focus_file_input(&id, Target::Path, path, cx),
             "search" => {
                 let filter = self.env.tools[&id].files.filter.clone();
@@ -288,12 +339,42 @@ impl Workbench {
             }
             _ => {
                 let dir = op == "folderPlus";
+                let mut dialog = Dialog::new(if dir {
+                    "创建文件夹"
+                } else {
+                    "创建文件"
+                })
+                .subtitle(path.clone())
+                .footer();
+                dialog.fields.push(
+                    crate::dialogs::Field::new(
+                        if dir {
+                            "文件夹名称"
+                        } else {
+                            "文件名称"
+                        },
+                        String::new(),
+                        false,
+                    )
+                    .required(),
+                );
                 self.show(
-                    Dialog::new(if dir { "新建目录" } else { "新建文件" })
-                        .field("名称", "")
-                        .action("plus", "创建", move |v, f, _, cx| {
-                            v.file_action(&id, path, Mutation::Create(f[0].take(), dir), cx)
-                        }),
+                    dialog
+                        .action("close", "取消", |_, _, _, _| {})
+                        .primary_action(
+                            "plus",
+                            if dir {
+                                "创建文件夹"
+                            } else {
+                                "创建文件"
+                            },
+                            move |v, f, _, cx| {
+                                let name = f[0].take();
+                                if !name.trim().is_empty() {
+                                    v.file_action(&id, path, Mutation::Create(name, dir), cx)
+                                }
+                            },
+                        ),
                     cx,
                 )
             }

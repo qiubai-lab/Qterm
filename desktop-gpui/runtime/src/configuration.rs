@@ -197,6 +197,12 @@ fn copy_regular(src: &Path, dest: &Path) -> io::Result<()> {
     }
     out.sync_all()
 }
+pub struct Preview {
+    pub changed: bool,
+    pub details: Vec<MergeDetail>,
+    pub token: String,
+}
+
 impl Source {
     fn check(&self, host: &Desktop) -> Result<()> {
         if self.root != host.root {
@@ -204,31 +210,44 @@ impl Source {
         }
         host.ensure_active()
     }
+    pub fn preview_plan(
+        &mut self,
+        host: &Desktop,
+        options: MergeOptions,
+        password: Option<SecretText>,
+    ) -> Result<Preview> {
+        let _guard = configuration_gate::lock();
+        self.check(host)?;
+        let (token, plan) = self.service.preview(options, password)?;
+        Ok(Preview {
+            changed: plan.changed(),
+            details: plan.details,
+            token,
+        })
+    }
+    pub fn commit_plan(&mut self, host: &Desktop, token: &str) -> Result<()> {
+        let _guard = configuration_gate::lock();
+        self.check(host)?;
+        self.service.commit(token).map_err(str::to_owned)
+    }
     pub fn preview(
         mut self,
         host: &Desktop,
         options: MergeOptions,
         password: Option<SecretText>,
     ) -> Result<Prepared> {
-        let _guard = configuration_gate::lock();
-        self.check(host)?;
-        let (token, plan) = self.service.preview(options, password)?;
+        let preview = self.preview_plan(host, options, password)?;
         Ok(Prepared {
-            changed: plan.changed(),
-            details: plan.details,
+            changed: preview.changed,
+            details: preview.details,
             source: self,
-            token,
+            token: preview.token,
         })
     }
 }
 impl Prepared {
     pub fn commit(mut self, host: &Desktop) -> Result<()> {
-        let _guard = configuration_gate::lock();
-        self.source.check(host)?;
-        self.source
-            .service
-            .commit(&self.token)
-            .map_err(str::to_owned)
+        self.source.commit_plan(host, &self.token)
     }
 }
 

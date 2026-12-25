@@ -1,6 +1,7 @@
 mod changes;
 mod discard;
 mod graph;
+mod header;
 use changes::{ChangeRow, Changes, Group, Primary, stageable};
 mod menus;
 mod preview;

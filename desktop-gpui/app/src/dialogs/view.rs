@@ -123,11 +123,15 @@ impl Workbench {
                             if let Some(d) = view.dialogs.last_mut() {
                                 if let Some(editor) = d.connection_editor.as_mut() {
                                     editor.active_field = Some(i);
-                                } else if in_manager {
-                                    if let Some(m) = d.manager.as_mut() {
-                                        m.field_index = Some(i);
-                                    }
+                                } else if let Some(cm) = d.credential_manager.as_mut() {
+                                    cm.active_field = Some(i);
+                                } else if let Some(
+                                    crate::panels::network::dialogs::NetworkDialog::EditRule(ed),
+                                ) = d.network_dialog.as_mut()
+                                {
+                                    ed.active_field = i;
                                 } else {
+                                    let _ = in_manager;
                                     d.selected = i;
                                 }
                             }
@@ -147,11 +151,17 @@ impl Workbench {
         if let Some(conn) = &d.connection_editor {
             return self.connection_editor_view(d, conn, a11y, cx);
         }
+        if let Some(cm) = &d.credential_manager {
+            return self.credential_manager_view(d, cm, a11y, cx);
+        }
+        if let Some(nd) = &d.network_dialog {
+            return self.network_dialog_view(d, nd, a11y, cx);
+        }
         if let Some(settings) = &d.settings_editor {
             return self.settings_dialog_view(d, settings, a11y, cx);
         }
-        if let Some(manager) = &d.manager {
-            return self.manager_dialog_view(d, manager, a11y, cx);
+        if let Some(wizard) = &d.merge_wizard {
+            return self.merge_wizard_view(d, wizard, a11y, cx);
         }
         let mut body = div()
             .id("dialog-content")

@@ -202,7 +202,7 @@ impl Theme {
         if self.high_contrast {
             return self.accent_bg;
         }
-        blend(self.accent_bg, self.surface, 64)
+        blend(self.accent_bg, self.surface, 62)
     }
 
     pub fn group_heading_hover_bg(&self) -> u32 {

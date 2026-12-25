@@ -1,7 +1,7 @@
 use super::{Target, Workbench, browser::Column};
 use crate::{
     theme::mono,
-    ui::{icon, tool},
+    ui::{icon, tool, tool_with_hint},
 };
 use gpui::{prelude::*, *};
 use std::ops::Range;
@@ -94,13 +94,21 @@ impl Workbench {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .px_1()
-            .gap_1()
-            .bg(rgb(t.block_header_bg))
+            .px(px(6.))
+            .gap(px(4.))
+            .bg(t.block_header_background(false))
             .border_b_1()
             .border_color(rgb(t.subtle));
         let size = self.env.settings.appearance.file_browser_font_size.pixels() as f32;
-        for name in ["back", "edit", "search", "filePlus", "folderPlus"] {
+        let has_forward = !files.forward_paths.is_empty();
+        for (name, hint) in [
+            ("back", "返回上级"),
+            ("forward", "前进到下一目录"),
+            ("edit", "单击编辑路径"),
+            ("filePlus", "创建文件"),
+            ("folderPlus", "创建文件夹"),
+            ("search", "筛选当前目录"),
+        ] {
             if name == "edit"
                 && let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Path)
             {
@@ -115,8 +123,10 @@ impl Workbench {
                         .input
                         .as_ref()
                         .is_some_and(|i| i.target == Target::Filter));
+            let disabled = name == "forward" && !has_forward;
             bar = bar.child(
-                tool(format!("{id}/{name}"), name, "", t, active)
+                tool_with_hint(format!("{id}/{name}"), name, "", t, active, hint)
+                    .when(disabled, |d| d.opacity(0.38))
                     .when(name == "edit", |d| {
                         d.flex_1()
                             .min_w_0()
@@ -125,7 +135,7 @@ impl Workbench {
                             .bg(rgb(t.control_bg()))
                             .border_1()
                             .border_color(rgb(t.border))
-                            .px_1()
+                            .px(px(7.))
                             .child(
                                 div()
                                     .min_w_0()
@@ -135,22 +145,47 @@ impl Workbench {
                                     .child(path.to_owned()),
                             )
                     })
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.file_command(block.clone(), folder.clone(), name, cx)
-                    })),
+                    .when(!disabled, |d| {
+                        d.on_click(cx.listener(move |v, _, _, cx| {
+                            v.file_command(block.clone(), folder.clone(), name, cx)
+                        }))
+                    }),
             );
         }
         let upload = self.supports_transfer(id);
         let key = id.to_owned();
         let folder = path.to_owned();
         if upload {
-            bar =
-                bar.child(
-                    tool(format!("upload-{id}"), "upload", "", t, false).on_click(cx.listener(
-                        move |v, _, _, cx| v.select_upload(key.clone(), folder.clone(), cx),
-                    )),
-                );
+            bar = bar.child(
+                tool_with_hint(
+                    format!("upload-{id}"),
+                    "upload",
+                    "",
+                    t,
+                    false,
+                    "上传到当前目录",
+                )
+                .on_click(cx.listener(move |v, ev: &ClickEvent, _, cx| {
+                    v.last_pointer = ev.position();
+                    v.select_upload(key.clone(), folder.clone(), cx)
+                })),
+            );
         }
+        let refresh_id = id.to_owned();
+        let refresh_path = path.to_owned();
+        bar = bar.child(
+            tool_with_hint(
+                format!("refresh-{id}"),
+                "refresh",
+                "",
+                t,
+                false,
+                "刷新文件夹",
+            )
+            .on_click(cx.listener(move |v, _, _, cx| {
+                v.file_command(refresh_id.clone(), refresh_path.clone(), "refresh", cx)
+            })),
+        );
         let key = id.to_owned();
         let folder = path.to_owned();
         let mut view = div()
@@ -212,8 +247,8 @@ impl Workbench {
         for (key, label) in [
             (Column::Name, "名称"),
             (Column::Size, "大小"),
-            (Column::Modified, "修改时间"),
             (Column::Permissions, "权限"),
+            (Column::Modified, "修改时间"),
         ] {
             let block = id.to_owned();
             let direction = files.sort.filter(|(k, _)| *k == key).map(|(_, desc)| desc);
@@ -382,7 +417,18 @@ impl Workbench {
                                                         .child(entry.name.clone()),
                                                 )
                                                 .when(entry.is_symlink, |d| {
-                                                    d.child(icon("externalLink", 12., secondary_fg))
+                                                    d.child(
+                                                        div()
+                                                            .px(px(4.))
+                                                            .py(px(1.))
+                                                            .rounded(px(4.))
+                                                            .bg(rgb(t.raised))
+                                                            .border_1()
+                                                            .border_color(rgb(t.border))
+                                                            .text_size(px(8.))
+                                                            .text_color(rgb(secondary_fg))
+                                                            .child("链接"),
+                                                    )
                                                 }),
                                         )
                                         .children(
@@ -395,13 +441,13 @@ impl Workbench {
                                                         bytes(entry.size)
                                                     },
                                                 ),
-                                                (Column::Modified, modified(entry.modified_at)),
                                                 (
                                                     Column::Permissions,
                                                     entry
                                                         .permission_mode
                                                         .map_or_else(|| "—".into(), format_mode),
                                                 ),
+                                                (Column::Modified, modified(entry.modified_at)),
                                             ]
                                             .into_iter()
                                             .map(
@@ -459,20 +505,27 @@ impl Workbench {
             .min_h_0();
             view = view.child(list);
         }
-        let summary = match (total == count, selected_count) {
-            (true, 0) => format!("{count} 项"),
-            (true, n) => format!("已选 {n} 项 · 共 {count} 项"),
-            (false, 0) => format!("显示 {count} / {total} 项"),
-            (false, n) => format!("已选 {n} 项 · 显示 {count} / {total} 项"),
+        let folder_count = dir.entries.iter().filter(|e| e.is_directory).count();
+        let file_count = total.saturating_sub(folder_count);
+        let summary = if selected_count > 1 {
+            format!("{selected_count} 项已选择")
+        } else if total != count {
+            format!("筛选 {count} / {total} 项（{folder_count} 个文件夹 · {file_count} 个文件）")
+        } else {
+            format!("{folder_count} 个文件夹 · {file_count} 个文件")
         };
         view.child(
             div()
-                .text_size(px(11.))
-                .px_2()
-                .py_1()
+                .h(px(26.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .px(px(10.))
+                .bg(rgb(t.block_header_bg))
                 .border_t_1()
                 .border_color(rgb(t.subtle))
-                .text_color(rgb(t.muted))
+                .text_size(px(9.5))
+                .text_color(rgb(t.dim))
                 .child(summary),
         )
         .into_any_element()

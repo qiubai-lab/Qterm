@@ -1,4 +1,5 @@
-//! Inline Connection Manager shell: floating frame, header, collapsible sidebar, and footer.
+//! Tauri-faithful Connection Manager shell: DialogFrame wide header, 210px sidebar,
+//! GPUI spring-animated 3-tab bar with dot indicators, and status-slot footer.
 use super::manager::{ConnectionEditor, EditorTab};
 use crate::{
     dialogs::Dialog,
@@ -6,8 +7,11 @@ use crate::{
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use qterm_protocol::sessions::ForgetHostKeyDto;
 use qterm_runtime::account::profiles::Edit;
+use std::time::Duration;
+
+const TAB_SPRING: SpringConfig = SpringConfig::new(560.0, 44.0, 1.0);
+const TONE_SPRING: SpringConfig = SpringConfig::new(480.0, 42.0, 1.0);
 
 impl Workbench {
     pub(crate) fn connection_editor_view(
@@ -19,73 +23,82 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let unlocked = ed.vault_unlocked();
+        let remote = self.env.remote.is_some();
 
-        let mut header_actions = div().flex().items_center().gap(px(6.)).child(
-            div()
-                .id("conn-vault-status")
-                .role(Role::Button)
-                .aria_label(if unlocked {
-                    "凭证库已解锁"
-                } else {
-                    "凭证库已锁定"
-                })
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(26.))
-                .px(px(9.))
-                .rounded_full()
-                .cursor_pointer()
-                .bg(rgb(if unlocked { t.accent_bg } else { t.panel_bg() }))
-                .border_1()
-                .border_color(rgb(if unlocked {
-                    t.group_heading_border()
-                } else {
-                    t.border
-                }))
-                .text_size(px(9.5))
-                .text_color(rgb(if unlocked { t.accent } else { t.muted }))
-                .hover(move |s| s.bg(rgb(t.hover)))
-                .child(div().size(px(5.)).rounded_full().bg(rgb(if unlocked {
-                    t.accent
-                } else {
-                    t.dim
-                })))
-                .child(if unlocked {
-                    "凭证库已解锁"
-                } else {
-                    "凭证库已锁定"
-                })
-                .on_click(cx.listener(|v, _, _, cx| v.credentials(cx))),
-        );
-        if self.env.remote.is_none() {
-            header_actions = header_actions.child(
+        let header_actions = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id("conn-vault-status")
+                    .role(Role::Button)
+                    .aria_label(if unlocked {
+                        "凭证库已解锁"
+                    } else {
+                        "凭证库已锁定"
+                    })
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .h(px(26.))
+                    .px(px(9.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(rgb(if unlocked { t.accent_bg } else { t.panel_bg() }))
+                    .border_1()
+                    .border_color(rgb(if unlocked {
+                        t.group_heading_border()
+                    } else {
+                        t.border
+                    }))
+                    .text_size(px(9.5))
+                    .text_color(rgb(if unlocked { t.accent } else { t.muted }))
+                    .hover(move |s| s.bg(rgb(t.hover)))
+                    .child(div().size(px(5.)).rounded_full().bg(rgb(if unlocked {
+                        t.accent
+                    } else {
+                        t.dim
+                    })))
+                    .child(if unlocked {
+                        "凭证库已解锁"
+                    } else {
+                        "凭证库已锁定"
+                    })
+                    .on_click(cx.listener(|v, _, _, cx| v.credentials(cx))),
+            )
+            .child(
                 div()
                     .id("conn-header-import")
                     .role(Role::Button)
-                    .aria_label("导入 SSH Config")
+                    .aria_label("导入")
                     .flex()
                     .items_center()
                     .gap(px(5.))
                     .h(px(26.))
                     .px(px(9.))
                     .rounded(px(6.))
-                    .cursor_pointer()
                     .bg(rgb(t.panel_bg()))
                     .border_1()
                     .border_color(rgb(t.border))
                     .text_size(px(9.5))
-                    .text_color(rgb(t.text))
-                    .hover(move |s| s.bg(rgb(t.hover)))
-                    .child(icon("upload", 12., t.icon))
-                    .child("导入")
-                    .on_click(cx.listener(|v, _, _, cx| v.choose_ssh_config(cx))),
+                    .text_color(rgb(if remote { t.text_disabled } else { t.text }))
+                    .when(!remote, |d| {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.hover)))
+                            .on_click(cx.listener(|v, _, _, cx| v.choose_ssh_config(cx)))
+                    })
+                    .child(icon(
+                        "upload",
+                        12.,
+                        if remote { t.text_disabled } else { t.icon },
+                    ))
+                    .child("导入"),
+            )
+            .child(
+                tool("dialog-dismiss", "close", "", t, false)
+                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
             );
-        }
-        header_actions = header_actions.child(
-            tool("dialog-dismiss", "close", "", t, false)
-                .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
-        );
 
         let header = div()
             .flex()
@@ -102,7 +115,7 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .flex()
@@ -112,12 +125,14 @@ impl Workbench {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(px(15.))
+                                    .line_height(px(19.))
                                     .text_color(rgb(t.text_strong))
                                     .child("连接管理"),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.))
+                                    .line_height(px(15.))
                                     .text_color(rgb(t.muted))
                                     .child(self.env.title()),
                             ),
@@ -125,6 +140,7 @@ impl Workbench {
                     .child(
                         div()
                             .text_size(px(10.))
+                            .line_height(px(14.))
                             .text_color(rgb(t.dim))
                             .child("管理 SSH 连接配置"),
                     ),
@@ -170,8 +186,8 @@ impl Workbench {
             .occlude()
             .child(panel.with_animation(
                 "connections-in",
-                Animation::new(std::time::Duration::from_millis(130)),
-                |d, p| d.opacity(0.65 + 0.35 * p),
+                Animation::new(Duration::from_millis(130)).with_easing(ease_out_quint()),
+                |el, p| el.opacity(0.65 + 0.35 * p),
             ))
             .when(ed.saving, |d| d.child(div().absolute().inset_0().occlude()))
             .into_any_element()
@@ -185,57 +201,75 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let mut tabs = div()
+        let dim = Hsla::from(rgb(t.dim));
+        let strong = Hsla::from(rgb(t.text_strong));
+
+        let mut tab_track = div()
+            .relative()
+            .flex_1()
+            .h_full()
             .flex()
-            .flex_shrink_0()
-            .mx(px(17.))
-            .mt(px(11.))
-            .p(px(3.))
-            .gap(px(3.))
-            .rounded(px(9.))
-            .bg(rgb(t.panel_bg()))
-            .border_1()
-            .border_color(rgb(t.border));
+            .items_center()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(relative(1.0 / 3.0))
+                    .rounded(px(6.))
+                    .bg(rgb(t.selection_surface))
+                    .border_1()
+                    .border_color(rgb(t.selection_border()))
+                    .with_spring(
+                        "conn-tab-pill",
+                        SpringAnimation::new(TAB_SPRING)
+                            .to(ed.tab as usize as f32)
+                            .with_epsilon(0.005),
+                        |el, pos| el.left(relative(pos / 3.0)),
+                    ),
+            );
+
         for (tab, label, experimental) in [
             (EditorTab::Basic, "连接信息", false),
             (EditorTab::Auth, "认证方式", false),
             (EditorTab::Jump, "跳板连接", true),
         ] {
             let active = ed.tab == tab;
-            tabs = tabs.child(
+            tab_track = tab_track.child(
                 div()
                     .id(("conn-tab", tab as usize))
                     .role(Role::Tab)
                     .aria_selected(active)
                     .flex_1()
-                    .h(px(30.))
+                    .h_full()
                     .rounded(px(6.))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(6.))
-                    .bg(rgb(if active {
-                        t.selection_surface
-                    } else {
-                        t.panel_bg()
-                    }))
-                    .border_1()
-                    .border_color(rgb(if active {
-                        t.selection_border()
-                    } else {
-                        t.panel_bg()
-                    }))
-                    .text_size(px(10.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(if active { t.text_strong } else { t.dim }))
-                    .hover(move |s| s.text_color(rgb(t.text)))
-                    .child(div().size(px(4.)).rounded_full().bg(rgb(if active {
-                        t.selection_marker
-                    } else {
-                        t.dim
-                    })))
-                    .child(label)
+                    .gap(px(7.))
+                    .child(
+                        div()
+                            .size(px(4.))
+                            .rounded_full()
+                            .bg(rgb(if active { t.selection_marker } else { t.dim }))
+                            .when(!active, |d| d.opacity(0.42)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label)
+                            .with_spring(
+                                ("conn-tab-tone", tab as usize),
+                                SpringAnimation::new(TONE_SPRING)
+                                    .to(active)
+                                    .with_epsilon(0.01),
+                                move |el, phase| {
+                                    el.text_color(phase.interpolate_clamped(dim, strong))
+                                },
+                            ),
+                    )
                     .when(experimental, |row| {
                         row.child(
                             div()
@@ -246,31 +280,53 @@ impl Workbench {
                                 .border_1()
                                 .border_color(rgb(t.warning))
                                 .text_size(px(7.5))
+                                .line_height(px(10.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(t.warning))
                                 .child("实验"),
                         )
                     })
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(editor) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.connection_editor.as_mut())
-                        {
-                            editor.tab = tab;
-                            editor.active_field = (tab == EditorTab::Basic).then_some(0);
-                        }
-                        v.marked.abandon();
-                        cx.notify();
-                    })),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, _, _, cx| {
+                            if let Some(editor) = v
+                                .dialogs
+                                .last_mut()
+                                .and_then(|d| d.connection_editor.as_mut())
+                            {
+                                editor.select_tab(tab);
+                            }
+                            v.marked.abandon();
+                            cx.notify();
+                        }),
+                    ),
             );
         }
+
+        let tabs = div()
+            .flex()
+            .flex_shrink_0()
+            .mx(px(17.))
+            .mt(px(11.))
+            .h(px(36.))
+            .p(px(3.))
+            .rounded(px(9.))
+            .bg(rgb(t.panel_bg()))
+            .border_1()
+            .border_color(rgb(t.border))
+            .child(tab_track);
 
         let body = match ed.tab {
             EditorTab::Basic => self.connection_basic_tab(ed, a11y, cx),
             EditorTab::Auth => self.connection_auth_tab(ed, cx),
             EditorTab::Jump => self.connection_jump_tab(ed, cx),
         };
+        let dir = ed.tab_dir;
+        let animated_body = div().relative().child(body).with_animation(
+            ("conn-tab-stage", ed.tab_seq as usize),
+            Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()),
+            move |el, p| el.left(px(dir * 10.0 * (1.0 - p))).opacity(0.35 + 0.65 * p),
+        );
 
         let scroll = div()
             .id("conn-editor-scroll")
@@ -279,71 +335,55 @@ impl Workbench {
             .overflow_y_scroll()
             .track_scroll(&ed.detail_scroll)
             .px(px(17.))
-            .py(px(14.))
-            .child(body);
+            .pt(px(14.))
+            .pb(px(8.))
+            .child(animated_body);
 
-        let mut left_actions = div().flex().items_center().gap_2();
+        let status_text = d.error.as_ref().or(self.notice.as_ref()).cloned();
+        let status_is_error = d.error.is_some();
+
+        let mut footer_buttons = div().flex().items_center().gap(px(8.));
         if let Some(id) = ed.editing_id.clone() {
             let name = ed.fields[0].value().to_owned();
-            let host = ed.fields[1].value().to_owned();
-            let port: u32 = ed.fields[2].value().parse().unwrap_or(22);
-            left_actions = left_actions
-                .child(
-                    action_button("conn-delete", "trash", "删除", ButtonTone::Danger, t, false)
-                        .h(px(28.))
-                        .px(px(10.))
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            let id = id.clone();
-                            v.show(
-                                Dialog::new(format!("删除连接「{name}」？"))
-                                    .description("此连接的网络转发规则也会一并删除，已保存的凭证将保留。该操作不可撤销。")
-                                    .footer()
-                                    .danger_action("close", "取消", |_, _, _, _| {})
-                                    .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
-                                        v.dialogs.pop();
-                                        v.edit_directory(Edit::Remove(id), cx);
-                                    }),
-                                cx,
-                            );
-                        })),
-                )
-                .child(
-                    action_button(
-                        "conn-forget-key",
-                        "key",
-                        "移除密钥",
-                        ButtonTone::Default,
-                        t,
-                        false,
-                    )
-                    .h(px(28.))
-                    .px(px(9.))
+            footer_buttons = footer_buttons.child(
+                action_button("conn-delete", "trash", "删除", ButtonTone::Danger, t, false)
+                    .h(px(30.))
+                    .px(px(12.))
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        let host = host.clone();
+                        let id = id.clone();
                         v.show(
-                            Dialog::new("移除主机信任")
-                                .subtitle(format!("{host}:{port}"))
-                                .description("移除后下次连接将重新核对主机指纹。")
-                                .field("当前保存的指纹（SHA256）", "")
+                            Dialog::new("删除连接？")
+                                .subtitle(name.clone())
+                                .description("删除后将同时移除此连接及其关联的网络转发规则；共享凭证保持不变。此操作无法撤销。")
                                 .footer()
-                                .danger_action("close", "取消", |_, _, _, _| {})
-                                .danger_filled_action("trash", "移除指纹", move |v, f, _, cx| {
-                                    let dto = ForgetHostKeyDto {
-                                        host,
-                                        port,
-                                        trusted_fingerprint: f[0].take(),
-                                    };
+                                .action("close", "取消", |_, _, _, _| {})
+                                .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
                                     v.dialogs.pop();
-                                    v.edit_directory(Edit::Forget(dto), cx);
+                                    v.edit_directory(Edit::Remove(id), cx);
                                 }),
                             cx,
                         );
                     })),
-                );
+            );
         }
+        footer_buttons = footer_buttons.child(
+            action_button(
+                "conn-save",
+                "save",
+                if ed.saving {
+                    "保存中…"
+                } else {
+                    "保存配置"
+                },
+                ButtonTone::Primary,
+                t,
+                false,
+            )
+            .h(px(30.))
+            .px(px(14.))
+            .on_click(cx.listener(|v, _, _, cx| v.save_inline_profile(cx))),
+        );
 
-        let status_text = d.error.as_ref().or(self.notice.as_ref()).cloned();
-        let status_is_error = d.error.is_some();
         let footer = div()
             .flex()
             .flex_shrink_0()
@@ -351,11 +391,11 @@ impl Workbench {
             .justify_between()
             .gap_3()
             .px(px(17.))
-            .py(px(11.))
+            .pt(px(11.))
+            .pb(px(14.))
             .border_t_1()
             .border_color(rgb(t.subtle))
             .bg(rgb(t.raised))
-            .child(left_actions)
             .child(
                 div()
                     .flex_1()
@@ -363,30 +403,12 @@ impl Workbench {
                     .h(px(22.))
                     .flex()
                     .items_center()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if status_is_error { t.danger } else { t.accent }))
                     .truncate()
                     .child(status_text.unwrap_or_default()),
             )
-            .child(
-                action_button(
-                    "conn-save",
-                    "save",
-                    if ed.saving {
-                        "保存中…"
-                    } else if ed.editing_id.is_some() {
-                        "保存更改"
-                    } else {
-                        "创建连接"
-                    },
-                    ButtonTone::Primary,
-                    t,
-                    false,
-                )
-                .h(px(30.))
-                .px_3()
-                .on_click(cx.listener(|v, _, _, cx| v.save_inline_profile(cx))),
-            );
+            .child(footer_buttons);
 
         div()
             .flex_1()

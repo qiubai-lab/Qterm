@@ -1,7 +1,7 @@
 mod files;
 mod git;
 mod jobs;
-mod network;
+pub mod network;
 mod targets;
 use crate::{
     dialogs::Dialog,

@@ -28,6 +28,9 @@ impl AssetSource for Icons {
             "mergeConflict" => {
                 r#"<circle cx="6" cy="5" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="18" cy="12" r="1.8"/><path d="M6 7v10M8 7c0 2.8 1.8 5 8 5M12 8.5v3M12 14.8h.01"/>"#
             }
+            "browser" => {
+                r#"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/>"#
+            }
             "externalLink" => {
                 r#"<path d="M14 3h7v7M21 3 10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>"#
             }

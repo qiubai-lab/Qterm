@@ -2,7 +2,7 @@ use super::{graph::SegmentKind, *};
 use crate::ui::tip;
 use crate::{
     theme::mono,
-    ui::{badge, icon, tool, tool_with_hint},
+    ui::{badge, icon, tool},
 };
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, PathBuilder, Role, SharedString, canvas, div,
@@ -15,25 +15,10 @@ impl Workbench {
     pub(crate) fn git_view(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let state = &self.env.tools[id].git;
-        let key = id.to_owned();
         let Some(s) = state.snapshot.as_ref() else {
-            return div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .child(
-                    tool(format!("choose-{id}"), "files", "打开仓库", t, true).on_click(
-                        cx.listener(move |v, _, _, cx| v.repository_menu(key.clone(), cx)),
-                    ),
-                )
-                .into_any_element();
+            return self.git_empty_view(id, cx);
         };
-        let menu = id.to_owned();
-        let branch_id = id.to_owned();
-        let quick = id.to_owned();
         let primary = Primary::derive(s);
-        let (primary_icon, primary_label) = primary.label();
         let busy = self.env.tools[id].running.is_some();
         let mut view = div()
             .flex()
@@ -43,109 +28,11 @@ impl Workbench {
             .text_size(px(
                 self.env.settings.appearance.git_font_size.pixels() as f32
             ))
-            .child(
-                div()
-                    .h(px(33.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .px_1()
-                    .gap_1()
-                    .child(
-                        tool_with_hint(
-                            format!("change-repo-{id}"),
-                            "files",
-                            "",
-                            t,
-                            false,
-                            s.repository_path.clone(),
-                        )
-                        .flex_shrink(1.)
-                        .flex_1()
-                        .justify_start()
-                        .min_w_0()
-                        .child(div().min_w_0().truncate().child(s.repository_name.clone()))
-                        .on_click(
-                            cx.listener(move |v, _, _, cx| v.repository_history(key.clone(), cx)),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("git-branch-picker-{id}")))
-                            .cursor_pointer()
-                            .tooltip(tip(
-                                s.head.upstream.clone().unwrap_or_else(|| "切换分支".into()),
-                                t,
-                            ))
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                if let Some(t) = v.env.tools.get_mut(&branch_id) {
-                                    t.git.tab = Tab::Branches;
-                                    t.git.preview = None;
-                                    t.git.history = None;
-                                    cx.notify()
-                                }
-                            }))
-                            .max_w(relative(0.40))
-                            .truncate()
-                            .text_color(rgb(t.accent))
-                            .child(format!(
-                                "{} ↑{} ↓{}",
-                                s.head.name.as_deref().unwrap_or("HEAD"),
-                                s.head.ahead,
-                                s.head.behind
-                            )),
-                    )
-                    .when(!busy && !matches!(primary, Primary::Idle(_)), |d| {
-                        d.child(
-                            tool(
-                                format!("git-primary-{id}"),
-                                primary_icon,
-                                primary_label,
-                                t,
-                                true,
-                            )
-                            .on_click(
-                                cx.listener(move |v, _, _, cx| v.git_primary(quick.clone(), cx)),
-                            ),
-                        )
-                    })
-                    .child(
-                        tool(format!("git-menu-{id}"), "more", "", t, false).on_click(
-                            cx.listener(move |v, _, _, cx| v.git_main_menu(menu.clone(), cx)),
-                        ),
-                    ),
-            );
+            .child(self.git_header_bar(id, s, primary, busy, cx));
         if let Some(p) = &state.preview {
             return view.child(self.git_preview(id, p, cx)).into_any_element();
         }
-        let mut tabs = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .px_1()
-            .py_1()
-            .flex_shrink_0()
-            .border_y_1()
-            .border_color(rgb(t.border));
-        for (tab, name, label) in [
-            (Tab::Changes, "file", format!("更改 {}", s.changes.len())),
-            (Tab::History, "history", "历史".into()),
-            (Tab::Branches, "git", "分支".into()),
-        ] {
-            let key = id.to_owned();
-            tabs = tabs.child(
-                tool(format!("git-{name}-{id}"), name, label, t, state.tab == tab).on_click(
-                    cx.listener(move |v, _, _, cx| {
-                        if let Some(t) = v.env.tools.get_mut(&key) {
-                            t.git.tab = tab;
-                            t.git.history = None;
-                            cx.notify();
-                        }
-                    }),
-                ),
-            );
-        }
-        view = view.child(tabs);
+        view = view.child(self.git_tab_bar(id, s, state.tab, cx));
         let count = match state.tab {
             Tab::Changes => state.changes.rows.len(),
             Tab::History => state
@@ -224,14 +111,39 @@ impl Workbench {
         }
         if count == 0 {
             return view
-                .child(div().p_4().text_color(rgb(t.muted)).child(match state.tab {
-                    Tab::Changes => match primary {
-                        Primary::Idle(message) => message,
-                        _ => "工作区干净",
-                    },
-                    Tab::History => "没有提交记录",
-                    Tab::Branches => "没有分支",
-                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(6.))
+                        .p(px(20.))
+                        .text_size(px(10.5))
+                        .text_color(rgb(t.dim))
+                        .child(icon(
+                            if state.tab == Tab::Changes {
+                                "checkCircle"
+                            } else {
+                                "git"
+                            },
+                            18.,
+                            if state.tab == Tab::Changes {
+                                t.accent
+                            } else {
+                                t.dim
+                            },
+                        ))
+                        .child(match state.tab {
+                            Tab::Changes => match primary {
+                                Primary::Idle(message) => message,
+                                _ => "工作区干净",
+                            },
+                            Tab::History => "没有提交记录",
+                            Tab::Branches => "没有分支",
+                        }),
+                )
                 .into_any_element();
         }
         let key = id.to_owned();

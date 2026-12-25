@@ -23,15 +23,16 @@ impl Workbench {
         div()
             .flex()
             .flex_col()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(px(5.))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(10.))
+                            .line_height(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.muted))
                             .child("主题预设"),
@@ -89,7 +90,7 @@ impl Workbench {
                 .child(
                     div()
                         .rounded_t(px(5.))
-                        .h(px(13.))
+                        .h(px(12.))
                         .px(px(6.))
                         .bg(rgb(sample.chrome))
                         .border_b_1()
@@ -103,7 +104,7 @@ impl Workbench {
                         .child(
                             div()
                                 .w(px(24.))
-                                .h(px(4.))
+                                .h(px(3.5))
                                 .rounded_full()
                                 .bg(rgb(tab_bar_accent))
                                 .opacity(0.65),
@@ -112,7 +113,7 @@ impl Workbench {
                 .child(
                     div()
                         .rounded_b(px(5.))
-                        .h(px(50.))
+                        .h(px(44.))
                         .flex()
                         .child(
                             div()
@@ -120,8 +121,8 @@ impl Workbench {
                                 .min_w_0()
                                 .rounded_bl(px(5.))
                                 .bg(rgb(sample.canvas))
-                                .px(px(7.))
-                                .py(px(7.))
+                                .px(px(6.))
+                                .py(px(5.))
                                 .flex()
                                 .flex_col()
                                 .justify_between()
@@ -214,8 +215,8 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .cursor_pointer()
-                    .rounded(px(10.))
-                    .p(px(7.))
+                    .rounded(px(9.))
+                    .p(px(6.))
                     .bg(rgb(if selected {
                         t.selection_surface
                     } else {
@@ -226,18 +227,19 @@ impl Workbench {
                     .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
                     .flex()
                     .flex_col()
-                    .gap(px(7.))
+                    .gap(px(5.))
                     .child(preview)
                     .child(
                         div()
-                            .h(px(18.))
+                            .h(px(16.))
                             .px(px(2.))
                             .flex()
                             .items_center()
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(11.))
+                                    .line_height(px(14.))
                                     .font_weight(if selected {
                                         FontWeight::SEMIBOLD
                                     } else {
@@ -249,13 +251,13 @@ impl Workbench {
                             .when(selected, |d| {
                                 d.child(
                                     div()
-                                        .size(px(15.))
+                                        .size(px(14.))
                                         .rounded_full()
                                         .bg(rgb(active_border))
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .child(icon("check", 10., t.primary_action_contrast)),
+                                        .child(icon("check", 9.5, t.primary_action_contrast)),
                                 )
                             }),
                     )
@@ -363,9 +365,9 @@ impl Workbench {
         }
 
         div()
-            .h(px(34.))
-            .p(px(3.))
-            .rounded(px(8.))
+            .h(px(30.))
+            .p(px(2.5))
+            .rounded(px(7.5))
             .bg(rgb(t.panel_bg()))
             .border_1()
             .border_color(rgb(t.subtle))
@@ -601,8 +603,8 @@ impl Workbench {
             .child(
                 div()
                     .rounded_t(px(8.))
-                    .px(px(13.))
-                    .py(px(9.))
+                    .px(px(12.))
+                    .py(px(7.))
                     .border_b_1()
                     .border_color(rgb(t.subtle))
                     .flex()
@@ -617,6 +619,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .text_size(px(11.5))
+                                    .line_height(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
                                     .child(spec.label),
@@ -625,6 +628,7 @@ impl Workbench {
                                 div()
                                     .font_family(mono())
                                     .text_size(px(9.5))
+                                    .line_height(px(13.))
                                     .text_color(rgb(t.dim))
                                     .child(spec.range),
                             ),
@@ -634,7 +638,7 @@ impl Workbench {
             .child(
                 div()
                     .rounded_b(px(8.))
-                    .h(px(106.))
+                    .h(px(88.))
                     .px(px(14.))
                     .bg(rgb(t.canvas))
                     .overflow_hidden()

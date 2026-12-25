@@ -211,4 +211,100 @@ impl Workbench {
             )
             .into_any_element()
     }
+
+    pub(super) fn compact_path_input(
+        &self,
+        index: usize,
+        field: &Field,
+        active: bool,
+        editable: bool,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        let range = field.range();
+        let mut content = div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap();
+        if active && editable {
+            let entity = cx.weak_entity();
+            content = content
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .justify_end()
+                        .child(field.visible(0..range.start)),
+                )
+                .when(!range.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .bg(rgb(t.selection))
+                            .child(field.visible(range.clone())),
+                    )
+                })
+                .child(
+                    canvas(
+                        move |bounds, _, cx| {
+                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
+                        },
+                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
+                    )
+                    .w(px(1.))
+                    .h(px(13.))
+                    .flex_shrink_0(),
+                )
+                .child(field.visible(range.end..field.text.len()));
+        } else {
+            content = content.child(div().min_w_0().truncate().child(field.value().to_owned()));
+        }
+
+        div()
+            .id(("settings-path-input", index))
+            .role(Role::TextInput)
+            .aria_label(field.label.clone())
+            .when(a11y, |d| d.aria_value(field.value().to_owned()))
+            .when(active && editable, |d| d.aria_active_descendant())
+            .tooltip(crate::ui::tip(field.value().to_owned(), t))
+            .flex_1()
+            .min_w_0()
+            .h(px(30.))
+            .px(px(10.))
+            .rounded(px(6.))
+            .bg(rgb(t.control_bg()))
+            .border_1()
+            .border_color(rgb(if active && editable {
+                t.focus
+            } else {
+                t.border
+            }))
+            .flex()
+            .items_center()
+            .font_family(mono())
+            .text_size(px(10.5))
+            .text_color(rgb(if editable { t.text_strong } else { t.muted }))
+            .when(editable, |d| {
+                d.cursor_text().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, _, _, cx| {
+                        if let Some(ed) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.settings_editor.as_mut())
+                        {
+                            ed.active_field = Some(index);
+                            ed.clear_feedback();
+                        }
+                        v.marked.abandon();
+                        cx.notify();
+                    }),
+                )
+            })
+            .child(content)
+            .into_any_element()
+    }
 }

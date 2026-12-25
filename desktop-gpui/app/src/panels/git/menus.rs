@@ -220,9 +220,12 @@ impl Workbench {
             .detail_item("history", commit.author, date, move |v, _, cx| {
                 v.show(
                     Dialog::new(commit.subject)
+                        .subtitle("提交详情")
                         .description(commit.body)
                         .detail_card(format!("{}\n{}", copy, commit.decorations.join(" · ")))
-                        .action("copy", "复制提交哈希", move |_, _, _, cx| {
+                        .footer()
+                        .action("close", "关闭", |_, _, _, _| {})
+                        .primary_action("copy", "复制提交哈希", move |_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy))
                         }),
                     cx,
@@ -412,12 +415,25 @@ impl Workbench {
         oid: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let subtitle = if let Some(src) = &source {
+            format!("基于分支 {src}")
+        } else if let Some(rev) = &oid {
+            format!("基于提交 {}", rev.chars().take(8).collect::<String>())
+        } else {
+            "从当前 HEAD 创建并切换".to_owned()
+        };
+        let mut dialog = Dialog::new("创建分支").subtitle(subtitle).footer();
+        dialog
+            .fields
+            .push(crate::dialogs::Field::new("分支名称", String::new(), false).required());
         self.show(
-            Dialog::new("新建分支").field("分支名称", "").action(
-                "plus",
-                "创建",
-                move |v, f, _, cx| {
+            dialog
+                .action("close", "取消", |_, _, _, _| {})
+                .primary_action("plus", "创建分支", move |v, f, _, cx| {
                     let name = f[0].take();
+                    if name.trim().is_empty() {
+                        return;
+                    }
                     let action = if let Some(source_ref) = source {
                         Action::CreateBranchFrom {
                             repository,
@@ -434,8 +450,7 @@ impl Workbench {
                         Action::CreateBranch { repository, name }
                     };
                     v.git_operation(&id, action, cx)
-                },
-            ),
+                }),
             cx,
         )
     }
@@ -493,11 +508,14 @@ impl Workbench {
             let name = branch.name.clone();
             let folder = repo.clone();
             menu = menu.item("edit", "重命名", move |v, _, cx| {
+                let mut dialog = Dialog::new("重命名分支").subtitle(name.clone()).footer();
+                dialog
+                    .fields
+                    .push(crate::dialogs::Field::new("新分支名称", name, false).required());
                 v.show(
-                    Dialog::new("重命名分支").field("新名称", name).action(
-                        "check",
-                        "保存",
-                        move |v, f, _, cx| {
+                    dialog
+                        .action("close", "取消", |_, _, _, _| {})
+                        .primary_action("check", "保存名称", move |v, f, _, cx| {
                             v.git_operation(
                                 &key,
                                 Action::RenameBranch {
@@ -507,8 +525,7 @@ impl Workbench {
                                 },
                                 cx,
                             )
-                        },
-                    ),
+                        }),
                     cx,
                 )
             });
@@ -538,25 +555,29 @@ impl Workbench {
             self.message("请先解决冲突并暂存要提交的文件", cx);
             return;
         }
+        let mut dialog = Dialog::new("提交已暂存的更改")
+            .subtitle(format!(
+                "{} · {} 个文件",
+                snap.head.name.as_deref().unwrap_or("HEAD"),
+                count
+            ))
+            .description(snap.repository_path.clone())
+            .detail_card(
+                snap.changes
+                    .iter()
+                    .filter(|c| c.staged)
+                    .take(12)
+                    .map(|c| format!("{}  {}", c.status, c.path))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+            .footer();
+        dialog
+            .fields
+            .push(crate::dialogs::Field::new("提交说明", String::new(), false).required());
         self.show(
-            Dialog::new("提交已暂存的更改")
-                .subtitle(format!(
-                    "{} · {} 个文件",
-                    snap.head.name.as_deref().unwrap_or("HEAD"),
-                    count
-                ))
-                .description(snap.repository_path.clone())
-                .detail_card(
-                    snap.changes
-                        .iter()
-                        .filter(|c| c.staged)
-                        .take(12)
-                        .map(|c| format!("{}  {}", c.status, c.path))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                )
-                .field("提交说明", "")
-                .footer()
+            dialog
+                .action("close", "取消", |_, _, _, _| {})
                 .primary_action("check", "提交", move |v, f, _, cx| {
                     if f[0].value().trim().is_empty() {
                         v.commit_menu(id, cx);
@@ -630,10 +651,12 @@ impl Workbench {
                 return;
             }
             v.show(
-                Dialog::new("初始化仓库？")
-                    .description(path.clone())
+                Dialog::new("初始化存储库？")
+                    .subtitle(path.clone())
+                    .description("将在该目录执行 git init，不会修改已有文件。")
+                    .footer()
                     .action("close", "取消", |_, _, _, _| {})
-                    .action("git", "初始化", move |v, _, _, cx| {
+                    .primary_action("git", "初始化存储库", move |v, _, _, cx| {
                         v.git_operation(&init, Action::Initialize { path }, cx)
                     }),
                 cx,

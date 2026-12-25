@@ -12,10 +12,10 @@ use std::time::Duration;
 const NAV_PILL_SPRING: SpringConfig = SpringConfig::new(560.0, 44.0, 1.0);
 const TONE_SPRING: SpringConfig = SpringConfig::new(480.0, 42.0, 1.0);
 
-const NAV_GROUP_HEIGHT: f32 = 22.0;
+const NAV_GROUP_HEIGHT: f32 = 20.0;
 const NAV_GROUP_GAP: f32 = 8.0;
-const NAV_ROW_HEIGHT: f32 = 31.0;
-const NAV_ROW_GAP: f32 = 2.0;
+const NAV_ROW_HEIGHT: f32 = 42.0;
+const NAV_ROW_GAP: f32 = 4.0;
 
 fn nav_pill_top(tabs: &[SettingsTab], active: SettingsTab) -> f32 {
     let mut y = 0.0;
@@ -56,8 +56,8 @@ impl Workbench {
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
-                .h(px(44.))
-                .px(px(16.))
+                .h(px(40.))
+                .px(px(14.))
                 .border_b_1()
                 .border_color(rgb(t.subtle))
                 .child(
@@ -150,10 +150,10 @@ impl Workbench {
             .aria_label(d.title.clone())
             .flex()
             .flex_col()
-            .w(px(716.))
+            .w(px(708.))
             .max_w(relative(0.94))
-            .h(px(474.))
-            .max_h(relative(0.88))
+            .h(px(452.))
+            .max_h(relative(0.90))
             .overflow_hidden()
             .rounded(px(13.))
             .bg(t.floating_bg())
@@ -197,20 +197,10 @@ impl Workbench {
                 .left_0()
                 .right_0()
                 .h(px(NAV_ROW_HEIGHT))
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .bg(rgb(t.selection_surface))
                 .border_1()
                 .border_color(rgb(t.selection_border()))
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(3.))
-                        .top(px(8.))
-                        .w(px(2.5))
-                        .h(px(14.))
-                        .rounded_full()
-                        .bg(rgb(t.selection_marker)),
-                )
                 .with_spring(
                     "settings-nav-pill",
                     SpringAnimation::new(NAV_PILL_SPRING)
@@ -229,17 +219,18 @@ impl Workbench {
                     div()
                         .when(i > 0, |d| d.mt(px(NAV_GROUP_GAP)))
                         .h(px(NAV_GROUP_HEIGHT))
-                        .px(px(10.))
+                        .px(px(8.))
                         .flex()
                         .items_center()
                         .text_size(px(9.5))
+                        .line_height(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.dim))
                         .child(group),
                 );
             }
             let selected = ed.tab == tab;
-            let (glyph, label, _, _) = tab.meta();
+            let (glyph, label, nav_sub, _, _) = tab.meta();
             nav_rows = nav_rows.child(
                 div()
                     .id(("settings-tab", i))
@@ -248,39 +239,79 @@ impl Workbench {
                     .aria_selected(selected)
                     .mb(px(NAV_ROW_GAP))
                     .h(px(NAV_ROW_HEIGHT))
-                    .pl(px(11.))
-                    .pr(px(10.))
-                    .rounded(px(7.))
+                    .px(px(8.))
+                    .rounded(px(8.))
                     .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(9.))
                     .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
-                    .child(icon(
-                        glyph,
-                        13.5,
-                        if selected { t.selection_marker } else { t.icon },
-                    ))
+                    .child(
+                        div()
+                            .size(px(26.))
+                            .rounded(px(6.))
+                            .bg(rgb(if selected {
+                                t.selection_surface
+                            } else {
+                                t.accent_bg
+                            }))
+                            .border_1()
+                            .border_color(rgb(if selected {
+                                t.selection_border()
+                            } else {
+                                t.group_heading_border()
+                            }))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(icon(
+                                glyph,
+                                13.,
+                                if selected {
+                                    t.selection_marker
+                                } else {
+                                    t.accent
+                                },
+                            )),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(11.5))
-                            .font_weight(if selected {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
-                            .truncate()
-                            .child(label)
-                            .with_spring(
-                                ("settings-tab-tone", i),
-                                SpringAnimation::new(TONE_SPRING)
-                                    .to(selected)
-                                    .with_epsilon(0.01),
-                                move |el, phase| {
-                                    el.text_color(phase.interpolate_clamped(muted, active_fg))
-                                },
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .line_height(px(14.5))
+                                    .font_weight(if selected {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::MEDIUM
+                                    })
+                                    .truncate()
+                                    .child(label)
+                                    .with_spring(
+                                        ("settings-tab-tone", i),
+                                        SpringAnimation::new(TONE_SPRING)
+                                            .to(selected)
+                                            .with_epsilon(0.01),
+                                        move |el, phase| {
+                                            el.text_color(
+                                                phase.interpolate_clamped(muted, active_fg),
+                                            )
+                                        },
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.5))
+                                    .line_height(px(12.))
+                                    .text_color(rgb(t.dim))
+                                    .truncate()
+                                    .child(nav_sub),
                             ),
                     )
                     .on_mouse_down(
@@ -342,13 +373,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let (_, _, title, subtitle) = ed.tab.meta();
+        let (_, _, _, title, subtitle) = ed.tab.meta();
         let content = match ed.tab {
+            SettingsTab::General => self.settings_general_stage(ed, a11y, cx),
             SettingsTab::Appearance => self.settings_appearance_stage(ed, a11y, cx),
             SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),
             SettingsTab::Advanced => self.settings_advanced_stage(cx),
-            SettingsTab::Notifications => self.settings_notifications_stage(cx),
-            SettingsTab::General => self.settings_general_stage(cx),
             SettingsTab::About => self.settings_about_stage(cx),
         };
         let direction = ed.prev_direction;
@@ -356,7 +386,7 @@ impl Workbench {
             .relative()
             .flex()
             .flex_col()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(content)
             .with_animation(
                 ("settings-stage", ed.transition_seq as usize),
@@ -373,12 +403,12 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&ed.detail_scroll)
-            .px(px(18.))
-            .pt(px(14.))
-            .pb(px(12.))
+            .px(px(16.))
+            .pt(px(11.))
+            .pb(px(10.))
             .flex()
             .flex_col()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 div()
                     .flex()
@@ -386,14 +416,16 @@ impl Workbench {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(12.5))
+                            .line_height(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_strong))
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(10.))
+                            .line_height(px(14.))
                             .text_color(rgb(t.muted))
                             .child(subtitle),
                     ),
@@ -488,7 +520,7 @@ impl Workbench {
                     .on_click(cx.listener(|v, _, _, cx| v.apply_settings_security(cx))),
                 );
             }
-            SettingsTab::Advanced | SettingsTab::Notifications => {
+            SettingsTab::Advanced => {
                 actions = actions.child(
                     div()
                         .text_size(px(10.))
@@ -497,31 +529,59 @@ impl Workbench {
                 );
             }
             SettingsTab::General => {
-                actions = actions
-                    .child(
-                        action_button(
-                            "settings-reveal-root",
-                            "externalLink",
-                            "在文件管理器打开",
-                            ButtonTone::Default,
-                            t,
-                            false,
+                if ed.local {
+                    actions = actions
+                        .child(
+                            action_button(
+                                "settings-reveal-root",
+                                "externalLink",
+                                "打开目录",
+                                ButtonTone::Default,
+                                t,
+                                false,
+                            )
+                            .h(px(28.))
+                            .on_click(cx.listener(|v, _, _, cx| cx.reveal_path(&v.host.root))),
                         )
-                        .h(px(28.))
-                        .on_click(cx.listener(|v, _, _, cx| cx.reveal_path(&v.host.root))),
-                    )
-                    .child(
-                        action_button(
-                            "settings-open-config",
-                            "files",
-                            "管理目录与备份",
-                            ButtonTone::Primary,
-                            t,
-                            false,
-                        )
-                        .h(px(28.))
-                        .on_click(cx.listener(|v, _, _, cx| v.configuration(cx))),
+                        .child(
+                            action_button(
+                                "settings-backup-config",
+                                "save",
+                                "创建备份",
+                                ButtonTone::Default,
+                                t,
+                                false,
+                            )
+                            .h(px(28.))
+                            .on_click(cx.listener(|v, _, _, cx| v.backup(cx))),
+                        );
+                    if ed.can_edit_root() {
+                        let dirty = ed.root_dirty();
+                        actions = actions.child(
+                            action_button(
+                                "settings-save-general",
+                                "check",
+                                if dirty {
+                                    "保存设置"
+                                } else {
+                                    "保存目录"
+                                },
+                                ButtonTone::Primary,
+                                t,
+                                false,
+                            )
+                            .h(px(28.))
+                            .on_click(cx.listener(|v, _, _, cx| v.apply_settings_general(cx))),
+                        );
+                    }
+                } else {
+                    actions = actions.child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(rgb(t.dim))
+                            .child("由服务端启动配置管理"),
                     );
+                }
             }
             SettingsTab::About => {
                 actions = actions.child(
@@ -545,8 +605,8 @@ impl Workbench {
             .items_center()
             .justify_between()
             .gap(px(10.))
-            .h(px(44.))
-            .px(px(18.))
+            .h(px(40.))
+            .px(px(16.))
             .border_t_1()
             .border_color(rgb(t.subtle))
             .bg(rgb(t.panel_bg()))

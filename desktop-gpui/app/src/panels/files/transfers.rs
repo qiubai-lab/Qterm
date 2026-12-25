@@ -1,5 +1,5 @@
 use super::view::bytes;
-use crate::{dialogs::Dialog, ui::tool, workbench::Workbench, workspace::model};
+use crate::{dialogs::Dialog, popover::Popover, ui::tool, workbench::Workbench, workspace::model};
 use gpui::{prelude::*, *};
 use qterm_protocol::files::Entry;
 use qterm_runtime::tools::transfers::{Plan, State};
@@ -16,18 +16,20 @@ impl Workbench {
                 .is_some_and(|n| super::super::binding(n).0.is_some())
     }
     pub(super) fn select_upload(&mut self, id: String, folder: String, cx: &mut Context<Self>) {
-        let mut menu = Dialog::new("上传到当前目录").description(folder.clone());
-        for (dir, name, icon) in [(false, "选择文件", "file"), (true, "选择文件夹", "files")]
+        let mut menu = Popover::new(self.last_pointer)
+            .title("上传到当前目录")
+            .width(180.);
+        for (dir, name, glyph) in [(false, "上传文件…", "file"), (true, "上传文件夹…", "files")]
         {
             let id = id.clone();
             let folder = folder.clone();
-            menu = menu.action(icon, name, move |v, _, _, cx| {
+            menu = menu.item(glyph, name, move |v, _, cx| {
                 v.pick_paths(dir, true, cx, move |v, paths, cx| {
                     v.confirm_upload(id, folder, paths, cx)
                 })
             });
         }
-        self.show(menu, cx)
+        self.open_popover(menu, cx)
     }
     pub(super) fn confirm_upload(
         &mut self,
@@ -45,10 +47,21 @@ impl Workbench {
         let (profile, _) = super::super::binding(node);
         let title = self.env.label(&profile);
         let target = self.env.title();
-        self.show(Dialog::new("确认上传？")
-            .description(format!("上传所选的 {} 项到 {target} · {title} · {folder}。可能覆盖目标目录中的同名文件。",paths.len()))
-            .action("close","取消",|_,_,_,_|{})
-            .action("upload","上传",move|v,_,_,cx|v.begin_transfer(id,Plan::Upload{paths,folder},cx)),cx)
+        self.show(
+            Dialog::new("确认上传？")
+                .subtitle(format!("{target} · {title}"))
+                .description(format!(
+                    "将上传所选的 {} 项到以下目录。若存在同名文件可能会被覆盖。",
+                    paths.len()
+                ))
+                .detail_card(folder.clone())
+                .footer()
+                .action("close", "取消", |_, _, _, _| {})
+                .primary_action("upload", "开始上传", move |v, _, _, cx| {
+                    v.begin_transfer(id, Plan::Upload { paths, folder }, cx)
+                }),
+            cx,
+        )
     }
     pub(super) fn select_download(&mut self, id: String, entry: Entry, cx: &mut Context<Self>) {
         let archive = entry.is_directory && self.env.remote.is_some();

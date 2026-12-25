@@ -1,12 +1,11 @@
-//! Inline Connection Manager tab panels: Basic info, Authentication, and Jump-host route.
+//! Tauri-faithful Connection Manager Basic & Authentication tab panels.
 use super::manager::ConnectionEditor;
 use crate::{
-    theme::mono,
-    ui::{ButtonTone, action_button, icon, tool},
+    ui::{ButtonTone, action_button, icon},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use qterm_core::domain::profile::{AuthPreference as Auth, MAX_JUMP_PROFILES};
+use qterm_core::domain::profile::AuthPreference as Auth;
 
 impl Workbench {
     pub(super) fn connection_basic_tab(
@@ -64,9 +63,9 @@ impl Workbench {
                 div()
                     .id("conn-group-select")
                     .role(Role::Button)
-                    .h(px(32.))
+                    .h(px(crate::design::CONTROL_HEIGHT))
                     .px(px(9.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::design::CONTROL_RADIUS))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -93,385 +92,206 @@ impl Workbench {
                     .flex()
                     .gap(px(10.))
                     .child(div().flex_1().min_w_0().child(host_field))
-                    .child(div().w(px(96.)).flex_shrink_0().child(port_field)),
+                    .child(div().w(px(95.)).flex_shrink_0().child(port_field)),
             )
             .child(user_field)
     }
 
     pub(super) fn connection_auth_tab(&self, ed: &ConnectionEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
-        let mut list = div().flex().flex_col().gap(px(8.));
-        let modes = [
-            (
-                Auth::Manual,
-                "手动输入密码",
-                "每次连接时由弹窗输入一次性密码，不持久化",
-            ),
-            (
-                Auth::Password,
-                "已存密码凭证",
-                "从加密凭证库引用可复用的 SSH 密码",
-            ),
-            (
-                Auth::PrivateKey,
-                "已存私钥凭证",
-                "从加密凭证库引用 Ed25519 / ECDSA / RSA 私钥",
-            ),
-            (
-                Auth::SshAgent,
-                "系统 SSH Agent",
-                "通过本机 SSH_AUTH_SOCK 或 OpenSSH Agent 签名",
-            ),
-        ];
-        for (mode, title, desc) in modes {
-            if mode == Auth::SshAgent && self.env.remote.is_some() {
-                continue;
-            }
-            let selected = ed.mode == mode;
-            list = list.child(
-                div()
-                    .id(("conn-auth", mode as usize))
-                    .role(Role::Tab)
-                    .aria_selected(selected)
-                    .p(px(9.))
-                    .rounded(px(7.))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .bg(rgb(if selected {
-                        t.selection_surface
-                    } else {
-                        t.panel_bg()
-                    }))
-                    .border_1()
-                    .border_color(rgb(if selected {
-                        t.selection_border()
-                    } else {
-                        t.border
-                    }))
-                    .hover(move |s| {
-                        s.bg(rgb(if selected {
-                            t.selection_surface
-                        } else {
-                            t.hover
-                        }))
-                    })
-                    .child(
-                        div()
-                            .size(px(8.))
-                            .rounded_full()
-                            .flex_shrink_0()
-                            .bg(rgb(if selected {
-                                t.selection_marker
-                            } else {
-                                t.border
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if selected { t.text_strong } else { t.text }))
-                                    .child(title),
-                            )
-                            .child(div().text_size(px(9.)).text_color(rgb(t.dim)).child(desc)),
-                    )
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(editor) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.connection_editor.as_mut())
-                        {
-                            editor.mode = mode;
-                            if matches!(mode, Auth::Manual | Auth::SshAgent) {
-                                editor.credential_id = None;
-                            }
-                            cx.notify();
-                        }
-                    })),
-            );
-        }
+        let unlocked = ed.vault_unlocked();
 
-        if matches!(ed.mode, Auth::Password | Auth::PrivateKey) {
-            let mut cred_box = div()
-                .mt(px(4.))
-                .p(px(10.))
-                .rounded(px(7.))
-                .bg(rgb(t.panel_bg()))
-                .border_1()
-                .border_color(rgb(t.border))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(9.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(t.muted))
-                                .child("引用凭证"),
-                        )
-                        .child(
-                            action_button(
-                                "conn-open-vault",
-                                "key",
-                                "管理凭证",
-                                ButtonTone::Default,
-                                t,
-                                false,
-                            )
-                            .h(px(24.))
-                            .px_2()
-                            .on_click(cx.listener(|v, _, _, cx| v.credentials(cx))),
-                        ),
-                );
-            if let Some(items) = &ed.directory.credentials {
-                let matching: Vec<_> = items.iter().filter(|c| c.mode == ed.mode).collect();
-                if matching.is_empty() {
-                    cred_box = cred_box.child(
-                        div()
-                            .text_size(px(9.5))
-                            .text_color(rgb(t.dim))
-                            .child("当前类型下暂无凭证，请先在凭证管理中添加。"),
-                    );
-                } else {
-                    for (ci, c) in matching.into_iter().enumerate() {
-                        let cid = c.id.clone();
-                        let picked = ed.credential_id.as_deref() == Some(cid.as_str());
-                        cred_box = cred_box.child(
-                            div()
-                                .id(("conn-cred", ci))
-                                .h(px(28.))
-                                .px(px(8.))
-                                .rounded(px(5.))
-                                .cursor_pointer()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .bg(rgb(if picked {
-                                    t.selection_surface
-                                } else {
-                                    t.control_bg()
-                                }))
-                                .border_1()
-                                .border_color(rgb(if picked {
-                                    t.selection_border()
-                                } else {
-                                    t.subtle
-                                }))
-                                .text_size(px(10.5))
-                                .text_color(rgb(if picked { t.selection_marker } else { t.text }))
-                                .child(icon(
-                                    if picked { "check" } else { "key" },
-                                    12.,
-                                    if picked { t.selection_marker } else { t.icon },
-                                ))
-                                .child(c.name.clone())
-                                .on_click(cx.listener(move |v, _, _, cx| {
-                                    if let Some(editor) = v
-                                        .dialogs
-                                        .last_mut()
-                                        .and_then(|d| d.connection_editor.as_mut())
-                                    {
-                                        editor.credential_id = Some(cid.clone());
-                                        cx.notify();
-                                    }
-                                })),
-                        );
-                    }
-                }
-            } else {
-                cred_box = cred_box.child(
-                    div()
-                        .text_size(px(9.5))
-                        .text_color(rgb(t.warning))
-                        .child("凭证库当前已锁定，请点击右上角或「管理凭证」解锁后选择。"),
-                );
-            }
-            list = list.child(cred_box);
-        }
-        list
-    }
-
-    pub(super) fn connection_jump_tab(&self, ed: &ConnectionEditor, cx: &mut Context<Self>) -> Div {
-        let t = self.theme();
-        let route_text = if ed.jumps.is_empty() {
-            "本机 → 直连目标".to_owned()
-        } else {
-            let hops: Vec<&str> = ed
-                .jumps
-                .iter()
-                .map(|id| {
-                    ed.directory
-                        .profiles
-                        .iter()
-                        .find(|p| p.id() == id)
-                        .map_or("已失效", |p| p.name())
-                })
-                .collect();
-            format!("本机 → {} → 目标", hops.join(" → "))
-        };
-        let mut col = div().flex().flex_col().gap(px(10.)).child(
-            div()
-                .p(px(10.))
-                .rounded(px(8.))
-                .bg(rgb(t.panel_bg()))
-                .border_1()
-                .border_color(rgb(t.border))
-                .flex()
-                .flex_col()
-                .gap(px(5.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(10.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(t.text))
-                                .child("多跳路由预览"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(8.5))
-                                .text_color(rgb(t.dim))
-                                .child(format!("{}/{MAX_JUMP_PROFILES} 跳", ed.jumps.len())),
-                        ),
-                )
-                .child(
-                    div()
-                        .font_family(mono())
-                        .text_size(px(10.))
-                        .text_color(rgb(t.accent))
-                        .child(route_text),
-                ),
-        );
-
-        for (ji, hop_id) in ed.jumps.iter().enumerate() {
-            let hop_name = ed
-                .directory
-                .profiles
-                .iter()
-                .find(|p| p.id() == hop_id)
-                .map(|p| format!("{} ({}@{}:{})", p.name(), p.username(), p.host(), p.port()))
-                .unwrap_or_else(|| "已失效节点".to_owned());
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px(px(9.))
-                    .h(px(34.))
-                    .rounded(px(6.))
-                    .bg(rgb(t.control_bg()))
-                    .border_1()
-                    .border_color(rgb(t.border))
-                    .child(
-                        div()
-                            .text_size(px(9.))
-                            .text_color(rgb(t.accent))
-                            .child(format!("第 {} 跳", ji + 1)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(10.))
-                            .text_color(rgb(t.text))
-                            .child(hop_name),
-                    )
-                    .child(
-                        tool(format!("rm-hop-{ji}"), "close", "", t, false).on_click(cx.listener(
-                            move |v, _, _, cx| {
-                                if let Some(editor) = v
-                                    .dialogs
-                                    .last_mut()
-                                    .and_then(|d| d.connection_editor.as_mut())
-                                    && ji < editor.jumps.len()
-                                {
-                                    editor.jumps.remove(ji);
-                                    cx.notify();
-                                }
-                            },
-                        )),
-                    ),
-            );
-        }
-
-        let candidates = ed.available_jumps(self.env.remote.is_some());
-        if ed.jumps.len() < MAX_JUMP_PROFILES {
-            let mut picker = div().flex().flex_col().gap(px(5.)).child(
+        let mode_select = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
                 div()
                     .text_size(px(9.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(t.muted))
-                    .child("添加中间跳板（仅展示已配置凭证或 Agent 的合法节点）"),
+                    .child("认证方式"),
+            )
+            .child(
+                div()
+                    .id("conn-auth-select")
+                    .role(Role::Button)
+                    .aria_label("认证方式")
+                    .h(px(crate::design::CONTROL_HEIGHT))
+                    .px(px(9.))
+                    .rounded(px(crate::design::CONTROL_RADIUS))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .bg(rgb(t.control_bg()))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .text_size(px(11.))
+                    .text_color(rgb(t.text))
+                    .hover(move |s| s.bg(rgb(t.hover)))
+                    .child(ed.auth_select_label())
+                    .child(icon("chevronDown", 12., t.muted))
+                    .on_click(cx.listener(|v, _, _, cx| v.pick_inline_auth_mode(cx))),
             );
-            if candidates.is_empty() {
-                picker = picker.child(
-                    div()
-                        .text_size(px(9.))
-                        .text_color(rgb(t.dim))
-                        .child("暂无可追加的跳板节点。"),
-                );
-            } else {
-                for (ci, p) in candidates.into_iter().enumerate() {
-                    let pid = p.id().clone();
-                    let label = format!(
-                        "{}  ·  {}@{}:{}",
-                        p.name(),
-                        p.username(),
-                        p.host(),
-                        p.port()
-                    );
-                    picker = picker.child(
+
+        let mut col = div().flex().flex_col().gap(px(11.)).child(mode_select);
+
+        match ed.mode {
+            Auth::Password | Auth::PrivateKey => {
+                let kind_word = if ed.mode == Auth::Password {
+                    "密码"
+                } else {
+                    "私钥"
+                };
+                col = col
+                    .child(
                         div()
-                            .id(("add-hop", ci))
-                            .h(px(30.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .gap_2()
+                            .px(px(11.))
+                            .py(px(9.))
+                            .rounded(px(7.))
                             .bg(rgb(t.panel_bg()))
                             .border_1()
-                            .border_color(rgb(t.border))
+                            .border_color(rgb(t.subtle))
+                            .text_size(px(10.5))
+                            .line_height(px(16.))
+                            .text_color(rgb(t.muted))
+                            .child(format!(
+                                "连接只保存凭证引用；实际{kind_word}由加密凭证库提供。应用每次启动后需要先解锁凭证库。"
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(px(7.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .text_size(px(9.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(t.muted))
+                                            .child("引用凭证"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("conn-cred-select")
+                                            .role(Role::Button)
+                                            .aria_label("引用凭证")
+                                            .h(px(crate::design::CONTROL_HEIGHT))
+                                            .px(px(9.))
+                                            .rounded(px(crate::design::CONTROL_RADIUS))
+                                            .cursor_pointer()
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .bg(rgb(t.control_bg()))
+                                            .border_1()
+                                            .border_color(rgb(t.border))
+                                            .text_size(px(11.))
+                                            .text_color(rgb(t.text))
+                                            .hover(move |s| s.bg(rgb(t.hover)))
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .child(ed.linked_credential_label()),
+                                            )
+                                            .child(icon(
+                                                if unlocked { "chevronDown" } else { "lock" },
+                                                12.,
+                                                t.icon,
+                                            ))
+                                            .on_click(cx.listener(|v, _, _, cx| {
+                                                v.pick_inline_credential(cx)
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                action_button(
+                                    "conn-open-vault",
+                                    "key",
+                                    "管理凭证",
+                                    ButtonTone::Default,
+                                    t,
+                                    false,
+                                )
+                                .h(px(crate::design::CONTROL_HEIGHT))
+                                .px(px(10.))
+                                .on_click(cx.listener(|v, _, _, cx| v.credentials(cx))),
+                            ),
+                    );
+                if !unlocked {
+                    col = col.child(
+                        div()
                             .text_size(px(10.))
-                            .text_color(rgb(t.text))
-                            .hover(move |s| s.bg(rgb(t.hover)))
-                            .child(icon("plus", 12., t.accent))
-                            .child(div().flex_1().min_w_0().truncate().child(label))
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                if let Some(editor) = v
-                                    .dialogs
-                                    .last_mut()
-                                    .and_then(|d| d.connection_editor.as_mut())
-                                    && editor.jumps.len() < MAX_JUMP_PROFILES
-                                {
-                                    editor.jumps.push(pid.clone());
-                                    cx.notify();
-                                }
-                            })),
+                            .line_height(px(15.))
+                            .text_color(rgb(t.dim))
+                            .child("当前关联凭证仍可查看；更改选择前需要解锁凭证库。"),
                     );
                 }
             }
-            col = col.child(picker);
+            Auth::SshAgent => {
+                col = col.child(
+                    div()
+                        .p(px(11.))
+                        .rounded(px(7.))
+                        .bg(rgb(t.panel_bg()))
+                        .border_1()
+                        .border_color(rgb(t.subtle))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.text_strong))
+                                .child("使用系统 SSH Agent"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .line_height(px(15.5))
+                                .text_color(rgb(t.muted))
+                                .child("应用只请求 Agent 完成签名，不读取、不扫描也不保存私钥。"),
+                        ),
+                );
+            }
+            Auth::Manual => {
+                col = col.child(
+                    div()
+                        .p(px(11.))
+                        .rounded(px(7.))
+                        .bg(rgb(t.panel_bg()))
+                        .border_1()
+                        .border_color(rgb(t.subtle))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.text_strong))
+                                .child("每次连接时手动选择"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .line_height(px(15.5))
+                                .text_color(rgb(t.muted))
+                                .child("连接前选择一次性密码、凭证库凭证或 SSH Agent，本次选择不会保存。"),
+                        ),
+                );
+            }
         }
         col
     }

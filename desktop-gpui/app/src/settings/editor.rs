@@ -6,79 +6,81 @@ use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySetting
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsTab {
+    General,
     Appearance,
     Security,
     Advanced,
-    Notifications,
-    General,
     About,
 }
 
 impl SettingsTab {
-    pub fn list(local: bool) -> Vec<Self> {
-        let mut tabs = vec![
+    pub fn list(_local: bool) -> Vec<Self> {
+        vec![
+            Self::General,
             Self::Appearance,
             Self::Security,
             Self::Advanced,
-            Self::Notifications,
-        ];
-        if local {
-            tabs.push(Self::General);
-        }
-        tabs.push(Self::About);
-        tabs
+            Self::About,
+        ]
     }
 
     pub fn from_index(index: usize, local: bool) -> Self {
         let tabs = Self::list(local);
-        tabs.get(index).copied().unwrap_or(Self::Appearance)
+        tabs.get(index).copied().unwrap_or(Self::General)
     }
 
-    pub fn meta(self) -> (&'static str, &'static str, &'static str, &'static str) {
+    pub fn meta(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+    ) {
         match self {
+            Self::General => (
+                "settings",
+                "通用",
+                "数据与存储",
+                "通用",
+                "配置 Qterm 数据根目录与存储路径。",
+            ),
             Self::Appearance => (
                 "eye",
                 "外观",
-                "外观与排版",
-                "选择工作台主题并微调各面板字号，主题与步进调整即时生效。",
+                "主题与字号",
+                "外观",
+                "选择工作台主题并实时预览各面板字号。",
             ),
             Self::Security => (
                 "lock",
                 "安全",
-                "设备安全与自动锁定",
-                "配置凭证库解锁有效期与工作区空闲自动锁定策略（60–86400 秒，留空关闭）。",
+                "凭证与终端锁定",
+                "安全",
+                "管理凭证库有效期与终端空闲锁定策略。",
             ),
             Self::Advanced => (
                 "terminal",
                 "高级",
-                "终端协议与 Shell 集成",
-                "以下开关对后续新建的本地与 SSH 会话生效。",
-            ),
-            Self::Notifications => (
-                "bell",
-                "终端通知",
-                "终端通知与隐私",
-                "本设备全局生效，控制 BEL、OSC 9 与 OSC 777 的未读标记与系统提醒。",
-            ),
-            Self::General => (
-                "files",
-                "通用",
-                "配置目录与备份",
-                "GPUI 桌面端与旧版配置根默认隔离，支持独立备份与非破坏性配置合并。",
+                "终端集成",
+                "高级",
+                "管理远程终端集成、Shell 行为与终端通知。",
             ),
             Self::About => (
                 "help",
                 "关于",
+                "版本与更新",
                 "更新与关于",
-                "查看当前运行环境、协议兼容性与启动更新检测偏好。",
+                "查看当前运行环境、协议兼容性与启动更新偏好。",
             ),
         }
     }
 
     pub fn group_label(self) -> &'static str {
         match self {
-            Self::Appearance | Self::Security | Self::Advanced | Self::Notifications => "偏好设置",
-            Self::General | Self::About => "应用",
+            Self::General | Self::Appearance | Self::Security | Self::Advanced => "设置",
+            Self::About => "应用",
         }
     }
 }
@@ -111,18 +113,18 @@ pub const FONT_ROWS: [FontRowSpec; 3] = [
     },
 ];
 
-pub const CREDENTIAL_PRESETS: [(&str, &str); 7] = [
-    ("关闭", ""),
+pub const CREDENTIAL_PRESETS: [(&str, &str); 8] = [
     ("5分", "300"),
     ("15分", "900"),
     ("30分", "1800"),
     ("1小时", "3600"),
+    ("2小时", "7200"),
     ("4小时", "14400"),
+    ("8小时", "28800"),
     ("24小时", "86400"),
 ];
 
-pub const TERMINAL_LOCK_PRESETS: [(&str, &str); 6] = [
-    ("关闭", ""),
+pub const TERMINAL_LOCK_PRESETS: [(&str, &str); 5] = [
     ("5分", "300"),
     ("15分", "900"),
     ("30分", "1800"),
@@ -132,12 +134,16 @@ pub const TERMINAL_LOCK_PRESETS: [(&str, &str); 6] = [
 
 pub struct SettingsEditor {
     pub local: bool,
+    pub location_managed: bool,
+    pub active_root: String,
+    pub pending_root: Option<String>,
+    pub default_root: Option<String>,
     pub tab: SettingsTab,
     pub font_tab: usize,
     pub prev_direction: f32,
     pub transition_seq: u64,
     pub theme: AppTheme,
-    /// Fields: 0..3 = terminal/files/git font sizes, 3..5 = credential/terminal lock seconds.
+    /// Fields: 0..3 = font sizes, 3..5 = security lock seconds, 5 = config root path.
     pub fields: Vec<Field>,
     pub active_field: Option<usize>,
     pub feedback: Option<(String, bool)>,
@@ -145,7 +151,14 @@ pub struct SettingsEditor {
 }
 
 impl SettingsEditor {
-    pub fn new(prefs: Preferences, local: bool, tab: SettingsTab) -> Self {
+    pub fn new(
+        prefs: Preferences,
+        local: bool,
+        location_managed: bool,
+        active_root: String,
+        default_root: Option<String>,
+        tab: SettingsTab,
+    ) -> Self {
         let a = prefs.appearance;
         let s = prefs.security;
         let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
@@ -167,9 +180,14 @@ impl SettingsEditor {
                 fmt_opt(s.terminal_auto_lock_after_seconds),
                 false,
             ),
+            Field::new("配置根目录", active_root.clone(), false),
         ];
         Self {
             local,
+            location_managed,
+            active_root,
+            pending_root: None,
+            default_root,
             tab,
             font_tab: 0,
             prev_direction: 0.0,
@@ -180,6 +198,35 @@ impl SettingsEditor {
             feedback: None,
             detail_scroll: Default::default(),
         }
+    }
+
+    pub fn can_edit_root(&self) -> bool {
+        self.local && self.location_managed
+    }
+
+    pub fn display_root(&self) -> String {
+        let draft = self.fields[5].value().trim();
+        if draft.is_empty() {
+            self.active_root.clone()
+        } else {
+            draft.to_owned()
+        }
+    }
+
+    pub fn set_pending_root(&mut self, next: String) {
+        let is_pending = next != self.active_root;
+        self.pending_root = is_pending.then_some(next.clone());
+        if self.fields[5].value().trim() == self.active_root && is_pending {
+            self.set_field_value(5, &next);
+        }
+    }
+
+    pub fn root_dirty(&self) -> bool {
+        let current_saved = self
+            .pending_root
+            .as_deref()
+            .unwrap_or(self.active_root.as_str());
+        self.fields[5].value().trim() != current_saved
     }
 
     pub fn tabs(&self) -> Vec<SettingsTab> {
@@ -226,6 +273,7 @@ impl SettingsEditor {
         match self.tab {
             SettingsTab::Appearance => self.font_tab..self.font_tab + 1,
             SettingsTab::Security => 3..5,
+            SettingsTab::General if self.can_edit_root() => 5..6,
             _ => 0..0,
         }
     }
@@ -270,6 +318,19 @@ impl SettingsEditor {
             field.take();
             field.insert(value);
         }
+    }
+
+    pub fn toggle_security_lock(&mut self, field_index: usize, default_seconds: &str) {
+        let enabled = !self.fields[field_index].value().trim().is_empty();
+        if enabled {
+            self.set_field_value(field_index, "");
+            if self.active_field == Some(field_index) {
+                self.active_field = None;
+            }
+        } else {
+            self.set_field_value(field_index, default_seconds);
+        }
+        self.clear_feedback();
     }
 
     pub fn step_font(&mut self, row: usize, delta: i16) -> Option<u8> {
@@ -373,7 +434,14 @@ mod tests {
 
     #[test]
     fn step_font_clamps_to_panel_limits_and_parses_appearance() {
-        let mut ed = SettingsEditor::new(Preferences::default(), true, SettingsTab::Appearance);
+        let mut ed = SettingsEditor::new(
+            Preferences::default(),
+            true,
+            true,
+            "/tmp/qterm".into(),
+            Some("/tmp/qterm".into()),
+            SettingsTab::Appearance,
+        );
         assert_eq!(ed.step_font(0, 1), Some(14));
         assert_eq!(ed.step_font(0, 100), Some(32));
         assert_eq!(ed.step_font(1, -50), Some(10));
@@ -386,8 +454,16 @@ mod tests {
 
     #[test]
     fn tab_navigation_and_security_validation_respect_bounds() {
-        let mut ed = SettingsEditor::new(Preferences::default(), false, SettingsTab::Appearance);
-        assert!(!ed.tabs().contains(&SettingsTab::General));
+        let mut ed = SettingsEditor::new(
+            Preferences::default(),
+            false,
+            false,
+            "/data".into(),
+            None,
+            SettingsTab::Appearance,
+        );
+        assert!(ed.tabs().contains(&SettingsTab::General));
+        assert!(!ed.can_edit_root());
         ed.step_tab(1);
         assert_eq!(ed.tab, SettingsTab::Security);
         assert_eq!(ed.prev_direction, 1.0);

@@ -47,30 +47,39 @@ impl Workbench {
             return self.message("文件状态已变化，请刷新后重新选择", cx);
         };
         let repository = self.repository(&id).unwrap_or_default();
+        let total = plan.deleted.len() + plan.restored.len();
         let mut details = Vec::new();
-        for (label, items) in [("永久删除", &plan.deleted), ("恢复", &plan.restored)] {
-            for path in items {
+        for (label, items) in [("删除", &plan.deleted), ("恢复", &plan.restored)] {
+            for path in items.iter().take(8) {
                 let path = path.replace('\n', "\\n").replace('\r', "\\r");
                 details.push(format!("{label}   {path}"));
             }
         }
+        if total > details.len() {
+            details.push(format!("另有 {} 项", total - details.len()));
+        }
         let description = format!(
-            "{repository}\n恢复 {} 个路径，永久删除 {} 个路径。未暂存的内容将丢失。",
+            "将恢复 {} 个文件、永久删除 {} 个未跟踪文件。已暂存的更改和现有提交不会受到影响。此操作无法由 Qterm 撤销。",
             plan.restored.len(),
             plan.deleted.len()
         );
         self.show(
-            Dialog::new("丢弃所选更改？")
+            Dialog::new(format!("抛弃 {total} 个文件的更改？"))
+                .subtitle(repository)
                 .description(description)
                 .detail_card(details.join("\n"))
                 .footer()
                 .action("close", "取消", |_, _, _, _| {})
-                .danger_filled_action("trash", "确认丢弃", move |v, _, _, cx| {
-                    if v.discard_impact(&id, &action).as_ref() != Some(&plan) {
-                        return v.message("仓库或文件状态已变化，未执行丢弃。请重新选择", cx);
-                    }
-                    v.git_operation(&id, action, cx)
-                }),
+                .danger_filled_action(
+                    "trash",
+                    format!("确认抛弃 {total} 个更改"),
+                    move |v, _, _, cx| {
+                        if v.discard_impact(&id, &action).as_ref() != Some(&plan) {
+                            return v.message("仓库或文件状态已变化，未执行丢弃。请重新选择", cx);
+                        }
+                        v.git_operation(&id, action, cx)
+                    },
+                ),
             cx,
         )
     }

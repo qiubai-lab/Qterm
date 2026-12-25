@@ -2,6 +2,10 @@
 mod appearance_view;
 mod controls;
 pub mod editor;
+mod general_view;
+pub mod merge;
+mod merge_steps_view;
+mod merge_view;
 mod sections_view;
 mod view;
 
@@ -245,7 +249,26 @@ impl Workbench {
     pub(crate) fn settings_at(&mut self, initial: usize, cx: &mut Context<Self>) {
         let local = self.env.remote.is_none();
         let tab = SettingsTab::from_index(initial, local);
-        let editor = SettingsEditor::new(self.env.settings, local, tab);
+        let active_root = if local {
+            self.host.root.display().to_string()
+        } else {
+            "/data".to_owned()
+        };
+        let default_root = local
+            .then(|| {
+                Desktop::default_root()
+                    .ok()
+                    .map(|p| p.display().to_string())
+            })
+            .flatten();
+        let editor = SettingsEditor::new(
+            self.env.settings,
+            local,
+            local && self.host.location_managed(),
+            active_root,
+            default_root,
+            tab,
+        );
         self.show(
             Dialog::new("系统设置")
                 .subtitle(format!("当前环境：{}", self.env.title()))
@@ -260,6 +283,114 @@ impl Workbench {
                 .settings_editor(editor),
             cx,
         );
+        if local {
+            let host = self.host.clone();
+            let job = self
+                .host
+                .handle
+                .spawn_blocking(move || host.next_directory());
+            cx.spawn(async move |this, cx| {
+                if let Ok(Ok(next)) = job.await {
+                    let _ = this.update(cx, |v, cx| {
+                        if let Some(ed) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.settings_editor.as_mut())
+                            && ed.local
+                        {
+                            ed.set_pending_root(next.display().to_string());
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+    }
+
+    pub(crate) fn pick_settings_config_root(&mut self, cx: &mut Context<Self>) {
+        if self.env.remote.is_some() || !self.host.location_managed() {
+            return;
+        }
+        self.pick_paths(true, false, cx, |v, mut paths, cx| {
+            let Some(path) = paths.drain(..).next() else {
+                return;
+            };
+            if let Some(ed) = v
+                .dialogs
+                .last_mut()
+                .and_then(|d| d.settings_editor.as_mut())
+            {
+                ed.set_field_value(5, &path.display().to_string());
+                ed.clear_feedback();
+            }
+            cx.notify();
+        });
+    }
+
+    pub(crate) fn apply_settings_general(&mut self, cx: &mut Context<Self>) {
+        if self.env.remote.is_some() {
+            return;
+        }
+        let Some(ed) = self
+            .dialogs
+            .last_mut()
+            .and_then(|d| d.settings_editor.as_mut())
+        else {
+            return;
+        };
+        if !ed.location_managed {
+            ed.set_feedback("当前目录由 --config-dir 指定，无法修改", true);
+            cx.notify();
+            return;
+        }
+        let raw = ed.fields[5].value().trim().to_owned();
+        if raw.is_empty() {
+            ed.set_feedback("配置目录路径不能为空", true);
+            cx.notify();
+            return;
+        }
+        let path = std::path::PathBuf::from(&raw);
+        if !path.is_absolute() {
+            ed.set_feedback("请输入绝对路径", true);
+            cx.notify();
+            return;
+        }
+        ed.clear_feedback();
+        let host = self.host.clone();
+        let job = self
+            .host
+            .handle
+            .spawn_blocking(move || host.change_location(&path));
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |v, cx| {
+                let Some(ed) = v
+                    .dialogs
+                    .last_mut()
+                    .and_then(|d| d.settings_editor.as_mut())
+                else {
+                    return;
+                };
+                match result {
+                    Ok(Ok(saved)) => {
+                        let saved_display = saved.display().to_string();
+                        ed.set_field_value(5, &saved_display);
+                        ed.set_pending_root(saved_display.clone());
+                        let msg = if saved_display == ed.active_root {
+                            "已恢复当前配置目录"
+                        } else {
+                            "已保存配置目录，重启后生效"
+                        };
+                        ed.set_feedback(msg, false);
+                    }
+                    Ok(Err(err)) => ed.set_feedback(err, true),
+                    Err(_) => ed.set_feedback("保存配置目录失败", true),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn apply_settings_appearance(&mut self, cx: &mut Context<Self>) {
@@ -335,13 +466,20 @@ impl Workbench {
         if t.remote_shell_integration_enabled {
             self.save_settings(next, cx);
         } else {
+            let extra = if t.history_free_bash_enabled {
+                "• Bash 启动失败会阻断连接；历史设置冲突会在终端显示警告"
+            } else {
+                "• 瞬态探测失败会自动重试一次，仍失败则继续普通终端连接"
+            };
             self.show(
-                Dialog::new("开启 OSC 7 终端目录跟踪？")
-                    .description(
-                        "新建或重连时，Qterm 将安装目录跟踪 Hook。不会修改远程 Shell 配置文件。",
-                    )
+                Dialog::new("开启 OSC 7 终端目录跟踪")
+                    .subtitle("本地与远程终端")
+                    .description("Qterm 将跟踪 OSC 7 目录，在新建或重连时安装目录 Hook。")
+                    .detail_card(format!(
+                        "• 不会修改远程 .bashrc、Profile 或其他文件\n• 只缓存目标标识与 Shell 类型，不保存命令输出或凭据\n{extra}"
+                    ))
                     .footer()
-                    .action("close", "取消", |_, _, _, _| {})
+                    .danger_action("close", "取消", |_, _, _, _| {})
                     .primary_action("check", "确认开启", move |v, _, _, cx| {
                         v.save_settings(next, cx)
                     }),

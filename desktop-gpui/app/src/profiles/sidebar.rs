@@ -1,4 +1,6 @@
-use super::manager::{ConnectionEditor, UNGROUPED_KEY};
+//! Tauri-faithful Connection Manager sidebar (210px): fixed two-button toolbar,
+//! cyan-rimmed collapsible group headings with drag-and-drop & context menu, and dense 30px items.
+use super::manager::{ConnectionEditor, ProfileDrag, UNGROUPED_KEY, auth_short_label};
 use crate::{theme::mono, ui::icon, workbench::Workbench};
 use gpui::{prelude::*, *};
 
@@ -8,7 +10,7 @@ impl Workbench {
         let toolbar = div()
             .flex()
             .flex_shrink_0()
-            .gap(px(5.))
+            .gap(px(4.))
             .px(px(7.))
             .pt(px(9.))
             .pb(px(7.))
@@ -41,7 +43,7 @@ impl Workbench {
                         if let Some(d) = v.dialogs.last_mut()
                             && let Some(editor) = d.connection_editor.as_mut()
                         {
-                            editor.reset_new();
+                            editor.reset_new(None);
                             d.error = None;
                         }
                         v.marked.abandon();
@@ -73,6 +75,7 @@ impl Workbench {
                     .on_click(cx.listener(|v, _, _, cx| v.group_form(None, cx))),
             );
 
+        let show_filter = ed.active_field == Some(4) || !ed.filter.value().is_empty();
         let mut list = div()
             .id("conn-sidebar-list")
             .flex_1()
@@ -82,7 +85,9 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(5.))
-            .p(px(7.));
+            .px(px(7.))
+            .pt(px(6.))
+            .pb(px(9.));
 
         let mut sections: Vec<(String, String, Option<usize>)> =
             vec![(UNGROUPED_KEY.to_owned(), "未分组".to_owned(), None)];
@@ -109,13 +114,14 @@ impl Workbench {
             found |= !members.is_empty();
             let collapsed = query.is_empty() && ed.collapsed.contains(&group_key);
             let toggle_key = group_key.clone();
+            let drop_target_group = group_idx.map(|_| group_key.clone());
             let count = members.len();
-            let group_for_edit = group_idx.map(|gi| ed.directory.groups[gi].clone());
+            let group_for_menu = group_idx.map(|gi| ed.directory.groups[gi].clone());
 
             let heading = div()
                 .id(("conn-grp", si))
                 .h(px(27.))
-                .px(px(7.))
+                .px(px(6.))
                 .rounded(px(6.))
                 .cursor_pointer()
                 .flex()
@@ -125,6 +131,12 @@ impl Workbench {
                 .border_1()
                 .border_color(rgb(t.group_heading_border()))
                 .hover(move |s| s.bg(rgb(t.group_heading_hover_bg())))
+                .drag_over::<ProfileDrag>(move |s, _, _, _| {
+                    s.bg(rgb(t.accent_bg)).border_color(rgb(t.accent))
+                })
+                .on_drop(cx.listener(move |v, drag: &ProfileDrag, _, cx| {
+                    v.move_inline_profile_to_group(drag.id.clone(), drop_target_group.clone(), cx);
+                }))
                 .child(icon(
                     if collapsed { "forward" } else { "chevronDown" },
                     11.,
@@ -135,7 +147,8 @@ impl Workbench {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(10.))
+                        .text_size(px(9.5))
+                        .line_height(px(13.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(t.accent))
                         .child(group_name),
@@ -167,10 +180,14 @@ impl Workbench {
                         cx.notify();
                     }
                 }))
-                .when_some(group_for_edit, |row, g| {
+                .when_some(group_for_menu, |row, g| {
                     row.on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(move |v, _, _, cx| v.group_form(Some(g.clone()), cx)),
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.last_pointer = e.position;
+                            v.show_group_context_menu(g.clone(), cx);
+                            cx.stop_propagation();
+                        }),
                     )
                 });
 
@@ -179,9 +196,9 @@ impl Workbench {
                 if members.is_empty() {
                     section = section.child(
                         div()
-                            .px(px(14.))
+                            .px(px(16.))
                             .py(px(3.))
-                            .text_size(px(8.5))
+                            .text_size(px(8.))
                             .text_color(rgb(t.text_disabled))
                             .child("暂无连接"),
                     );
@@ -190,7 +207,15 @@ impl Workbench {
                         let pid = p.id().as_str().to_owned();
                         let selected = ed.editing_id.as_deref() == Some(pid.as_str());
                         let endpoint = format!("{}@{}:{}", p.username(), p.host(), p.port());
+                        let auth_tag = auth_short_label(p.auth_preference());
+                        let drag_payload = ProfileDrag {
+                            id: pid.clone(),
+                            name: p.name().to_owned(),
+                            endpoint: endpoint.clone(),
+                            theme: t,
+                        };
                         let load_id = pid.clone();
+                        let ctx_profile = p.clone();
                         section = section.child(
                             div()
                                 .id(SharedString::from(format!("conn-item-{pid}")))
@@ -224,9 +249,10 @@ impl Workbench {
                                         t.hover
                                     }))
                                 })
+                                .on_drag(drag_payload, |item, _, _, cx| cx.new(|_| item.clone()))
                                 .child(icon(
-                                    "connect",
-                                    12.,
+                                    "computer",
+                                    13.,
                                     if selected { t.selection_marker } else { t.icon },
                                 ))
                                 .child(
@@ -238,6 +264,7 @@ impl Workbench {
                                         .child(
                                             div()
                                                 .text_size(px(10.))
+                                                .line_height(px(12.))
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(rgb(if selected {
                                                     t.selection_marker
@@ -249,12 +276,42 @@ impl Workbench {
                                         )
                                         .child(
                                             div()
-                                                .text_size(px(8.))
-                                                .font_family(mono())
-                                                .text_color(rgb(t.dim))
-                                                .truncate()
-                                                .child(endpoint),
+                                                .mt(px(1.))
+                                                .flex()
+                                                .items_center()
+                                                .min_w_0()
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .font_family(mono())
+                                                        .text_size(px(7.5))
+                                                        .line_height(px(10.))
+                                                        .text_color(rgb(t.muted))
+                                                        .truncate()
+                                                        .child(endpoint),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .ml(px(6.))
+                                                        .pl(px(6.))
+                                                        .border_l_1()
+                                                        .border_color(rgb(t.border))
+                                                        .text_size(px(7.))
+                                                        .line_height(px(9.))
+                                                        .text_color(rgb(t.dim))
+                                                        .child(auth_tag),
+                                                ),
                                         ),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                                        v.last_pointer = e.position;
+                                        v.show_profile_context_menu(ctx_profile.clone(), cx);
+                                        cx.stop_propagation();
+                                    }),
                                 )
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     if let Some(d) = v.dialogs.last_mut()
@@ -289,22 +346,26 @@ impl Workbench {
             .border_r_1()
             .border_color(rgb(t.border))
             .child(toolbar)
-            .child(
-                div()
-                    .px(px(7.))
-                    .pt(px(6.))
-                    .flex_shrink_0()
-                    .child(self.render_dialog_field(
+            .when(show_filter, |col| {
+                col.child(div().px(px(7.)).pt(px(6.)).flex_shrink_0().child(
+                    self.render_dialog_field(
                         4,
                         &ed.filter,
                         ed.active_field == Some(4),
                         true,
                         false,
                         cx,
-                    )),
-            )
+                    ),
+                ))
+            })
             .child(list.when(!found && !query.is_empty(), |d| {
-                d.child(div().p_2().text_color(rgb(t.dim)).child("没有匹配的连接"))
+                d.child(
+                    div()
+                        .p_2()
+                        .text_size(px(10.))
+                        .text_color(rgb(t.dim))
+                        .child("没有匹配的连接"),
+                )
             }))
     }
 }

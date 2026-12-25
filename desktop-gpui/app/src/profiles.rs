@@ -1,4 +1,6 @@
+mod actions;
 mod import;
+mod jump_tab;
 pub mod manager;
 mod manager_tabs;
 mod manager_view;

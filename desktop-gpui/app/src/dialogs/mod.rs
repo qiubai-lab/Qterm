@@ -1,6 +1,4 @@
 mod field;
-pub mod manager;
-mod manager_view;
 mod view;
 use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
@@ -33,9 +31,11 @@ pub struct Dialog {
     pub error: Option<String>,
     pub persistent: bool,
     pub close_after_save: bool,
-    pub manager: Option<manager::Manager>,
     pub connection_editor: Option<crate::profiles::manager::ConnectionEditor>,
+    pub credential_manager: Option<crate::vault::editor::CredentialManager>,
+    pub network_dialog: Option<crate::panels::network::dialogs::NetworkDialog>,
     pub settings_editor: Option<crate::settings::editor::SettingsEditor>,
+    pub merge_wizard: Option<crate::settings::merge::MergeWizard>,
 }
 
 impl Dialog {
@@ -55,9 +55,11 @@ impl Dialog {
             error: None,
             persistent: false,
             close_after_save: false,
-            manager: None,
             connection_editor: None,
+            credential_manager: None,
+            network_dialog: None,
             settings_editor: None,
+            merge_wizard: None,
             scroll: Default::default(),
         }
     }
@@ -85,21 +87,27 @@ impl Dialog {
         self.footer_mode = true;
         self
     }
-    pub fn manager(mut self, mut manager: manager::Manager) -> Self {
-        if let Some(item) = manager.items.get(manager.active)
-            && !item.fields.is_empty()
-        {
-            manager.field_index = Some(0);
-        }
-        self.manager = Some(manager);
-        self
-    }
     pub fn connection_editor(mut self, editor: crate::profiles::manager::ConnectionEditor) -> Self {
         self.connection_editor = Some(editor);
         self
     }
+    pub fn credential_manager(mut self, manager: crate::vault::editor::CredentialManager) -> Self {
+        self.credential_manager = Some(manager);
+        self
+    }
+    pub fn network_dialog(
+        mut self,
+        dialog: crate::panels::network::dialogs::NetworkDialog,
+    ) -> Self {
+        self.network_dialog = Some(dialog);
+        self
+    }
     pub fn settings_editor(mut self, editor: crate::settings::editor::SettingsEditor) -> Self {
         self.settings_editor = Some(editor);
+        self
+    }
+    pub fn merge_wizard(mut self, wizard: crate::settings::merge::MergeWizard) -> Self {
+        self.merge_wizard = Some(wizard);
         self
     }
     pub fn field(mut self, label: &str, value: impl Into<String>) -> Self {
@@ -168,11 +176,17 @@ impl Dialog {
         if let Some(ed) = self.connection_editor.as_mut() {
             return ed.current_field_mut();
         }
+        if let Some(cm) = self.credential_manager.as_mut() {
+            return cm.current_field_mut();
+        }
+        if let Some(nd) = self.network_dialog.as_mut() {
+            return nd.current_field_mut();
+        }
         if let Some(ed) = self.settings_editor.as_mut() {
             return ed.current_field_mut();
         }
-        if let Some(m) = self.manager.as_mut() {
-            return m.current_field_mut();
+        if let Some(w) = self.merge_wizard.as_mut() {
+            return w.current_field_mut();
         }
         self.fields.get_mut(self.selected)
     }
@@ -289,6 +303,128 @@ impl Workbench {
             cx.notify();
             return true;
         }
+        if let Some(cm) = dialog.credential_manager.as_mut() {
+            use crate::vault::editor::CredentialView;
+            if cm.busy {
+                return true;
+            }
+            let renaming = cm.rename_field.is_some();
+            let view = cm.view;
+            match key {
+                "escape" if renaming => {
+                    cm.cancel_rename();
+                }
+                "escape"
+                    if matches!(
+                        view,
+                        CredentialView::CreatePassword | CredentialView::CreatePrivateKey
+                    ) =>
+                {
+                    cm.cancel_create();
+                }
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" if renaming => {
+                    self.commit_credential_rename(cx);
+                    return true;
+                }
+                "enter" | "return" if view == CredentialView::CreatePassword => {
+                    self.save_new_password_credential(cx);
+                    return true;
+                }
+                "enter" | "return" if view == CredentialView::CreatePrivateKey => {
+                    self.save_new_private_key_credential(cx);
+                    return true;
+                }
+                "tab"
+                    if matches!(
+                        view,
+                        CredentialView::CreatePassword | CredentialView::CreatePrivateKey
+                    ) =>
+                {
+                    cm.cycle_field(m.shift);
+                    self.marked.abandon();
+                }
+                "up" | "down"
+                    if !renaming
+                        && !cm.items.is_empty()
+                        && matches!(view, CredentialView::Detail(_)) =>
+                {
+                    let len = cm.items.len();
+                    let cur = cm.selected_index().unwrap_or(0);
+                    let next = if key == "up" {
+                        (cur + len - 1) % len
+                    } else {
+                        (cur + 1) % len
+                    };
+                    cm.list_scroll.scroll_to_item(next);
+                    self.select_credential_item(next, cx);
+                    return true;
+                }
+                _ if !e.prefer_character_input => {
+                    if !cm.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if let Some(nd) = dialog.network_dialog.as_mut() {
+            use crate::panels::network::dialogs::NetworkDialog;
+            match (nd, key) {
+                (_, "escape") => self.dismiss(window, cx),
+                (NetworkDialog::EditRule(_), "enter" | "return") => {
+                    self.submit_network_rule_dialog(cx);
+                    return true;
+                }
+                (NetworkDialog::EditRule(ed), "tab") => {
+                    ed.cycle_field(m.shift);
+                    self.marked.abandon();
+                }
+                (NetworkDialog::EditRule(ed), _) if !e.prefer_character_input => {
+                    if !ed.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    ed.validation = None;
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if let Some(w) = dialog.merge_wizard.as_mut() {
+            use crate::settings::merge::MergeStep;
+            if w.busy {
+                return true;
+            }
+            match key {
+                "escape" if w.show_details => {
+                    w.show_details = false;
+                }
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => match w.step {
+                    MergeStep::Source if w.scan.is_some() => self.merge_enter_confirm(cx),
+                    MergeStep::Confirm if w.needs_password() => self.merge_verify_password(cx),
+                    MergeStep::Confirm if w.preview.as_ref().is_some_and(|p| p.changed) => {
+                        self.merge_commit(cx)
+                    }
+                    MergeStep::Done => self.dismiss(window, cx),
+                    _ => {}
+                },
+                _ if !e.prefer_character_input => {
+                    if !w.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
         if let Some(ed) = dialog.settings_editor.as_mut() {
             use crate::settings::editor::SettingsTab;
             match key {
@@ -296,7 +432,7 @@ impl Workbench {
                 "enter" | "return" => match ed.tab {
                     SettingsTab::Appearance => self.apply_settings_appearance(cx),
                     SettingsTab::Security => self.apply_settings_security(cx),
-                    SettingsTab::General => self.configuration(cx),
+                    SettingsTab::General => self.apply_settings_general(cx),
                     SettingsTab::About => self.about(cx),
                     _ => {}
                 },
@@ -313,60 +449,6 @@ impl Workbench {
                         return false;
                     }
                     ed.clear_feedback();
-                    window.notify_text_input_changed(&self.focus);
-                }
-                _ => return false,
-            }
-            cx.notify();
-            return true;
-        }
-        if let Some(mgr) = dialog.manager.as_mut() {
-            match key {
-                "escape" => self.dismiss(window, cx),
-                "enter" | "return" => {
-                    if let Some(item) = mgr.items.get(mgr.active)
-                        && !item.actions.is_empty()
-                    {
-                        let idx = item
-                            .actions
-                            .iter()
-                            .position(|a| a.tone == ButtonTone::Primary)
-                            .unwrap_or(0);
-                        self.trigger_manager_action(idx, window, cx);
-                    }
-                }
-                "tab" => {
-                    if let Some(item) = mgr.items.get(mgr.active)
-                        && !item.fields.is_empty()
-                    {
-                        let len = item.fields.len();
-                        let cur = mgr.field_index.unwrap_or(0);
-                        mgr.field_index = Some(if m.shift {
-                            (cur + len - 1) % len
-                        } else {
-                            (cur + 1) % len
-                        });
-                        self.marked.abandon();
-                    }
-                }
-                "up" | "down" if !mgr.items.is_empty() => {
-                    let len = mgr.items.len();
-                    mgr.active = if key == "up" {
-                        (mgr.active + len - 1) % len
-                    } else {
-                        (mgr.active + 1) % len
-                    };
-                    mgr.field_index = mgr
-                        .items
-                        .get(mgr.active)
-                        .and_then(|it| (!it.fields.is_empty()).then_some(0));
-                    mgr.sidebar_scroll.scroll_to_item(mgr.active);
-                    self.marked.abandon();
-                }
-                _ if !e.prefer_character_input => {
-                    if !mgr.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
-                        return false;
-                    }
                     window.notify_text_input_changed(&self.focus);
                 }
                 _ => return false,
