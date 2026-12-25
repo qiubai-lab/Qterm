@@ -43,7 +43,60 @@ def windows(pid):
     return handles
 
 
-def launch(executable, profile, resize=False):
+def check_titlebar(hwnd):
+    """Exercise only the candidate HWND, without moving the user's cursor."""
+    ui = ct.windll.user32
+    HTCLIENT, HTCAPTION, HTMAXBUTTON = 1, 2, 9
+    WM_NCMOUSEMOVE, WM_NCHITTEST = 0x00A0, 0x0084
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCLBUTTONDBLCLK = 0xA1, 0xA2, 0xA3
+
+    def bounds():
+        rect = win.RECT()
+        require(ui.GetWindowRect(hwnd, ct.byref(rect)), "missing window bounds")
+        return rect.left, rect.top, rect.right, rect.bottom
+
+    def hit(x, expected):
+        # Negative offsets start at the right edge of the client area.
+        client = win.RECT()
+        require(ui.GetClientRect(hwnd, ct.byref(client)), "missing client area")
+        scale = ui.GetDpiForWindow(hwnd) / 96
+        point = win.POINT(round(x * scale) + (client.right if x < 0 else 0), round(20 * scale))
+        require(ui.ClientToScreen(hwnd, ct.byref(point)), "missing screen coordinates")
+        screen = (point.y & 0xffff) << 16 | (point.x & 0xffff)
+        # GPUI hit-tests the last pointer position against the rendered frame.
+        # The frame can lag behind IsZoomed during a Windows size transition.
+        for _ in range(60):
+            ui.SendMessageW(hwnd, WM_NCMOUSEMOVE, 0, screen)
+            actual = ui.SendMessageW(hwnd, WM_NCHITTEST, 0, screen)
+            if actual == expected:
+                return screen
+            time.sleep(.03)
+        raise RuntimeError(f"titlebar x={x}: expected {expected}, got {actual}")
+
+    original = bounds()
+    hit(44, HTCAPTION)  # Qterm brand
+    hit(150, HTCLIENT)  # workspace tab
+    hit(236, HTCLIENT)  # add workspace
+    hit(-143, HTCLIENT)  # pin
+    for button in (True, False):
+        for maximize in (True, False):
+            space = hit(280, HTCAPTION)
+            if button:
+                pos = hit(-63, HTMAXBUTTON)
+                ui.SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, pos)
+                ui.SendMessageW(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, pos)
+            else:
+                ui.SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, space)
+            for _ in range(100):
+                time.sleep(.03)
+                if bool(ui.IsZoomed(hwnd)) == maximize and (maximize or bounds() == original):
+                    break
+            else:
+                raise RuntimeError(f"titlebar toggle failed: button={button}, maximize={maximize}")
+    print("PASS: native drag regions, maximize/restore button and double-click", flush=True)
+
+
+def launch(executable, profile, resize=False, titlebar=False):
     ui = ct.windll.user32
     placement = profile / "device/window-gpui.json"
     env = dict(os.environ, USERPROFILE=str(profile), HOME=str(profile),
@@ -79,6 +132,8 @@ def launch(executable, profile, resize=False):
             require(ui.SetWindowPos(hwnd, None, 0, 0, max(700, w - 143), max(460, h - 96),
                                     0x0002 | 0x0004 | 0x0010), "resize failed")
         time.sleep(.8)
+        if titlebar:
+            check_titlebar(hwnd)
         for _ in range(6):
             if child.poll() is not None:
                 break
@@ -121,6 +176,7 @@ def seed(profile):
 def main():
     if os.name != "nt":
         raise SystemExit("Windows only")
+    ct.windll.user32.SetProcessDpiAwarenessContext(-4)  # Per-monitor v2
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, help="locally built Windows x64 ZIP")
     parser.add_argument("--previous", type=Path, help="an earlier, trusted GPUI executable")
@@ -145,7 +201,7 @@ def main():
                 shutil.copy2(args.previous or current, backup)
                 first = launch(backup, profile, resize=True)
                 print("First launch and resize", first, flush=True)
-                second = launch(current, profile)
+                second = launch(current, profile, titlebar=True)
                 print("New installation restored", second, flush=True)
                 require(all(abs(a - b) < 3 for a, b in zip(first, second)), "placement lost")
             require(not directory.exists(), "uninstall did not remove the candidate directory")

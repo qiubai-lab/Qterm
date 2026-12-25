@@ -1,5 +1,6 @@
 //! Top chrome bar, right utility rail, and workspace lock overlay aligned with Tauri UI spec.
 use crate::{
+    platform::window::{bind_maximize, titlebar_drag_region},
     ui::{ButtonTone, action_button, icon, tip},
     workbench::Workbench,
     workspace::model,
@@ -8,7 +9,8 @@ use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::SplitDirection;
 
 impl Workbench {
-    pub(crate) fn titlebar(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let width = f32::from(window.viewport_size().width);
         let t = self.theme();
         let mac = cfg!(target_os = "macos");
         let brand = if mac { 158. } else { 92. };
@@ -25,13 +27,6 @@ impl Workbench {
         let server_width = 32.;
         let environment_controls = if history { 64. } else { 32. };
         let available = width - brand - controls - environment_controls - 29. - 10.;
-        let begin_move = |e: &MouseDownEvent, window: &mut Window, _: &mut App| {
-            if e.click_count >= 2 {
-                window.zoom_window();
-            } else {
-                window.start_window_move();
-            }
-        };
         let tabs = self.workspace_tabs(available, cx);
         let server = self.env.title();
         let status = if self.env.locked {
@@ -48,6 +43,11 @@ impl Workbench {
             .pr(px(4.))
             .gap(px(2.));
         let pinned = self.tab_ui.pinned;
+        let maximize = if cfg!(windows) && window.is_maximized() {
+            ("win-max", "windowRestore", "还原窗口")
+        } else {
+            ("win-max", "windowMaximize", "最大化窗口")
+        };
         for (id, glyph, label) in [
             (
                 "win-pin",
@@ -59,7 +59,7 @@ impl Workbench {
                 },
             ),
             ("win-min", "windowMinimize", "最小化窗口"),
-            ("win-max", "windowMaximize", "最大化或还原窗口"),
+            maximize,
             ("win-close", "close", "关闭窗口"),
         ] {
             // Linux keeps the system's decorated title bar.
@@ -98,13 +98,14 @@ impl Workbench {
                         if id == "win-max" { 12. } else { 14. },
                         if active { t.accent } else { t.icon },
                     ))
-                    .on_click(cx.listener(move |v, _, w, cx| match id {
-                        "win-pin" => v.toggle_pin(w, cx),
-                        "win-min" => w.minimize_window(),
-                        "win-max" => w.zoom_window(),
-                        "win-close" if v.request_close(w, cx) => w.remove_window(),
-                        _ => {}
-                    })),
+                    .when_else(id == "win-max", bind_maximize, |button| {
+                        button.on_click(cx.listener(move |v, _, w, cx| match id {
+                            "win-pin" => v.toggle_pin(w, cx),
+                            "win-min" => w.minimize_window(),
+                            "win-close" if v.request_close(w, cx) => w.remove_window(),
+                            _ => {}
+                        }))
+                    }),
             );
         }
         div()
@@ -116,13 +117,11 @@ impl Workbench {
             .border_b_1()
             .border_color(rgb(t.subtle))
             .child(
-                div()
+                titlebar_drag_region()
                     .w(px(brand))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, begin_move)
                     .child(
                         div()
                             .flex()
@@ -147,12 +146,7 @@ impl Workbench {
                     ),
             )
             .child(tabs)
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, begin_move),
-            )
+            .child(titlebar_drag_region().flex_1())
             .when(history, |bar| {
                 bar.child(
                     div()

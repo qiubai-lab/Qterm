@@ -8,6 +8,48 @@ use std::{
     io::{Read, Write},
 };
 
+pub(crate) fn titlebar_drag_region() -> Div {
+    let region = div().h_full();
+    if cfg!(windows) {
+        // HTCAPTION lets Windows handle dragging, snapping and double-clicks.
+        return region.window_control_area(WindowControlArea::Drag);
+    }
+    region.on_mouse_down(MouseButton::Left, |event, window, _| {
+        if event.click_count >= 2 {
+            window.zoom_window();
+        } else {
+            window.start_window_move();
+        }
+    })
+}
+
+pub(crate) fn bind_maximize(button: Stateful<Div>) -> Stateful<Div> {
+    // GPUI's Windows backend toggles on HTMAXBUTTON. A second click handler
+    // would race that transition, and zoom_window() only maximizes on Windows.
+    let button = button.window_control_area(WindowControlArea::Max);
+    #[cfg(windows)]
+    let button = button.on_a11y_action(AccessibleAction::Click, |_, window, _| {
+        // AccessKit invokes the control directly, bypassing native hit testing.
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            PostMessageW, SC_MAXIMIZE, SC_RESTORE, WM_SYSCOMMAND,
+        };
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            let command = if window.is_maximized() {
+                SC_RESTORE
+            } else {
+                SC_MAXIMIZE
+            };
+            // SAFETY: the handle belongs to this live GPUI window. The queued
+            // command carries no pointers and runs after the current callback.
+            unsafe { PostMessageW(handle.hwnd.get() as _, WM_SYSCOMMAND, command as _, 0) };
+        }
+    });
+    button
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Placement {

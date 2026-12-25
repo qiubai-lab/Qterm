@@ -191,7 +191,7 @@ impl Render for Workbench {
                     v.last_pointer = e.position;
                 }),
             )
-            .child(self.titlebar(window.viewport_size().width.into(), cx));
+            .child(self.titlebar(window, cx));
         root = crate::platform::window::bind_menu(root, cx);
         for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
             root = root.on_mouse_up(

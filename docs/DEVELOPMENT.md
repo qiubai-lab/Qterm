@@ -13,6 +13,8 @@
 
 ## 原生桌面与远程 API
 
+使用 mise 时，在仓库根目录运行 `mise run dev-gpui` 启动原生客户端。运行 `mise run dev-gpui -- --smoke` 可执行窗口冒烟测试。
+
 原生桌面使用 `desktop-gpui/rust-toolchain.toml` 固定的 Rust 1.100.1。根目录和 `crates/` 使用 1.97.1。请在相应目录运行 Cargo 以便 rustup 选择版本。原生运行与服务构建都不要求安装 Node.js。详见 [GPUI 平台依赖](../desktop-gpui/README.md) 和 [API 服务配置](server-runtime.md)。
 
 ```sh

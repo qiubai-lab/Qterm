@@ -2,3 +2,10 @@
 node = "24"
 "npm:pnpm" = "11.0.8"
 rust = "1.97.1"
+
+[tasks.dev-gpui]
+description = "Run the native GPUI desktop client"
+dir = "desktop-gpui"
+# Let rustup read desktop-gpui/rust-toolchain.toml instead of the root pin.
+env = { RUSTUP_TOOLCHAIN = false }
+run = "cargo run --locked -p qterm-desktop --"

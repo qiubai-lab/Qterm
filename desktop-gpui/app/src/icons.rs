@@ -116,6 +116,9 @@ impl AssetSource for Icons {
             "pin" => r#"<path d="M8 4h8l-1 6 3 3v2H6v-2l3-3Z"/><path d="M12 15v6"/>"#,
             "windowMinimize" => r#"<path d="M5 12h14"/>"#,
             "windowMaximize" => r#"<rect x="5" y="5" width="14" height="14" rx="1"/>"#,
+            "windowRestore" => {
+                r#"<rect x="4" y="8" width="12" height="12" rx="1"/><path d="M8 8V4h12v12h-4"/>"#
+            }
             "close" => r#"<path d="m6 6 12 12M18 6 6 18"/>"#,
             "more" => {
                 r#"<circle cx="5" cy="12" r="1" fill="black"/><circle cx="12" cy="12" r="1" fill="black"/><circle cx="19" cy="12" r="1" fill="black"/>"#
