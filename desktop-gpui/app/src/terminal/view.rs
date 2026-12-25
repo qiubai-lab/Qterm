@@ -1,6 +1,7 @@
 use super::paint::{GridBox, Paint};
 use crate::{
-    ui::{badge, icon, tool},
+    theme::mono,
+    ui::{icon, tool},
     workbench::Workbench,
     workspace::model::Action,
 };
@@ -26,7 +27,6 @@ impl Workbench {
         let mut search = None;
         let mut results = (0, 0);
         let mut phase = Phase::Connecting("正在启动".into());
-        let mut cwd = None;
         if let Some(p) = self.env.panes.get_mut(id) {
             if let Some(session) = &p.session {
                 if (p.damaged || p.frame.is_none())
@@ -45,7 +45,6 @@ impl Workbench {
                 let status = session.status();
                 results = status.search;
                 phase = status.phase;
-                cwd = status.cwd;
             }
             if let Some(error) = &p.error {
                 phase = Phase::Failed(error.clone());
@@ -71,13 +70,11 @@ impl Workbench {
             ("more", 7),
             ("close", 8),
         ] {
-            // Compact headers keep the target and the menu. Secondary tools
-            // progressively collapse as pane width narrows and remain in menu.
             if (index == 0 && width < 178.)
-                || (index == 1 && width < 400.)
-                || (index == 2 && width < 365.)
-                || (index == 3 && width < 330.)
-                || (index == 4 && width < 435.)
+                || (index == 1 && width < 395.)
+                || (index == 2 && width < 360.)
+                || (index == 3 && width < 325.)
+                || (index == 4 && width < 430.)
                 || (matches!(index, 5 | 6) && width < 248.)
                 || (index == 8 && width < 118.)
             {
@@ -92,6 +89,8 @@ impl Workbench {
                     t,
                     index == 0 && search.is_some(),
                 )
+                .h(px(23.))
+                .min_w(px(24.))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.change(Action::Focus(id.clone()), cx);
                     match index {
@@ -109,33 +108,41 @@ impl Workbench {
             );
         }
         let status_dot = match &phase {
-            Phase::Ready => t.ansi[2],
-            Phase::Connecting(_) | Phase::Verify(_) => t.warning,
+            Phase::Ready => 0x59d8bd,
+            Phase::Connecting(_) | Phase::Verify(_) => 0xe7b65e,
             Phase::Failed(_) => t.danger,
             Phase::Closed => t.dim,
         };
-        let kind_badge = if profile.is_some() {
-            "SSH"
-        } else if self.env.remote.is_some() {
-            "服务"
-        } else {
-            "本机"
+        let endpoint_meta = match profile {
+            Some(pid) => self
+                .env
+                .profiles
+                .iter()
+                .find(|p| p.id().as_str() == pid)
+                .map(|p| format!("{}@{}:{}", p.username(), p.host(), p.port()))
+                .unwrap_or_else(|| "SSH".to_owned()),
+            None if self.env.remote.is_some() => "服务器".to_owned(),
+            None => "本机".to_owned(),
         };
+        let remote_connected = profile.is_some() && phase == Phase::Ready;
         let osc_enabled = self.env.settings.terminal.remote_shell_integration_enabled;
         let history_free = self.env.settings.terminal.history_free_bash_enabled;
+        let trigger_color = if active { t.selection_marker } else { t.text };
+        let endpoint_color = if active && remote_connected {
+            t.block_active_endpoint_text
+        } else {
+            t.dim
+        };
         let block = id.to_owned();
         let header = div()
             .id(SharedString::from(format!("drag-{id}")))
             .on_drag(self.drag(id, &label, false), |item, _, _, cx| {
                 cx.new(|_| item.clone())
             })
-            .h(px(34.))
-            .px(px(6.))
-            .bg(rgb(if active {
-                t.block_header_active_bg
-            } else {
-                t.block_header_bg
-            }))
+            .h(px(29.))
+            .pl(px(8.))
+            .pr(px(5.))
+            .bg(t.block_header_background(active))
             .border_b_1()
             .border_color(rgb(if active {
                 t.block_header_active_border
@@ -161,13 +168,13 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .h(px(24.))
-                    .px(px(5.))
-                    .rounded(px(5.))
+                    .h(px(23.))
+                    .px(px(3.))
+                    .rounded(px(4.))
                     .cursor_pointer()
-                    .max_w(if width >= 340. { px(180.) } else { px(120.) })
+                    .max_w(px(190.))
                     .overflow_hidden()
-                    .hover(move |s| s.bg(rgb(t.hover)))
+                    .hover(move |s| s.bg(rgb(t.selection_surface)))
                     .child(icon(
                         if profile.is_some() {
                             "connect"
@@ -175,23 +182,15 @@ impl Workbench {
                             "terminal"
                         },
                         13.,
-                        if active {
-                            t.block_active_endpoint_text
-                        } else {
-                            t.icon
-                        },
+                        trigger_color,
                     ))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(10.5))
                             .min_w_0()
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
-                            .text_color(rgb(if active {
-                                t.block_active_endpoint_text
-                            } else {
-                                t.muted
-                            }))
+                            .text_color(rgb(trigger_color))
                             .child(label),
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -203,27 +202,55 @@ impl Workbench {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(5.))
                     .min_w_0()
                     .flex_1()
                     .overflow_hidden()
-                    .when(width >= 290., |row| {
-                        row.child(badge(kind_badge, t.muted, t.raised, t.subtle))
-                    })
-                    .when(osc_enabled && width >= 330., |row| {
-                        row.child(badge("OSC", t.signature, t.surface, t.border))
-                    })
-                    .when(history_free && width >= 410., |row| {
-                        row.child(badge("无历史", t.warning, t.warning_bg, t.border))
-                    })
-                    .when_some(cwd.filter(|_| width >= 460.), |row, cwd| {
+                    .when(width >= 260., |row| {
                         row.child(
                             div()
+                                .max_w(px(170.))
                                 .min_w_0()
-                                .text_size(px(11.))
-                                .text_color(rgb(t.dim))
                                 .truncate()
-                                .child(cwd),
+                                .font_family(mono())
+                                .text_size(px(9.5))
+                                .text_color(rgb(endpoint_color))
+                                .child(endpoint_meta),
+                        )
+                    })
+                    .when(osc_enabled && width >= 300., |row| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .h(px(13.))
+                                .px(px(4.))
+                                .rounded(px(3.))
+                                .border_1()
+                                .border_color(rgb(t.osc_tag_border(active)))
+                                .flex()
+                                .items_center()
+                                .font_family(mono())
+                                .text_size(px(7.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(t.osc_tag_text(active)))
+                                .child("OSC"),
+                        )
+                    })
+                    .when(history_free && width >= 360., |row| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .h(px(13.))
+                                .px(px(4.))
+                                .rounded(px(3.))
+                                .border_1()
+                                .border_color(rgb(t.border))
+                                .flex()
+                                .items_center()
+                                .font_family(mono())
+                                .text_size(px(7.5))
+                                .text_color(rgb(t.warning))
+                                .child("NOHIST"),
                         )
                     }),
             )
@@ -308,13 +335,14 @@ impl Workbench {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .rounded_md()
+            .rounded(px(9.))
             .border_1()
             .border_color(rgb(if active {
                 t.block_border_active
             } else {
                 t.block_border
             }))
+            .when(active, |d| d.shadow(t.block_active_shadow()))
             .bg(rgb(t.canvas))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(t.focus)))
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, _, cx| {

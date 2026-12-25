@@ -75,8 +75,21 @@ impl Workbench {
             .gap(px(4.))
             .child(
                 div()
-                    .text_xs()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .text_size(px(9.5))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(t.muted))
+                    .when(field.required, |row| {
+                        row.child(
+                            div()
+                                .text_size(px(10.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(t.danger))
+                                .child("∗"),
+                        )
+                    })
                     .child(field.label.clone()),
             )
             .child(
@@ -95,13 +108,14 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .h(px(32.))
-                    .px_2()
+                    .px(px(9.))
                     .rounded(px(6.))
-                    .bg(rgb(t.canvas))
+                    .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
                     .cursor_text()
-                    .text_size(px(12.))
+                    .text_size(px(11.))
+                    .text_color(rgb(t.text))
                     .child(content)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -128,6 +142,9 @@ impl Workbench {
         let Some(d) = self.dialogs.last() else {
             return div().into_any_element();
         };
+        if let Some(conn) = &d.connection_editor {
+            return self.connection_editor_view(d, conn, a11y, cx);
+        }
         if let Some(manager) = &d.manager {
             return self.manager_dialog_view(d, manager, a11y, cx);
         }
@@ -304,10 +321,10 @@ impl Workbench {
             .max_h(relative(0.86))
             .overflow_hidden()
             .rounded(px(13.))
-            .bg(rgb(t.surface))
+            .bg(t.floating_bg())
             .border_1()
-            .border_color(rgb(t.border))
-            .shadow_lg()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
             .child(header)
             .child(body);
         if d.footer_mode {
@@ -360,7 +377,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x0000007a))
+            .bg(rgba(0x020304b8))
             .occlude()
             .child(panel)
             .into_any_element()

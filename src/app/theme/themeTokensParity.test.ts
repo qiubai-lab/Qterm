@@ -1,53 +1,15 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
+import fixture from "../../../scripts/fixtures/theme-tokens.json";
+// @ts-expect-error Vitest runs in Node; the frontend type config intentionally omits Node declarations.
+import { readFileSync } from "node:fs";
 
-interface ThemeTokenSet {
-  chrome: string;
-  canvas: string;
-  surface: string;
-  raised: string;
-  hover: string;
-  border: string;
-  subtle: string;
-  text: string;
-  textStrong: string;
-  textDisabled: string;
-  muted: string;
-  dim: string;
-  icon: string;
-  accent: string;
-  accentBg: string;
-  accentContrast: string;
-  signature: string;
-  signatureContrast: string;
-  primaryAction: string;
-  primaryActionContrast: string;
-  danger: string;
-  dangerBg: string;
-  warning: string;
-  warningBg: string;
-  focus: string;
-  blockBorderActive: string;
-  gitGraphLanes: string[];
-  foreground: string;
-  cursor: string;
-  selection: string;
-  ansi: string[];
-}
+const CSS_SOURCES = {
+  dark: readFileSync("src/app/styles/themes/dark.css", "utf8") as string,
+  light: readFileSync("src/app/styles/themes/light.css", "utf8") as string,
+  cyberpunk: readFileSync("src/app/styles/themes/cyberpunk.css", "utf8") as string,
+} as const;
 
-interface ThemeTokenFixture {
-  schemaVersion: number;
-  themes: Record<"dark" | "light" | "cyberpunk", ThemeTokenSet>;
-}
-
-const root = process.cwd();
-const fixture: ThemeTokenFixture = JSON.parse(
-  readFileSync(path.join(root, "scripts/fixtures/theme-tokens.json"), "utf8"),
-);
-
-function parseCssVars(file: string): Map<string, string> {
-  const content = readFileSync(path.join(root, "src/app/styles/themes", file), "utf8");
+function parseCssVars(content: string): Map<string, string> {
   const raw = new Map<string, string>();
   for (const match of content.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
     raw.set(match[1].toLowerCase(), match[2].trim().toLowerCase());
@@ -90,7 +52,7 @@ describe("shared theme token parity", () => {
   it.each(["dark", "light", "cyberpunk"] as const)(
     "matches %s CSS theme tokens with scripts/fixtures/theme-tokens.json",
     (name) => {
-      const vars = parseCssVars(`${name}.css`);
+      const vars = parseCssVars(CSS_SOURCES[name]);
       const tokens = fixture.themes[name];
       const checks: [string, string][] = [
         ["--chrome", tokens.chrome],

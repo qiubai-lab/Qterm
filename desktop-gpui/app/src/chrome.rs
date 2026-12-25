@@ -20,22 +20,22 @@ impl Workbench {
             .border_color(rgb(t.subtle))
             .px_2()
             .gap(px(5.))
-            .when(cfg!(target_os = "macos"), |d| d.pl(px(82.)))
+            .when(cfg!(target_os = "macos"), |d| d.pl(px(78.)))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .h(px(28.))
-                    .px(px(9.))
-                    .rounded_md()
-                    .bg(rgb(t.raised))
+                    .h(px(26.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .bg(t.brand_plate_bg())
                     .border_1()
-                    .border_color(rgb(t.subtle))
+                    .border_color(t.brand_plate_border())
                     .text_color(rgb(t.text_strong))
-                    .text_size(px(13.))
+                    .text_size(px(12.))
                     .font_weight(FontWeight::BOLD)
-                    .child(icon("terminal", 15., t.signature))
+                    .child(icon("terminal", 14., t.signature))
                     .child("Qterm"),
             );
         let tabs = &self.env.doc.workspaces;
@@ -45,6 +45,11 @@ impl Workbench {
             .unwrap_or(0);
         let has_remote = self.env.remote.is_some() || !self.parked.is_empty();
         let strip = crate::workspace::tabs::Strip::new(width, has_remote, tabs.len(), active);
+        let tab_icon_name = if self.env.remote.is_some() {
+            "server"
+        } else {
+            "workspace"
+        };
         for w in &tabs[strip.visible.clone()] {
             let current = self.env.doc.active_workspace_id == w.id;
             let unread = model::all(&w.layout)
@@ -54,12 +59,14 @@ impl Workbench {
             let menu = id.clone();
             let drop_tab = id.clone();
             let name = w.name.clone();
+            let tab_w = strip.tab_width.min(132.);
             row = row.child(
                 div()
                     .id(SharedString::from(format!("tab-{id}")))
                     .role(Role::Tab)
                     .aria_label(name.clone())
                     .aria_selected(current)
+                    .relative()
                     .when(!self.env.locked, |d| {
                         d.on_drag(self.drag(&id, &name, true), |item, _, _, cx| {
                             cx.new(|_| item.clone())
@@ -76,12 +83,11 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .justify_between()
                     .min_w_0()
-                    .w(px(strip.tab_width))
-                    .h(px(30.))
-                    .px(px(10.))
-                    .rounded_md()
+                    .w(px(tab_w))
+                    .h(px(28.))
+                    .px(px(9.))
+                    .rounded(px(7.))
                     .cursor_pointer()
                     .border_1()
                     .border_color(rgb(if current {
@@ -96,17 +102,18 @@ impl Workbench {
                     } else {
                         t.chrome
                     }))
-                    .text_size(px(12.))
+                    .when(current, |d| d.shadow(t.tab_active_shadow()))
+                    .text_size(px(11.))
                     .font_weight(if current {
                         FontWeight::SEMIBOLD
                     } else {
-                        FontWeight::NORMAL
+                        FontWeight::MEDIUM
                     })
                     .text_color(rgb(if current { t.text_strong } else { t.muted }))
                     .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
                     .child(icon(
-                        "workspace",
-                        13.,
+                        tab_icon_name,
+                        12.,
                         if unread {
                             t.danger
                         } else if current {
@@ -119,14 +126,23 @@ impl Workbench {
                     .when(unread && !current, |d| {
                         d.child(
                             div()
-                                .size(px(6.))
+                                .size(px(5.))
                                 .rounded_full()
                                 .flex_shrink_0()
                                 .bg(rgb(t.danger)),
                         )
                     })
-                    .when(current && !self.env.locked, |d| {
-                        d.child(icon("chevronDown", 11., t.muted))
+                    .when(current, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom(px(1.))
+                                .left(px(18.))
+                                .right(px(18.))
+                                .h(px(1.5))
+                                .rounded_full()
+                                .bg(rgb(t.tab_indicator_color())),
+                        )
                     })
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if current {
@@ -145,6 +161,36 @@ impl Workbench {
                             }
                         }),
                     ),
+            );
+        }
+        // Surface parked environments right next to active tabs like Tauri's remote runtime tabs.
+        for env in &self.parked {
+            let env_id = env.id;
+            let env_title = env.title();
+            let remote = env.remote.is_some();
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("env-tab-{env_id}")))
+                    .role(Role::Tab)
+                    .aria_label(env_title.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(28.))
+                    .max_w(px(124.))
+                    .px(px(8.))
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(10.5))
+                    .text_color(rgb(t.muted))
+                    .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
+                    .child(icon(
+                        if remote { "server" } else { "workspace" },
+                        12.,
+                        if remote { t.accent } else { t.dim },
+                    ))
+                    .child(div().min_w_0().truncate().child(env_title))
+                    .on_click(cx.listener(move |v, _, _, cx| v.switch(env_id, cx))),
             );
         }
         if strip.visible.len() < tabs.len() {
@@ -170,8 +216,7 @@ impl Workbench {
                 }
             },
         ));
-        // Remote environment control stays in top chrome (matching Tauri DesktopControl).
-        let server_label = if has_remote && !strip.compact_origin {
+        let server_label = if self.env.remote.is_some() && !strip.compact_origin {
             self.env.title()
         } else {
             String::new()
@@ -185,7 +230,7 @@ impl Workbench {
                 self.env.remote.is_some(),
             )
             .aria_label(format!("服务环境 · {}", self.env.title()))
-            .max_w(px(196.))
+            .max_w(px(184.))
             .overflow_hidden()
             .on_click(cx.listener(|v, _, _, cx| v.servers(cx))),
         );
@@ -220,8 +265,8 @@ impl Workbench {
             .flex_col()
             .items_center()
             .flex_shrink_0()
-            .w(px(58.))
-            .gap(px(2.))
+            .w(px(62.))
+            .gap(px(1.))
             .py(px(6.))
             .bg(rgb(t.chrome))
             .border_l_1()
@@ -250,18 +295,18 @@ impl Workbench {
                     .aria_label(label)
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(3.))
                     .items_center()
                     .justify_center()
-                    .w(px(50.))
+                    .w(px(54.))
                     .h(px(item_height))
-                    .rounded_md()
+                    .rounded(px(7.))
                     .when(!locked, |d| {
                         d.cursor_pointer()
                             .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
                     })
-                    .text_size(px(9.5))
-                    .line_height(px(12.))
+                    .text_size(px(8.5))
+                    .line_height(px(10.))
                     .text_color(rgb(button_color))
                     .child(icon(icon_name, 16., icon_color))
                     .child(label)
@@ -321,10 +366,10 @@ impl Workbench {
                     .w(px(420.))
                     .max_w(relative(0.92))
                     .rounded(px(13.))
-                    .bg(rgb(t.surface))
+                    .bg(t.floating_bg())
                     .border_1()
-                    .border_color(rgb(t.border))
-                    .shadow_lg()
+                    .border_color(t.floating_border())
+                    .shadow(t.floating_shadow())
                     .flex()
                     .flex_col()
                     .child(
@@ -333,7 +378,7 @@ impl Workbench {
                             .pt_4()
                             .pb_3()
                             .border_b_1()
-                            .border_color(rgb(t.subtle))
+                            .border_color(rgb(t.border))
                             .flex()
                             .flex_col()
                             .gap(px(4.))
@@ -346,8 +391,8 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(t.muted))
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(t.dim))
                                     .child(subtitle),
                             ),
                     )
@@ -360,42 +405,42 @@ impl Workbench {
                             .child(
                                 div()
                                     .p_3()
-                                    .rounded_md()
-                                    .bg(rgb(t.raised))
+                                    .rounded(px(8.))
+                                    .bg(rgb(t.panel_bg()))
                                     .border_1()
-                                    .border_color(rgb(t.subtle))
+                                    .border_color(rgb(t.border))
                                     .flex()
                                     .items_center()
                                     .gap_3()
                                     .child(
                                         div()
                                             .size(px(36.))
-                                            .rounded_md()
+                                            .rounded(px(8.))
                                             .bg(rgb(t.accent_bg))
                                             .border_1()
-                                            .border_color(rgb(t.accent))
+                                            .border_color(rgb(t.group_heading_border()))
                                             .flex()
                                             .items_center()
                                             .justify_center()
                                             .flex_shrink_0()
-                                            .child(icon("lock", 18., t.accent)),
+                                            .child(icon("lock", 17., t.accent)),
                                     )
                                     .child(
                                         div()
                                             .flex()
                                             .flex_col()
-                                            .gap(px(2.))
+                                            .gap(px(3.))
                                             .min_w_0()
                                             .child(
                                                 div()
-                                                    .text_size(px(12.))
+                                                    .text_size(px(11.5))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(t.text_strong))
                                                     .child(self.server_status()),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.))
+                                                    .text_size(px(9.5))
                                                     .text_color(rgb(t.muted))
                                                     .child("顶部工作区与窗口控制仍可使用；终端和文件会话继续在后台运行。"),
                                             ),

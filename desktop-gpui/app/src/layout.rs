@@ -269,7 +269,8 @@ impl Render for Workbench {
         }
         if !self.dialogs.is_empty() {
             root = root.child(self.dialog_view(window.is_a11y_active(), cx));
-        } else if self.popover.is_some() {
+        }
+        if self.popover.is_some() {
             root = root.child(self.popover_view(window.viewport_size(), cx));
         }
         for env in std::iter::once(&mut self.env).chain(&mut self.parked) {

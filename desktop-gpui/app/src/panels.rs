@@ -250,16 +250,12 @@ impl Workbench {
         let head = div()
             .flex()
             .items_center()
-            .h(px(34.))
+            .h(px(29.))
             .flex_shrink_0()
             .gap_2()
             .pl_2()
             .pr_1()
-            .bg(rgb(if active {
-                t.block_header_active_bg
-            } else {
-                t.block_header_bg
-            }))
+            .bg(t.block_header_background(active))
             .border_b_1()
             .border_color(rgb(if active {
                 t.block_header_active_border
@@ -268,12 +264,8 @@ impl Workbench {
             }))
             .child(icon(
                 name,
-                15.,
-                if active {
-                    t.block_active_endpoint_text
-                } else {
-                    t.icon
-                },
+                14.,
+                if active { t.selection_marker } else { t.icon },
             ))
             .child(
                 div()
@@ -281,17 +273,13 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(px(10.5))
                     .font_weight(if active {
                         FontWeight::SEMIBOLD
                     } else {
                         FontWeight::NORMAL
                     })
-                    .text_color(rgb(if active {
-                        t.block_active_endpoint_text
-                    } else {
-                        t.muted
-                    }))
+                    .text_color(rgb(if active { t.selection_marker } else { t.muted }))
                     .on_drag(self.drag(id, &title, false), |item, _, _, cx| {
                         cx.new(|_| item.clone())
                     })
@@ -326,13 +314,14 @@ impl Workbench {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .rounded_md()
+            .rounded(px(9.))
             .border_1()
             .border_color(rgb(if active {
                 t.block_border_active
             } else {
                 t.block_border
             }))
+            .when(active, |d| d.shadow(t.block_active_shadow()))
             .bg(rgb(t.surface))
             .on_mouse_down(
                 MouseButton::Left,

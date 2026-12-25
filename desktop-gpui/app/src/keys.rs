@@ -15,14 +15,14 @@ impl Workbench {
         if !self.marked.is_empty() {
             return;
         }
-        if !self.dialogs.is_empty() {
-            if self.dialog_key(e, window, cx) {
+        if self.popover.is_some() {
+            if self.popover_key(e, window, cx) {
                 cx.stop_propagation();
             }
             return;
         }
-        if self.popover.is_some() {
-            if self.popover_key(e, window, cx) {
+        if !self.dialogs.is_empty() {
+            if self.dialog_key(e, window, cx) {
                 cx.stop_propagation();
             }
             return;

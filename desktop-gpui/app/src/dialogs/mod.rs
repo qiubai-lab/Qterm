@@ -34,6 +34,7 @@ pub struct Dialog {
     pub persistent: bool,
     pub close_after_save: bool,
     pub manager: Option<manager::Manager>,
+    pub connection_editor: Option<crate::profiles::manager::ConnectionEditor>,
 }
 
 impl Dialog {
@@ -54,6 +55,7 @@ impl Dialog {
             persistent: false,
             close_after_save: false,
             manager: None,
+            connection_editor: None,
             scroll: Default::default(),
         }
     }
@@ -88,6 +90,10 @@ impl Dialog {
             manager.field_index = Some(0);
         }
         self.manager = Some(manager);
+        self
+    }
+    pub fn connection_editor(mut self, editor: crate::profiles::manager::ConnectionEditor) -> Self {
+        self.connection_editor = Some(editor);
         self
     }
     pub fn field(mut self, label: &str, value: impl Into<String>) -> Self {
@@ -153,6 +159,9 @@ impl Dialog {
         self
     }
     pub fn current_field(&mut self) -> Option<&mut Field> {
+        if let Some(ed) = self.connection_editor.as_mut() {
+            return ed.current_field_mut();
+        }
         if let Some(m) = self.manager.as_mut() {
             return m.current_field_mut();
         }
@@ -215,6 +224,34 @@ impl Workbench {
         };
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
+        if let Some(ed) = dialog.connection_editor.as_mut() {
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => {
+                    self.save_inline_profile(cx);
+                }
+                "tab" => {
+                    if ed.tab == crate::profiles::manager::EditorTab::Basic {
+                        let cur = ed.active_field.unwrap_or(0);
+                        ed.active_field = Some(if m.shift {
+                            (cur + 3) % 4
+                        } else {
+                            (cur + 1) % 4
+                        });
+                        self.marked.abandon();
+                    }
+                }
+                _ if !e.prefer_character_input => {
+                    if !ed.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
         if let Some(mgr) = dialog.manager.as_mut() {
             match key {
                 "escape" => self.dismiss(window, cx),

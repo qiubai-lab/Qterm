@@ -92,6 +92,7 @@ pub fn tool(
     selected: bool,
 ) -> Stateful<Div> {
     let label = label.into();
+    let is_close = name == "close";
     div()
         .id(id.into())
         .role(Role::Button)
@@ -152,7 +153,13 @@ pub fn tool(
         .text_size(px(12.))
         .text_color(rgb(if selected { t.accent } else { t.muted }))
         .when(selected, |d| d.bg(rgb(t.accent_bg)))
-        .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text)))
+        .hover(move |s| {
+            if is_close {
+                s.bg(rgb(t.danger_bg)).text_color(rgb(t.danger))
+            } else {
+                s.bg(rgb(t.hover)).text_color(rgb(t.text))
+            }
+        })
         .when(!name.is_empty(), |d| {
             d.child(icon(name, 14., if selected { t.accent } else { t.icon }))
         })

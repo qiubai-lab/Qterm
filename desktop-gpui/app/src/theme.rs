@@ -1,5 +1,6 @@
 //! Native tokens mirror the three Qterm themes from scripts/fixtures/theme-tokens.json.
 mod contrast;
+mod materials;
 pub use contrast::Palette;
 use qterm_core::domain::settings::AppTheme;
 use qterm_terminal::Color;

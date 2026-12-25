@@ -317,10 +317,10 @@ impl Workbench {
             .flex_col()
             .overflow_hidden()
             .rounded(px(8.))
-            .bg(rgb(t.surface))
+            .bg(t.floating_bg())
             .border_1()
-            .border_color(rgb(t.border))
-            .shadow_lg()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
 

@@ -48,11 +48,6 @@ impl ManagerItem {
         }
     }
 
-    pub fn group(mut self, group: impl Into<String>) -> Self {
-        self.group = Some(group.into());
-        self
-    }
-
     pub fn secondary(mut self, text: impl Into<String>) -> Self {
         self.secondary = Some(text.into());
         self

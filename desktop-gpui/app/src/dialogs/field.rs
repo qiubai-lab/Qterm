@@ -6,6 +6,7 @@ pub struct Field {
     pub label: String,
     pub text: Zeroizing<String>,
     pub secret: bool,
+    pub required: bool,
     pub cursor: usize,
     pub anchor: usize,
 }
@@ -17,9 +18,14 @@ impl Field {
             label: label.to_owned(),
             text: Zeroizing::new(text),
             secret,
+            required: false,
             cursor: len,
             anchor: len,
         }
+    }
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
     }
     pub fn value(&self) -> &str {
         &self.text

@@ -17,14 +17,14 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let mut sidebar = div()
-            .w(px(222.))
+            .w(px(210.))
             .flex_shrink_0()
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(rgb(t.chrome))
+            .bg(rgb(t.panel_bg()))
             .border_r_1()
-            .border_color(rgb(t.subtle));
+            .border_color(rgb(t.border));
 
         if !m.toolbar.is_empty() {
             let mut bar = div()
@@ -32,12 +32,14 @@ impl Workbench {
                 .flex_wrap()
                 .items_center()
                 .gap(px(5.))
-                .p_2()
+                .px(px(7.))
+                .pt(px(9.))
+                .pb(px(7.))
                 .flex_shrink_0()
+                .bg(t.block_header_background(false))
                 .border_b_1()
                 .border_color(rgb(t.subtle));
             for (i, btn) in m.toolbar.iter().enumerate() {
-                let primary = btn.tone == ButtonTone::Primary;
                 bar = bar.child(
                     div()
                         .id(("mgr-tb", i))
@@ -45,35 +47,20 @@ impl Workbench {
                         .aria_label(btn.label.clone())
                         .flex()
                         .items_center()
+                        .justify_center()
                         .gap(px(4.))
                         .h(px(27.))
-                        .px_2()
-                        .rounded(px(5.))
+                        .px(px(7.))
+                        .rounded(px(6.))
                         .cursor_pointer()
-                        .text_size(px(11.))
-                        .font_weight(if primary {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::MEDIUM
-                        })
-                        .bg(rgb(if primary { t.primary_action } else { t.raised }))
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .bg(rgb(t.raised))
                         .border_1()
-                        .border_color(rgb(if primary { t.primary_action } else { t.border }))
-                        .text_color(rgb(if primary {
-                            t.primary_action_contrast
-                        } else {
-                            t.text
-                        }))
-                        .hover(move |s| s.bg(rgb(if primary { t.primary_action } else { t.hover })))
-                        .child(icon(
-                            btn.icon,
-                            13.,
-                            if primary {
-                                t.primary_action_contrast
-                            } else {
-                                t.icon
-                            },
-                        ))
+                        .border_color(rgb(t.border))
+                        .text_color(rgb(t.text))
+                        .hover(move |s| s.bg(rgb(t.hover)))
+                        .child(icon(btn.icon, 12., t.icon))
                         .child(btn.label.clone())
                         .on_click(cx.listener(move |v, _, w, cx| {
                             v.trigger_manager_toolbar(i, false, w, cx)
@@ -127,13 +114,13 @@ impl Workbench {
                 .bg(rgb(if selected {
                     t.selection_surface
                 } else {
-                    t.chrome
+                    t.panel_bg()
                 }))
                 .border_1()
                 .border_color(rgb(if selected {
-                    t.selection_marker
+                    t.selection_border()
                 } else {
-                    t.chrome
+                    t.panel_bg()
                 }))
                 .hover(move |s| {
                     s.bg(rgb(if selected {
@@ -144,7 +131,7 @@ impl Workbench {
                 })
                 .child(icon(
                     item.icon,
-                    14.,
+                    13.,
                     if selected { t.selection_marker } else { t.icon },
                 ))
                 .child(
@@ -155,22 +142,22 @@ impl Workbench {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(10.5))
                                 .font_weight(if selected {
                                     FontWeight::SEMIBOLD
                                 } else {
                                     FontWeight::MEDIUM
                                 })
-                                .text_color(rgb(if selected { t.text_strong } else { t.text }))
+                                .text_color(rgb(if selected { t.selection_marker } else { t.text }))
                                 .truncate()
                                 .child(item.label.clone()),
                         )
                         .when_some(item.secondary.clone(), |col, sec| {
                             col.child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(8.5))
                                     .font_family(mono())
-                                    .text_color(rgb(t.muted))
+                                    .text_color(rgb(t.dim))
                                     .truncate()
                                     .child(sec),
                             )
@@ -308,10 +295,10 @@ impl Workbench {
             .max_h(relative(0.88))
             .overflow_hidden()
             .rounded(px(13.))
-            .bg(rgb(t.surface))
+            .bg(t.floating_bg())
             .border_1()
-            .border_color(rgb(t.border))
-            .shadow_lg()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(detail));
         div()
@@ -320,7 +307,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x0000007a))
+            .bg(rgba(0x020304b8))
             .occlude()
             .child(panel)
             .into_any_element()
@@ -467,7 +454,7 @@ impl Workbench {
             .py_3()
             .border_t_1()
             .border_color(rgb(t.subtle))
-            .bg(rgb(t.surface))
+            .bg(rgb(t.raised))
             .child(
                 div()
                     .flex_1()
@@ -475,7 +462,7 @@ impl Workbench {
                     .h(px(20.))
                     .flex()
                     .items_center()
-                    .text_size(px(11.))
+                    .text_size(px(9.5))
                     .text_color(rgb(t.danger))
                     .truncate()
                     .child(error_text.unwrap_or_default()),
@@ -487,7 +474,7 @@ impl Workbench {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(t.surface))
+            .bg(rgb(t.raised))
             .child(stage)
             .child(action_bar)
     }
