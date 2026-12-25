@@ -4,8 +4,9 @@ import plistlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from gpui_macos_installer import APP_ID, APP_NAME, BINARY, inspect, rehearse
+from gpui_macos_installer import APP_ID, APP_NAME, BINARY, inspect, native_check, rehearse
 
 
 def fixture(root, version):
@@ -44,6 +45,15 @@ class MacInstallTest(unittest.TestCase):
         self.assertEqual(self.hits, ["0.7.3", "0.7.4", "0.7.3"])
         self.assertTrue(self.old.is_dir() and self.new.is_dir())
         self.assertFalse((self.root / "private home/Applications" / APP_NAME).exists())
+
+    def test_lipo_takes_the_binary_before_the_architecture_list(self):
+        binary = self.new / BINARY
+        binary.chmod(0o755)
+        with patch("platform.machine", return_value="arm64"), \
+                patch("subprocess.run") as run, \
+                patch("subprocess.check_output", side_effect=["", "Qterm GPUI 0.7.4"]):
+            native_check(self.new, {}, verify_window=False)
+        run.assert_any_call(["lipo", binary, "-verify_arch", "arm64"], check=True)
 
     def test_rejected_update_rolls_back_without_touching_the_profile(self):
         def refuse(app, env):

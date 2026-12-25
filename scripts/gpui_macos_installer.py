@@ -45,7 +45,8 @@ def native_check(app, env, verify_window):
     require(os.access(binary, os.X_OK), "executable flag was lost")
     arch = platform.machine()
     require(arch in {"arm64", "x86_64"}, "unsupported host architecture")
-    subprocess.run(["lipo", "-verify_arch", arch, binary], check=True)
+    # lipo treats every argument following -verify_arch as an architecture.
+    subprocess.run(["lipo", binary, "-verify_arch", arch], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
     linked = subprocess.check_output(["otool", "-L", binary], text=True).lower()
     require(not any(name in linked for name in ("webkit.framework", "libnode.", "electron.framework")),
