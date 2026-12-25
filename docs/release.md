@@ -1,6 +1,6 @@
 # 构建和发布
 
-桌面和服务端独立发布。首期流水线只交付以下产物。
+桌面和服务端分别构建。正式版本将同一提交的两个桌面平台和容器一起发布。
 
 | 工作流 | 目标 | 产物 |
 | --- | --- | --- |
@@ -39,11 +39,14 @@ gh run watch RUN_ID --exit-status
 
 每条工作流的 YAML 改动也会触发对应检查。普通桌面检查包含格式、Clippy、工作区测试、原生 API 与远程会话集成测试。依赖审计覆盖 `desktop-gpui/Cargo.lock` 和 `crates/Cargo.lock`。只有手动运行和版本标签需要额外编译桌面 release 包。
 
-## 发布 GPUI 桌面
+## 发布桌面和版本化容器
 
-1. 在 [desktop-gpui/Cargo.toml](../desktop-gpui/Cargo.toml) 更新 `[workspace.package].version`，格式为 `X.Y.Z`。在 `desktop-gpui/` 运行 `cargo check -p qterm-desktop`，一并提交 `Cargo.lock` 的版本变化。
+1. 将 [desktop-gpui/Cargo.toml](../desktop-gpui/Cargo.toml) 和 [crates/Cargo.toml](../crates/Cargo.toml) 的 `[workspace.package].version` 同步为 `X.Y.Z`，在两个工作区分别运行 `cargo metadata --format-version 1`，一并提交两个 `Cargo.lock`。
 2. 在目标提交上完成分支验证。检查两个平台的下载、升级、卸载与回退。GPUI 仍使用独立的 `dev.qterm.gpui` 和 `~/.qterm-gpui`，先备份，再用副本验证迁移。不要让两个客户端同时写入同一配置目录。
-3. 从已验证的提交推送 `vX.Y.Z` 标签。工作流从 GPUI 工作区读取 `qterm-desktop` 版本。只有标签匹配、审计和两个平台都成功时，发布任务才会把安装包和校验文件附到同名 GitHub Release。失败时先查看对应的任务日志，临时故障可重跑失败任务。
+3. 合并至 `main`，等待目标提交的检查和镜像验收通过，确认 GHCR 已有对应的 `sha-<完整提交 SHA>`。若路径过滤跳过了镜像构建，在同一 `main` 提交上手动运行 `server.yml` 并启用 `publish_image`。
+4. 从该提交推送 `vX.Y.Z` 标签。工作流检查标签、桌面和服务端版本一致，依赖审计和双平台构建成功后，核验三个安装包及同名校验文件，生成 `SHA256SUMS`。只有 GitHub 草稿中七份文件的名称和 SHA-256 全部匹配，才会给已验收的 Linux AMD64 镜像添加 `vX.Y.Z` 标签，并在确认镜像摘要不变后公开 Release。镜像摘要也写入发布说明。
+
+上传或镜像校验中断时，检查失败任务并从同一标签重跑。发布脚本可继续未发布的草稿，拒绝替换已公开的 Release。
 
 本地打包从仓库根目录运行 `python scripts/package-gpui.py --verify-window`。Windows 安装包需要 WiX 3，可加 `--msi`。默认包位于 `desktop-gpui/target/candidates/`。macOS 使用临时签名，未经公证。Windows 默认未签名。参见[签名与公证](gpui-signing.md)和[安装及回退](../desktop-gpui/README.md)。
 

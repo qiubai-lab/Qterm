@@ -26,12 +26,16 @@ test("only GPUI produces desktop bundles", async () => {
   const upload = build.steps.find(({ uses }) => uses?.startsWith("actions\/upload-artifact@"));
   assert.match(upload.with.path, /desktop-gpui\/target\/candidates\/Qterm-GPUI-/);
   assert.equal(release.if, "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')");
-  assert.ok(release.needs.includes("build"));
+  assert.deepEqual(release.needs, ["audit", "build"]);
+  assert.equal(release.permissions.packages, "write");
+  assert.equal(release.steps.at(-1).run, "python3 scripts/gpui_release.py");
+  assert.ok(!release.steps.some(({ uses }) => uses?.includes("build-push-action")));
 });
 
 test("manual container builds default to verification and only main can publish", async () => {
   const { on, jobs: { container } } = await workflow("server.yml");
   assert.equal(on.workflow_dispatch.inputs.publish_image.default, false);
+  assert.ok(on.push.paths.includes("desktop-gpui/Cargo.toml"));
   assert.match(container.if, /github.event_name == 'workflow_dispatch'/);
   assert.match(container.env.PUBLISH, /^\$\{\{ github\.ref == 'refs\/heads\/main' && /);
   const build = container.steps.find(({ uses }) => uses?.startsWith("docker/build-push-action@"));

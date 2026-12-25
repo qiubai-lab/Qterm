@@ -5,6 +5,7 @@ on:
     branches: [main, dev, dev-webruntime]
     paths: &server_paths
       - "crates/**"
+      - "desktop-gpui/Cargo.toml"
       - "rust-toolchain.toml"
       - "rustfmt.toml"
       - "Dockerfile"
@@ -12,6 +13,7 @@ on:
       - "compose*.yaml"
       - "scripts/*server*"
       - "scripts/native_package.py"
+      - "scripts/gpui_release.py"
       - ".github/workflows/server.yml"
   pull_request:
     paths: *server_paths
@@ -114,6 +116,8 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           flavor: latest=false
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             type=ref,event=branch
             type=sha,format=long

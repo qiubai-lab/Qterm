@@ -47,14 +47,17 @@ jobs:
           persist-credentials: false
       - name: Match release tag to the GPUI package
         if: github.event_name == 'push' && github.ref_type == 'tag'
-        working-directory: desktop-gpui
         run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 |
+          version=$(cd desktop-gpui && cargo metadata --locked --no-deps --format-version 1 |
             jq -er '.packages[] | select(.name == "qterm-desktop") | .version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Expected v$version for qterm-desktop, got $GITHUB_REF_NAME"
+          server=$(cd crates && cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "qterm-server") | .version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" || "$server" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME must match desktop $version and server $server"
             exit 1
           fi
+      - name: Test release validation
+        run: python3 scripts/test-gpui-release.py
       - uses: Swatinem/rust-cache@v2
         with:
           cache-targets: false
@@ -161,19 +164,28 @@ jobs:
           retention-days: 14
 
   release:
-    name: Publish GPUI release
+    name: Publish verified desktop packages and versioned container
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [audit, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      packages: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           pattern: qterm-gpui-*-${{ github.sha }}
           path: packages
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: docker/login-action@v4
         with:
-          files: packages/Qterm-GPUI-*
-          fail_on_unmatched_files: true
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check SHA-256 files, verify draft uploads and promote the tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/gpui_release.py
