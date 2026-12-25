@@ -1,15 +1,26 @@
 name: Remote API server
 
 on:
-  pull_request:
   push:
     branches: [main, dev, dev-webruntime]
+    paths: &server_paths
+      - "crates/**"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "compose*.yaml"
+      - "scripts/*server*"
+      - "scripts/native_package.py"
+      - ".github/workflows/server.yml"
+  pull_request:
+    paths: *server_paths
   workflow_dispatch:
     inputs:
       publish_image:
         description: Publish the tested main image to GHCR (main only)
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -77,12 +88,14 @@ jobs:
   container:
     name: Container (linux/amd64)
     needs: verify
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write
+    env:
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish_image) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -129,14 +142,14 @@ jobs:
           python scripts/test-server-clipboard.py --container
           python scripts/test-server-compose.py
       - name: Log in to GHCR
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish tested AMD64 image to GHCR
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
+        if: env.PUBLISH == 'true'
         env:
           IMAGE: ${{ steps.image.outputs.name }}
           TAGS: ${{ steps.meta.outputs.tags }}

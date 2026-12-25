@@ -1,192 +1,167 @@
-name: Build desktop artifacts
+name: GPUI desktop
 
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - "v*"
+    branches: [main, dev]
+    tags: ["v*"]
+    paths: &desktop_paths
+      - "desktop-gpui/**"
+      - "crates/**"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "src-tauri/icons/**"
+      - "scripts/*gpui*"
+      - "scripts/native*.py"
+      - "scripts/fixtures/**"
+      - "scripts/test-server-local.py"
+      - "scripts/test-server-screen-recovery.py"
+      - ".github/workflows/build-desktop.yml"
+      - "LICENSE"
+  pull_request:
+    paths: *desktop_paths
+  workflow_dispatch:
+    inputs:
+      desktop_smoke:
+        description: Run window checks on graphics-capable runners
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-env:
-  NODE_VERSION: "22.22.2"
-  PNPM_VERSION: "11.0.8"
-  RUST_TOOLCHAIN: "1.97.1"
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_type == 'branch' && github.event_name == 'push' }}
 
 jobs:
-  validate-release-version:
-    name: Validate release version
-    runs-on: ubuntu-22.04
+  audit:
+    name: Check version and dependencies
+    runs-on: ubuntu-24.04
     steps:
-      - name: Check out source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: Match tag to Cargo package version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
+      - name: Match release tag to the GPUI package
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        working-directory: desktop-gpui
         run: |
-          set -euo pipefail
-          cargo_version="$(
-            cargo metadata \
-              --manifest-path src-tauri/Cargo.toml \
-              --locked \
-              --no-deps \
-              --format-version 1 \
-              | jq -r '.packages[0].version'
-          )"
-          tag_version="${GITHUB_REF_NAME#v}"
-          if [[ "$tag_version" != "$cargo_version" ]]; then
-            echo "Release tag v${tag_version} does not match Cargo package version ${cargo_version}." >&2
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "qterm-desktop") | .version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected v$version for qterm-desktop, got $GITHUB_REF_NAME"
             exit 1
           fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+      - name: Audit desktop and shared dependencies
+        run: |
+          cargo install cargo-audit --version 0.22.2 --locked
+          cargo audit --file desktop-gpui/Cargo.lock
+          cargo audit --file crates/Cargo.lock
 
   build:
-    name: Build ${{ matrix.name }}
-    needs: validate-release-version
+    name: GPUI (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: macOS ARM64
-            os: macos-26
-            target: aarch64-apple-darwin
-            artifactName: qterm-macos-arm64
-            bundlePath: |
-              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-          - name: macOS Intel
-            os: macos-26-intel
-            target: x86_64-apple-darwin
-            artifactName: qterm-macos-x64
-            bundlePath: |
-              src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-          - name: Windows x64
-            os: windows-2025
-            target: x86_64-pc-windows-msvc
-            artifactName: qterm-windows-x64
-            bundlePath: |
-              src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
-              src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-          - name: Linux x64
-            os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            artifactName: qterm-linux-x64
-            bundlePath: |
-              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
-              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
-              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/*.rpm
-
+          - { os: macos-26, platform: macos-arm64, arch: ARM64 }
+          - { os: windows-2025, platform: windows-x64, arch: X64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "2"
+      PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: Verify runner architecture
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "${{ matrix.target }}" in
-            aarch64-apple-darwin)
-              test "$(uname -m)" = "arm64"
-              ;;
-            x86_64-apple-darwin)
-              test "$(uname -m)" = "x86_64"
-              ;;
-            x86_64-pc-windows-msvc)
-              test "$RUNNER_ARCH" = "X64"
-              ;;
-            x86_64-unknown-linux-gnu)
-              test "$(uname -m)" = "x86_64"
-              ;;
-          esac
-
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes \
-            build-essential \
-            file \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            patchelf \
-            rpm
-
-      - name: Set up pnpm
-        run: |
-          corepack enable
-          corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+          fetch-depth: ${{ matrix.platform == 'windows-x64' && github.event_name == 'workflow_dispatch' && '0' || '1' }}
+      - uses: actions/setup-python@v6
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Select macOS build SDK
+          python-version: "3.12"
+      - name: Check runner and pinned toolchains
+        run: |
+          test "$RUNNER_ARCH" = "${{ matrix.arch }}"
+          rustc -V
+          (cd desktop-gpui && rustc -V)
+      - name: Prepare Metal compiler
         if: runner.os == 'macOS'
-        run: node scripts/select-ci-macos-sdk.mjs
-
-      - name: Set up Rust target
-        shell: bash
         run: |
-          set -euo pipefail
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          rustup target add "${{ matrix.target }}" --toolchain "$RUST_TOOLCHAIN"
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: Cache Rust artifacts
-        uses: Swatinem/rust-cache@v2
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk macosx metal --version
+      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
-          key: ${{ runner.os == 'macOS' && format('macos-sdk-{0}', env.QTERM_BUILD_SDK) || 'default' }}
-
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build Tauri bundles
-        run: pnpm tauri build --target ${{ matrix.target }}
-
-      - name: Verify macOS executable SDK
-        if: runner.os == 'macOS'
-        shell: bash
+          workspaces: |
+            desktop-gpui
+            crates
+          key: gpui-${{ matrix.platform }}
+      - name: Format, lint and test GPUI
+        working-directory: desktop-gpui
         run: |
-          set -euo pipefail
-          executable="src-tauri/target/${{ matrix.target }}/release/Qterm"
-          xcrun vtool -show-build "$executable"
-          test "$(xcrun vtool -show-build "$executable" | awk '$1 == "sdk" { print $2 }')" = "$QTERM_BUILD_SDK"
-
-      - name: Upload desktop artifacts
-        uses: actions/upload-artifact@v7
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo test --locked --workspace --all-targets --all-features
+      - name: Test native API client and remote sessions
+        run: |
+          python -m pip install asyncssh==2.25.0 psutil==7.0.0 websockets==13.1
+          (cd crates && cargo build --locked -p qterm-server &&
+            cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1)
+          if [[ "$RUNNER_OS" == Windows ]]; then python scripts/test-server-screen-recovery.py; fi
+          cd desktop-gpui
+          cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
+      - name: Verify legacy configuration migration
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        run: python scripts/test-gpui-migration.py
+      - name: Check Windows clipboard and save dialog
+        if: inputs.desktop_smoke && runner.os == 'Windows'
+        working-directory: desktop-gpui
+        run: |
+          cargo test --locked -p qterm-desktop --test windows_clipboard -- --ignored --test-threads=1
+          python ../scripts/test-gpui-picker.py
+          if command -v edit.exe; then QTERM_SMOKE_SCENE=tui cargo run --locked -p qterm-desktop -- --smoke; fi
+      - name: Package and verify GPUI
+        if: env.PACKAGE == 'true'
+        env:
+          VERIFY_WINDOW: ${{ inputs.desktop_smoke }}
+        run: |
+          python scripts/test-gpui-macos.py
+          python scripts/test-gpui-signing.py
+          args=()
+          if [[ "$VERIFY_WINDOW" == true ]]; then args+=(--verify-window); fi
+          if [[ "$RUNNER_OS" == Windows ]]; then args+=(--msi); fi
+          python scripts/package-gpui.py "${args[@]}"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python scripts/test-gpui-msi.py desktop-gpui/target/candidates/Qterm-GPUI-*-windows-x64.msi --native
+          fi
+      - uses: actions/upload-artifact@v7
+        if: env.PACKAGE == 'true'
         with:
-          name: ${{ matrix.artifactName }}-${{ github.sha }}
-          path: ${{ matrix.bundlePath }}
+          name: qterm-gpui-${{ matrix.platform }}-${{ github.sha }}
+          path: desktop-gpui/target/candidates/Qterm-GPUI-*-${{ matrix.platform }}.*
           if-no-files-found: error
           retention-days: 14
 
   release:
-    name: Publish GitHub release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-22.04
+    name: Publish GPUI release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [audit, build]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Download desktop artifacts
-        uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v7
         with:
-          pattern: qterm-*
-          path: dist-artifacts
-          merge-multiple: false
-
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+          pattern: qterm-gpui-*-${{ github.sha }}
+          path: packages
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
         with:
-          files: dist-artifacts/**/*
+          files: packages/Qterm-GPUI-*
+          fail_on_unmatched_files: true

@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { parse } from "yaml";
 import { prepareMacosSdk } from "./macos-sdk.mjs";
 
 test("dev and build prefer the pinned SDK, including an inherited SDKROOT", () => {
@@ -110,24 +108,4 @@ test("missing or mismatched SDK fails before building", () => {
   assert.throws(() => prepareMacosSdk("dev", "darwin", {}, (_file, args) =>
     args.includes("--show-sdk-path") ? "/sdk" : "15.5",
   ), /15\.5/);
-});
-
-test("CI and tag builds select the SDK before caching", async () => {
-  const release = parse(await readFile(".github/workflows/build-desktop.yml", "utf8"));
-  const ci = parse(await readFile(".github/workflows/ci.yml", "utf8"));
-  const macs = release.jobs.build.strategy.matrix.include.filter(({ target }) =>
-    target.endsWith("apple-darwin"),
-  );
-  assert.deepEqual(macs.map(({ os }) => os), ["macos-26", "macos-26-intel"]);
-  assert.ok(ci.jobs["desktop-build"].strategy.matrix.os.includes("macos-26"));
-  for (const job of [release.jobs.build, ci.jobs["desktop-build"]]) {
-    const setup = job.steps.find(({ name }) => name === "Select macOS build SDK");
-    assert.equal(setup?.if, "runner.os == 'macOS'");
-    assert.equal(setup.run, "node scripts/select-ci-macos-sdk.mjs");
-    const cacheIndex = job.steps.findIndex(({ uses }) =>
-      uses?.startsWith("Swatinem/rust-cache"),
-    );
-    assert.ok(job.steps.indexOf(setup) < cacheIndex);
-    assert.match(job.steps[cacheIndex].with.key, /env\.QTERM_BUILD_SDK/);
-  }
 });

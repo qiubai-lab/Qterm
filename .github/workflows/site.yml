@@ -3,8 +3,21 @@ name: Product site
 on:
   push:
     branches: [main]
+    paths: &site_paths
+      - "site/**"
+      - "src/**"
+      - "scripts/site/**"
+      - "scripts/check-site.mjs"
+      - "scripts/*.node-test.mjs"
+      - "package.json"
+      - "pnpm-*.yaml"
+      - "tsconfig*.json"
+      - "vite*.ts"
+      - "eslint.config.js"
+      - ".github/workflows/site.yml"
   pull_request:
     branches: [main]
+    paths: *site_paths
   workflow_dispatch:
 
 permissions:
@@ -35,7 +48,8 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.0.8 --activate
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      - run: pnpm lint
+      - run: pnpm test
       - run: pnpm test:demo
       - run: pnpm build:site
       - run: pnpm check:site
