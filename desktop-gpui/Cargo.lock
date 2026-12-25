@@ -5924,7 +5924,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-client"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "qterm-protocol",
@@ -5940,7 +5940,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-clipboard"
-version = "0.7.4"
+version = "1.0.0"
 dependencies = [
  "arboard",
  "dunce",
@@ -5953,7 +5953,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-core"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "argon2 0.5.3",
@@ -5981,7 +5981,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-desktop"
-version = "0.7.4"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6015,7 +6015,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-protocol"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "qterm-core",
  "serde",
@@ -6024,7 +6024,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-runtime"
-version = "0.7.4"
+version = "1.0.0"
 dependencies = [
  "async-channel",
  "atomic-write-file",
@@ -6047,7 +6047,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-terminal"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
@@ -6058,7 +6058,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-xim"
-version = "0.7.4"
+version = "1.0.0"
 dependencies = [
  "zed-xim-parser",
 ]
