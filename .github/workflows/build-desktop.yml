@@ -91,7 +91,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ runner.os == 'Windows' && (inputs.full_checks || inputs.desktop_smoke) && '0' || '1' }}
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Check runner and pinned toolchains
