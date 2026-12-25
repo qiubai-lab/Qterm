@@ -949,10 +949,14 @@ impl Workbench {
                 let segments = loaded.segments.clone();
                 let language = loaded.language;
                 let count = rows.len();
-                let gutter_w = diff_gutter_width(count, font_px);
+                let metrics = DiffMetrics {
+                    row_h,
+                    font_px,
+                    gutter_w: diff_gutter_width(count, font_px),
+                };
                 let row_scroll = preview.scroll.clone();
                 let diff_list = list(preview.scroll.clone(), move |i, _, _| {
-                    render_aligned_row(&rows, i, row_h, font_px, gutter_w, language, t, &row_scroll)
+                    render_aligned_row(&rows, i, metrics, language, t, &row_scroll)
                 })
                 .flex_1()
                 .min_h_0()
@@ -1342,16 +1346,22 @@ fn diff_gutter_width(row_count: usize, font_px: f32) -> f32 {
         .clamp(30., 56.)
 }
 
-fn render_aligned_row(
-    rows: &[AlignedRow],
-    index: usize,
+#[derive(Clone, Copy)]
+struct DiffMetrics {
     row_h: f32,
     font_px: f32,
     gutter_w: f32,
+}
+
+fn render_aligned_row(
+    rows: &[AlignedRow],
+    index: usize,
+    metrics: DiffMetrics,
     language: Language,
     t: Theme,
     scroll: &ListState,
 ) -> AnyElement {
+    let DiffMetrics { row_h, font_px, .. } = metrics;
     match &rows[index] {
         AlignedRow::Info(text) => div()
             .w_full()
@@ -1382,8 +1392,7 @@ fn render_aligned_row(
                 .line_height(px(row_h))
                 .child(render_side_cell(
                     left.as_ref(),
-                    row_h,
-                    gutter_w,
+                    metrics,
                     language,
                     t,
                     scroll,
@@ -1393,8 +1402,7 @@ fn render_aligned_row(
                 .child(div().w(px(1.)).flex_shrink_0().bg(rgb(t.subtle)))
                 .child(render_side_cell(
                     right.as_ref(),
-                    row_h,
-                    gutter_w,
+                    metrics,
                     language,
                     t,
                     scroll,
@@ -1448,14 +1456,16 @@ fn render_spacer_hatch(t: Theme, scroll: ListState) -> AnyElement {
 
 fn render_side_cell(
     cell: Option<&SideLine>,
-    row_h: f32,
-    gutter_w: f32,
+    metrics: DiffMetrics,
     language: Language,
     t: Theme,
     scroll: &ListState,
     top_edge: bool,
     bot_edge: bool,
 ) -> AnyElement {
+    let DiffMetrics {
+        row_h, gutter_w, ..
+    } = metrics;
     let Some(line) = cell else {
         return div()
             .flex_1()

@@ -9,6 +9,7 @@ on:
       - "crates/**"
       - "rust-toolchain.toml"
       - "rustfmt.toml"
+      - ".gitattributes"
       - "src-tauri/icons/**"
       - "scripts/*gpui*"
       - "scripts/native*.py"

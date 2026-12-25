@@ -901,7 +901,7 @@ impl Workbench {
                                 modified: format_folder_modified(e.modified_at),
                             })
                             .collect();
-                        dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+                        dirs.sort_by_key(|dir| dir.name.to_lowercase());
                         repo.entries = dirs;
                         if let Some(field) = dialog.fields.first_mut() {
                             *field.text = dir.path;

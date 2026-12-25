@@ -226,15 +226,16 @@ fn token(lang: Language, s: &str) -> (usize, Token) {
     {
         return (s.len(), Token::Comment);
     }
-    if matches!(lang, Config | Yaml) && first == '[' {
-        if let Some(end) = s.find(']') {
-            let close = if s[end + 1..].starts_with(']') {
-                end + 2
-            } else {
-                end + 1
-            };
-            return (close, Token::Heading);
-        }
+    if matches!(lang, Config | Yaml)
+        && first == '['
+        && let Some(end) = s.find(']')
+    {
+        let close = if s[end + 1..].starts_with(']') {
+            end + 2
+        } else {
+            end + 1
+        };
+        return (close, Token::Heading);
     }
     if lang == Config {
         if first == '!' {
