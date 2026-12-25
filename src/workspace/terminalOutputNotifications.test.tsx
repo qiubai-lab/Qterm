@@ -4,14 +4,14 @@ import { useWorkspaceRuntimeState } from "./useWorkspaceRuntimeState";
 import { useTerminalWorkspaceController } from "./useTerminalWorkspaceController";
 import { createWorkspaceDocument } from "./model";
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), outputs: [] as Array<(data: Uint8Array) => void> }));
-vi.mock("../lib/tauri/localSessions", () => ({ connectLocalSession: mocks.connect, closeLocalSession: vi.fn().mockResolvedValue(undefined), writeLocalSession: vi.fn().mockResolvedValue(undefined), resizeLocalSession: vi.fn(), getLocalTerminalCapabilities: vi.fn().mockResolvedValue({ windowsPty: null }) }));
-afterEach(() => { cleanup(); Reflect.deleteProperty(window, "__TAURI_INTERNALS__"); });
+vi.mock("@qterm/services/localSessions", () => ({ connectLocalSession: mocks.connect, closeLocalSession: vi.fn().mockResolvedValue(undefined), writeLocalSession: vi.fn().mockResolvedValue(undefined), resizeLocalSession: vi.fn(), getLocalTerminalCapabilities: vi.fn().mockResolvedValue({ windowsPty: null }) }));
+afterEach(cleanup);
 it("observes output before writer availability, does not replay it, and ignores a replaced session", async () => {
-  Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
   mocks.connect.mockImplementation(async (_columns, _rows, _event, output) => { mocks.outputs.push(output); return { sessionId: `session-${mocks.outputs.length}`, cwd: "/tmp" }; });
   const document = createWorkspaceDocument(); const blockId = document.workspaces[0].activeBlockId;
+  const setNotice = vi.fn();
   const { result } = renderHook(() => {
-    const state = useWorkspaceRuntimeState(document, vi.fn());
+    const state = useWorkspaceRuntimeState(document, setNotice);
     return { state, terminal: useTerminalWorkspaceController(state, vi.fn()) };
   });
   const observer = vi.fn(); const writer = vi.fn();

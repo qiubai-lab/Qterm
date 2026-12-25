@@ -1,8 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ConnectionProfile } from "../lib/tauri/profiles";
-import type { SessionEvent } from "../lib/tauri/sessions";
+import type { ConnectionProfile } from "@qterm/services/profiles";
+import type { SessionEvent } from "@qterm/services/sessions";
 import { useFileWorkspaceController } from "./useFileWorkspaceController";
 import { useGitWorkspaceController } from "./useGitWorkspaceController";
 import { useNetworkWorkspaceController } from "./useNetworkWorkspaceController";
@@ -16,14 +16,14 @@ const mocks = vi.hoisted(() => ({
   closeSession: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("../lib/tauri/git", () => ({ connectGitSession: mocks.connectGitSession }));
-vi.mock("../lib/tauri/files", () => ({ connectFileSession: mocks.connectFileSession }));
-vi.mock("../lib/tauri/network", () => ({
+vi.mock("@qterm/services/git", () => ({ connectGitSession: mocks.connectGitSession }));
+vi.mock("@qterm/services/files", () => ({ connectFileSession: mocks.connectFileSession }));
+vi.mock("@qterm/services/network", () => ({
   connectNetworkSession: mocks.connectNetworkSession,
   startNetworkRule: vi.fn(),
   stopNetworkRule: vi.fn(),
 }));
-vi.mock("../lib/tauri/sessions", () => ({
+vi.mock("@qterm/services/sessions", () => ({
   acceptHostKey: vi.fn(),
   closeSession: mocks.closeSession,
   rejectHostKey: vi.fn(),

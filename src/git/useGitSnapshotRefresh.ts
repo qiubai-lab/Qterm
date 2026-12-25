@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { subscribeGitObservation, supportsGitObservation } from "@qterm/services/gitObservation";
 import type { GitObservationTarget } from "../lib/contracts/gitObservation";
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 
 type Read = () => Promise<GitSnapshot>;
 function canRetryRead(error: unknown): boolean {

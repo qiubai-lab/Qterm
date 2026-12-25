@@ -2,20 +2,20 @@
 
 ## Desktop Direction
 
-**GPUI is the default for desktop development. The legacy Tauri client will be retired soon.** Start desktop features, UI fixes, and regression tests in `desktop-gpui/`. Reserve Tauri changes for explicit legacy requests, compatibility, and migration work.
+**GPUI is the desktop client.** Implement desktop features, UI fixes, and regression tests in `desktop-gpui/`. Preserve compatibility with existing profiles and use disposable copies for migration tests.
 
 ## Project Structure & Module Organization
 
 - `desktop-gpui/app/src/` owns the native UI. Start with `main.rs` and `platform/` for window behavior, `chrome.rs` for the title bar, `workspace/` for layouts and tabs, and `terminal/` for terminal rendering and input.
 - `desktop-gpui/runtime/src/` manages sessions, transport, files, Git, accounts, and configuration. `desktop-gpui/clipboard/` and `desktop-gpui/xim/` contain platform adapters.
 - `crates/` is a separate Cargo workspace. In `qterm-core/`, keep business rules in `domain/`, use cases in `application/`, interfaces in `ports/`, and SSH and persistence adapters in `infrastructure/`. The other crates provide the terminal engine, shared protocol, API client, and server.
-- `site/` contains the website. `src/` contains the React/TypeScript UI shared by the browser demo and legacy client. `src-tauri/src/` contains the legacy desktop integration.
+- `site/` contains the website. `src/` contains site styles and the simulated React/TypeScript workspace. Keep the demo browser-only and use in-memory services.
 
 ## Build, Test, and Development Commands
 
-From the repository root, run `mise run dev-gpui` to start the native client or `mise run dev-gpui -- --smoke` for a window smoke test. See [Development](docs/DEVELOPMENT.md) and the [GPUI README](desktop-gpui/README.md) for setup and platform requirements.
+From the repository root, run `mise run dev` to start Qterm Dev or `mise run dev -- --smoke` for a temporary window smoke test. The `dev-gpui` alias still works. Development builds use `~/.qterm-gpui-dev` by default. Release builds and packaged previews use `~/.qterm-gpui`. See [Development](docs/DEVELOPMENT.md) and the [GPUI README](desktop-gpui/README.md) for setup and platform requirements.
 
-With Make and a POSIX shell, use `make dev-gpui`, `make check-gpui`, and `make package-gpui ARGS=--verify-window`. The unqualified `make dev`, `make check`, and `make package` targets still use the legacy workflow.
+With Make and a POSIX shell, use `make dev`, `make build`, `make check-gpui`, and `make package ARGS=--verify-window`. Use `make check` for both Rust workspaces and the website. Install frontend dependencies first for the combined check. Run `pnpm dev:demo` for the browser demo.
 
 Run direct Cargo commands **from `desktop-gpui/`**, including in Windows PowerShell. This lets rustup select the desktop toolchain pinned in `desktop-gpui/rust-toolchain.toml`. The root and `crates/` use a different Rust version. Native builds and tests require no Node.js dependencies.
 
@@ -41,7 +41,7 @@ For React and TypeScript, follow the existing ESLint and Hooks rules. Use `Pasca
 
 Keep Rust unit tests beside their modules and integration tests in the relevant crate's `tests/` directory. Cover observable behavior, failure paths, and edge cases. Add regression coverage for authentication, host-key handling, persistence, layouts, and transfers. Document how to run environment-dependent `#[ignore]` tests.
 
-Run focused checks during development. Before integrating GPUI changes, run `make check-gpui` or the formatting, lint, and workspace test commands above. For window and input changes, also run `--smoke` on a graphical desktop. Use `--config-dir <absolute-path>` with a disposable profile for manual testing. Never let GPUI and Tauri write to the same profile concurrently.
+Run focused checks during development. Before integrating GPUI changes, run `make check-gpui` or the formatting, lint, and workspace test commands above. For window and input changes, also run `--smoke` on a graphical desktop. Use `--config-dir <absolute-path>` with a disposable profile for manual testing. Never let multiple versions write to the same profile concurrently.
 
 For shared Rust changes, also run `make check-server` from the root or the equivalent Cargo checks from `crates/`. Routine code and documentation edits do not require a desktop package build.
 

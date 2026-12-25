@@ -11,8 +11,19 @@ export default defineConfig({
   root: source("./site"),
   publicDir: source("./site/public"),
   base: site.base,
-  plugins: [react(), siteSeo(site)],
-  define: { __QTERM_DEMO__: true },
+  plugins: [
+    react(),
+    siteSeo(site),
+    {
+      name: "browser-only",
+      enforce: "pre",
+      resolveId(id) {
+        if (id.startsWith("@tauri-apps/") || /(?:^|\/)(?:lib\/tauri|remoteRuntime)(?:\/|$)/.test(id)) {
+          this.error(`Native desktop import in browser code: ${id}`);
+        }
+      },
+    },
+  ],
   resolve: {
     alias: [
       { find: "@qterm/services", replacement: source("./src/demo/services") },
@@ -28,5 +39,5 @@ export default defineConfig({
     },
   },
   server: { port: 1422, strictPort: true },
-  test: { root: source("./"), environment: "jsdom", setupFiles: source("./src/test/setup.ts"), include: ["src/demo/**/*.test.{ts,tsx}", "src/onboarding/**/*.test.{ts,tsx}", "src/lib/runtime/*.test.ts"] },
+  test: { root: source("./"), environment: "jsdom", setupFiles: source("./src/test/setup.ts"), include: ["src/**/*.test.{ts,tsx}"] },
 });

@@ -1,5 +1,3 @@
-import { isServer } from "../lib/runtime/environment";
-import { releaseRetainedBlock } from "@qterm/services/runtimeSessions";
 import { useCallback, type Dispatch } from "react";
 
 import { connectFileSession } from "@qterm/services/files";
@@ -47,7 +45,6 @@ export function useFileWorkspaceController(state: WorkspaceRuntimeState, dispatc
     const epoch = nextEpoch(blockId);
     connectionFailureHandlers.current.delete(`files:${blockId}`);
     if (runtime?.sessionId) await closeSession(runtime.sessionId).catch(() => undefined);
-    else if (isServer) await releaseRetainedBlock(blockId);
     if (isCurrentEpoch(blockId, epoch)) updateFileRuntime(blockId, () => runtime?.kind === "sftp" ? { ...defaultFileRuntime, kind: "sftp", status: "closed" } : defaultFileRuntime);
   }, [connectionFailureHandlers, fileRuntimesRef, isCurrentEpoch, nextEpoch, updateFileRuntime]);
   const disconnectFileBlock = useCallback(async (blockId: string) => closeCurrentFileSession(blockId), [closeCurrentFileSession]);
@@ -60,8 +57,8 @@ export function useFileWorkspaceController(state: WorkspaceRuntimeState, dispatc
     dispatch({ type: "setFilesProfile", workspaceId, blockId, profileId });
     dispatch({ type: "setFilesPath", workspaceId, blockId, profileId, path: profileId === null ? "~" : "." });
   }, [closeCurrentFileSession, connectionTargetIntents, dispatch, updateFileRuntime]);
-  const { connect: connectFileBlock, restore: restoreFileBlock } = useRemoteServiceConnection(state, {
-    kind: "files", runtimes: fileRuntimesRef, update: updateFileRuntime,
+  const { connect: connectFileBlock } = useRemoteServiceConnection(state, {
+    kind: "files", update: updateFileRuntime,
     initial: initialRemoteRuntime, onEvent: onFileSessionEvent, close: closeCurrentFileSession, open: connectFileSession,
   });
   const acceptFileHostKey = useCallback(async (blockId: string) => {
@@ -75,5 +72,5 @@ export function useFileWorkspaceController(state: WorkspaceRuntimeState, dispatc
     updateFileRuntime(blockId, (runtime) => ({ ...runtime, hostKeyPrompt: null }));
   }, [fileRuntimes, updateFileRuntime]);
 
-  return { restoreFileBlock, selectFileTarget, connectFileBlock, disconnectFileBlock, acceptFileHostKey, rejectFileHostKey, closeCurrentFileSession };
+  return { selectFileTarget, connectFileBlock, disconnectFileBlock, acceptFileHostKey, rejectFileHostKey, closeCurrentFileSession };
 }

@@ -1,5 +1,5 @@
 import type { AppTheme } from "@qterm/services/settings";
-import type { DesktopPlatform } from "../../lib/tauri/window";
+import type { DesktopPlatform } from "../../lib/platform";
 
 export type TerminalImageStyle = DesktopPlatform;
 export const imageStyles = [{ id: "macos", label: "MacOS" }, { id: "linux", label: "Linux" }, { id: "windows", label: "Windows" }] as const;

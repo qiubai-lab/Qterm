@@ -6,14 +6,7 @@ import { readFileSync } from "node:fs";
 
 const styles = readCssBundle("src/app/app.css");
 const lightOverrides = readFileSync("src/app/styles/themes/lightOverrides.css", "utf8");
-const defaultCapability = JSON.parse(readFileSync("src-tauri/capabilities/default.json", "utf8")) as { permissions: string[] };
 const workspaceShellSource = readFileSync("src/workspace/WorkspaceTabs.tsx", "utf8");
-const tauriConfig = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
-  app: { windows: Array<{ theme?: string; transparent?: boolean; shadow?: boolean; windowEffects?: { effects: string[]; state?: string; radius?: number } }> };
-};
-const macosTauriConfig = JSON.parse(readFileSync("src-tauri/tauri.macos.conf.json", "utf8")) as {
-  app: { windows: Array<{ decorations?: boolean; titleBarStyle?: string; trafficLightPosition?: { x: number; y: number }; windowEffects?: { effects: string[]; state?: string; radius?: number } }> };
-};
 
 function declarations(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -27,34 +20,6 @@ function lastDeclarations(selector: string): string {
 }
 
 describe("application layout styles", () => {
-  it("highlights only the active always-on-top icon and grants only its required window permissions", () => {
-    const activePin = declarations('.window-controls .window-pin[aria-pressed="true"]');
-    const activePinHover = declarations('.window-controls .window-pin[aria-pressed="true"]:hover');
-    const activePinPressed = declarations('.window-controls .window-pin[aria-pressed="true"]:active');
-    expect(activePin).toContain("color:var(--navigation-accent)");
-    expect(activePin).toContain("background:transparent");
-    expect(activePin).toContain("box-shadow:none");
-    expect(activePinHover).toContain("color:var(--navigation-accent)");
-    expect(activePinHover).toContain("background:var(--chrome-action-hover)");
-    expect(activePinHover).toContain("border-color:var(--chrome-action-border)");
-    expect(activePinHover).toContain("box-shadow:none");
-    expect(activePinPressed).toContain("background:transparent");
-    expect(activePinPressed).toContain("box-shadow:none");
-    const ordinaryHover = declarations('.window-controls button:not(.window-close):not(.window-pin[aria-pressed="true"]):hover');
-    expect(ordinaryHover).toContain("background:var(--chrome-action-hover)");
-    expect(ordinaryHover).toContain("border-color:var(--chrome-action-border)");
-    expect(ordinaryHover).toContain("box-shadow:none");
-    expect(declarations(".window-controls button")).toContain("border:1px solid transparent");
-    expect(declarations(".window-controls button")).toContain("border-color .1s ease");
-    expect(declarations(".window-controls button")).not.toContain("box-shadow .1s ease");
-    expect(declarations(".window-controls button")).not.toContain("transform .12s");
-    expect(styles).not.toContain(".window-controls button:active { transform:scale(.97)");
-    expect(declarations(".window-controls button:focus-visible")).toContain("outline:2px solid var(--focus)");
-    expect(defaultCapability.permissions).toContain("core:window:allow-is-always-on-top");
-    expect(defaultCapability.permissions).toContain("core:window:allow-set-always-on-top");
-    expect(defaultCapability.permissions).toContain("core:window:allow-destroy");
-  });
-
   it("uses the current theme action color for ordinary context-menu hover", () => {
     const root = declarations(":root");
     const cyberpunk = declarations(':root[data-theme="cyberpunk"]');
@@ -79,10 +44,6 @@ describe("application layout styles", () => {
     expect(declarations(".required-field-mark")).toContain("align-self:center");
     expect(declarations(".required-field-mark::before")).toContain("color:var(--danger)");
     expect(declarations(".required-field-mark::before")).toContain('content:"∗"');
-  });
-
-  it("keeps a small visual gap between adjacent connection selections", () => {
-    expect(declarations(".connection-item+.connection-item")).toContain("margin-top:2px");
   });
 
   it("keeps the target picker outside block clipping with one bounded list scroller", () => {
@@ -215,32 +176,6 @@ describe("application layout styles", () => {
     expect(styles).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.connection-route-tooltip,\.host-summary-popover\{background:var\(--raised\);backdrop-filter:none/);
   });
 
-  it("keeps SSH Config import content in one bounded manager scroller", () => {
-    expect(declarations(".ssh-config-import-dialog .dialog-content")).toContain("overflow:hidden");
-    expect(declarations(".ssh-config-import-list")).toContain("min-height:0");
-    expect(declarations(".ssh-config-import-list")).toContain("overflow:auto");
-    expect(declarations(".ssh-config-import-panel")).toContain("min-height:0");
-    expect(declarations(".ssh-config-import-panel")).toContain("overflow:hidden");
-    expect(declarations(".connection-editor-tabs.ssh-config-import-tabs")).toContain("grid-template-columns:1fr 1fr");
-    expect(declarations(".connection-editor-tabs.ssh-config-import-tabs")).toContain("margin:7px 10px 6px");
-    expect(declarations(".ssh-config-import-tabs .connection-editor-tab-indicator")).toContain("width:calc(50% - 3px)");
-    expect(declarations(".ssh-config-import-prompt-copy")).toContain("display:grid");
-    expect(declarations(".ssh-config-import-source-label")).toContain("max-width:160px");
-    expect(declarations(".ssh-config-import-dialog .ssh-config-import-source-label")).toContain("height:26px");
-    expect(declarations(".ssh-config-import-dialog .ssh-config-import-source-label")).toContain("background:#15191c");
-    expect(declarations(".ssh-config-import-source-label>span")).toContain("text-overflow:ellipsis");
-    expect(declarations(".ui-button.ssh-config-import-reselect")).toContain("height:26px");
-    expect(declarations(".ssh-config-import-dialog .ui-icon-button")).toContain("height:26px");
-    expect(declarations(".ssh-config-import-dialog .ssh-config-import-choice")).toContain("min-height:40px");
-    expect(declarations(".ssh-config-import-choice,.ssh-config-key-option>label")).toContain("margin:0");
-    expect(styles).toContain(".ssh-config-import-choice>input,.ssh-config-key-option>label input{accent-color:var(--selection-marker)}");
-    expect(declarations(".ssh-config-import-dialog .ssh-config-import-item")).toContain("margin-bottom:5px");
-    expect(declarations(".ssh-config-import-dialog .ssh-config-import-item.selected")).toContain("background:var(--selection-surface)");
-    expect(declarations(".ssh-config-import-dialog .ssh-config-import-item.selected")).toContain("box-shadow:inset 2px 0 var(--selection-marker)");
-    expect(declarations(".ssh-config-import-actions")).toContain("flex:none");
-    expect(declarations(".connection-import-button")).toContain("white-space:nowrap");
-  });
-
   it("slides one shared selection surface between workspace tabs", () => {
     expect(declarations(".workspace-tab-strip")).toContain("position:relative");
     expect(declarations(".workspace-tab-selection")).toContain("position:absolute");
@@ -276,91 +211,12 @@ describe("application layout styles", () => {
     expect(styles).toMatch(/prefers-reduced-motion:reduce[\s\S]*\.workspace-canvas-stage\.visible\.workspace-transition-forward,[\s\S]*animation:workspace-stage-fade 100ms ease-out!important/);
   });
 
-  it("uses native window material behind a lightly tinted, rounded webview shell", () => {
-    const root = declarations(":root");
-    const appShell = declarations(".app-shell");
-    const windowsShell = declarations('.app-shell[data-platform="windows"]');
-    const chrome = declarations(".app-chrome");
-    const utilityRail = declarations(".utility-rail");
-    const workspaceCanvas = declarations(".workspace-canvas");
-    const terminalBlock = declarations(".terminal-block");
-    const terminalHeader = declarations(".terminal-block-header");
-    const activeTerminalHeader = declarations(".terminal-block.active>.terminal-block-header");
-    const dialog = declarations(".dialog-frame");
-    const window = tauriConfig.app.windows[0];
-
-    expect(root).toContain("--workbench-panel:rgba(5,7,8,.92)");
-    expect(appShell).toContain("border-radius:var(--shell-radius)");
-    expect(appShell).toContain("background:var(--shell-material)");
-    expect(appShell).not.toContain("border:");
-    expect(appShell).not.toContain("isolation:isolate");
-    expect(windowsShell).toContain("border-radius:0");
-    expect(windowsShell).toContain("box-shadow:none");
-    expect(chrome).not.toContain("backdrop-filter:");
-    expect(utilityRail).not.toContain("backdrop-filter:");
-    expect(chrome).toContain("background:var(--chrome-material)");
-    expect(utilityRail).toContain("background:var(--rail-material)");
-    expect(workspaceCanvas).toContain("background:var(--workspace-material)");
-    expect(terminalBlock).toContain("background:var(--workbench-panel)");
-    expect(terminalHeader).toContain("background:var(--block-header-background)");
-    expect(activeTerminalHeader).toContain("background:var(--block-header-active-background)");
-    expect(terminalHeader).not.toContain("backdrop-filter:");
-    expect(dialog).toContain("backdrop-filter:blur(30px)");
-    expect(dialog).toContain("background:var(--floating-material)");
-    expect(window.theme).toBe("Dark");
-    expect(window.transparent).toBe(true);
-    expect(window.shadow).toBe(true);
-    expect(window.windowEffects).toEqual({
-      effects: ["hudWindow", "mica", "acrylic", "blur"],
-    });
-    expect(lightOverrides).toMatch(/:root\[data-theme="light"\] body,\s*:root\[data-theme="light"\] #root\s*\{[^}]*background:transparent/);
-    expect(lightOverrides).not.toMatch(/:root\[data-theme="light"\] \.app-shell\s*\{/);
-    expect(styles).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.app-shell,\.workspace-canvas\{background:var\(--canvas\)\}/);
-    expect(styles).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.terminal-block,\.terminal-surface,\.file-browser,\.network-pane\{background:var\(--surface\)\}/);
-    expect(styles).toMatch(/prefers-contrast:more[\s\S]*\.app-shell\{background:var\(--canvas\);box-shadow:inset 0 0 0 1px var\(--border\)\}/);
-    expect(styles).toMatch(/prefers-contrast:more[\s\S]*\.terminal-block,\.terminal-surface,\.file-browser,\.network-pane\{background:var\(--surface\)\}/);
-  });
-
   it("keeps the repository picker wider than the later shared dialog default", () => {
     const repositoryPicker = declarations(".dialog-frame.git-repository-picker-dialog");
 
     expect(repositoryPicker).toContain("width: min(925px, calc(100vw - 48px))");
     expect(repositoryPicker).toContain("height: min(470px, calc(100vh - 48px))");
     expect(declarations(".dialog-frame")).toContain("width:min(540px,calc(100vw - 48px))");
-  });
-
-  it("places the macOS traffic lights and brand on one tab-height glass plaque", () => {
-    const brand = declarations('.app-shell[data-platform="macos"] .app-brand');
-    const brandPlate = declarations('.app-shell[data-platform="macos"] .app-brand::before');
-    const brandIcon = declarations('.app-shell[data-platform="macos"] .app-brand svg');
-    const brandLabel = declarations('.app-shell[data-platform="macos"] .app-brand span');
-    const macosWindow = macosTauriConfig.app.windows[0];
-
-    expect(macosWindow.decorations).toBe(true);
-    expect(macosWindow.titleBarStyle).toBe("Overlay");
-    expect(macosWindow.trafficLightPosition).toEqual({ x: 14, y: 22 });
-    expect(macosWindow.windowEffects).toEqual({
-      effects: ["hudWindow", "mica", "acrylic", "blur"],
-      state: "followsWindowActiveState",
-      radius: 12,
-    });
-    expect(brand).toMatch(/height:30px;[^}]*margin:0 7px 0 5px;[^}]*padding:0 8px 0 0/);
-    expect(brand).not.toContain("transition:");
-    expect(brandPlate).toContain("inset:0 0 0 -76px");
-    expect(brandPlate).toContain("border-radius:7px");
-    expect(brandPlate).toContain("border:1px solid var(--brand-plate-border)");
-    expect(brandPlate).toContain("background:var(--brand-plate-background)");
-    expect(brandPlate).toContain("box-shadow:var(--brand-plate-shadow)");
-    expect(brandPlate).toContain("backdrop-filter:blur(8px) saturate(115%)");
-    expect(brandPlate).toContain('content:""');
-    expect(brand).toContain("gap:6px");
-    expect(brandIcon).toContain("width:14px");
-    expect(brandIcon).toContain("color-mix(in srgb,var(--signature) 72%,var(--muted))");
-    expect(brandLabel).toContain("font-size:12px");
-    expect(brandLabel).toContain("font-weight:600");
-    expect(brandLabel).toContain("color:var(--muted)");
-    expect(styles).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.app-chrome,\.app-shell\[data-platform="macos"\] \.app-brand::before,\.utility-rail\{background:var\(--chrome\)\}/);
-    expect(styles).toMatch(/prefers-contrast:more[\s\S]*\.app-shell\[data-platform="macos"\] \.app-brand::before\{border-color:var\(--border\)/);
   });
 
   it("fills tall terminal blocks with one continuous terminal surface", () => {
@@ -479,14 +335,6 @@ describe("application layout styles", () => {
   it("gives dialogs short spatial entry motion while keeping resting controls pixel-aligned", () => {
     expect(styles).toContain("@keyframes dialog-in{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}");
     expect(styles).toMatch(/prefers-reduced-motion:reduce[\s\S]*\.dialog-frame\{transform:none\}/);
-    expect(lastDeclarations(".settings-nav-item")).toContain("grid-template-columns:28px minmax(0,1fr)");
-    expect(lastDeclarations(".settings-nav-item:active")).toContain("transform:none");
-    expect(lastDeclarations(".settings-nav-icon")).toContain("position:relative");
-    expect(lastDeclarations(".settings-nav-icon")).toContain("width:28px");
-    expect(lastDeclarations(".settings-nav-icon")).toContain("height:28px");
-    expect(declarations(".settings-nav-icon>svg")).toContain("position:absolute");
-    expect(declarations(".settings-nav-icon>svg")).toContain("inset:0");
-    expect(declarations(".settings-nav-icon>svg")).toContain("margin:auto");
   });
 
   it("keeps canvas and split gutters compact", () => {
@@ -572,17 +420,6 @@ describe("application layout styles", () => {
     expect(lightOverrides).not.toMatch(/workspace-tab-close|new-workspace-tab/);
   });
 
-  it("keeps theme selection theme-owned without painting an unselected status marker", () => {
-    const option = declarations(".settings-theme-option");
-    const selected = declarations(".settings-theme-option[data-selected]");
-
-    expect(option).toContain("background:var(--surface)");
-    expect(selected).toContain("border-color:var(--selection-marker)");
-    expect(selected).toContain("color:var(--text)");
-    expect(selected).toContain("background:var(--selection-surface)");
-    expect(lightOverrides).not.toContain(".settings-theme-option");
-  });
-
   it("anchors workbench failures without covering the block header", () => {
     const notice = declarations(".block-notice");
     expect(notice).toContain("position:absolute");
@@ -626,232 +463,6 @@ describe("application layout styles", () => {
     expect(declarations(".rail-button.update-attention:not(.active)>.rail-button-label")).toContain("animation:rail-update-label-attention 1.25s ease-in-out 4");
     expect(styles).toMatch(/prefers-reduced-motion:reduce[\s\S]*\.rail-button\.update-attention:not\(\.active\)>svg,[\s\S]*animation:none/);
     expect(styles).not.toContain(".rail-update-notice");
-  });
-
-  it("uses a sliding segmented connection tab with directional, reduced-motion-aware content transitions", () => {
-    expect(declarations(".dialog-actions.connection-editor-actions")).toContain("justify-content:space-between");
-    expect(declarations(".connection-editor-tabs")).toContain("grid-template-columns:repeat(3,1fr)");
-    expect(declarations(".connection-editor-tab-indicator")).toContain("transition:transform 260ms");
-    expect(declarations('.connection-editor-tabs[data-active="authentication"] .connection-editor-tab-indicator')).toContain("translateX(100%)");
-    expect(declarations('.connection-editor-tabs[data-active="jump"] .connection-editor-tab-indicator')).toContain("translateX(200%)");
-    expect(declarations(".jump-route-panel")).toContain("overflow:auto");
-    expect(declarations(".jump-route-flow-node")).toContain("min-width:0");
-    expect(declarations(".jump-route-row-control")).toContain("grid-template-columns:minmax(0,1fr)");
-    expect(declarations(".jump-route-row-control.has-remove")).toContain("grid-template-columns:minmax(0,1fr) 38px");
-    expect(declarations(".jump-route-remove")).toContain("width:38px");
-    expect(declarations(".jump-route-remove")).toContain("height:38px");
-    expect(declarations(".jump-route-remove")).toContain("color:#ff9b98");
-    expect(declarations(".jump-route-add")).toContain("width:100%");
-    expect(declarations(".jump-route-add")).toContain("border:1px dashed var(--subtle)");
-    expect(declarations(".jump-profile-picker-dialog .dialog-content")).toContain("overflow:hidden");
-    expect(declarations(".jump-picker-list")).toContain("overflow:auto");
-    expect(declarations(".jump-picker-option")).toContain("grid-template-columns:28px minmax(0,1fr) minmax(95px,auto)");
-    expect(declarations(".connection-storage-warning")).toContain("min-width:0");
-    expect(declarations(".connection-storage-warning-message")).toContain("text-overflow:ellipsis");
-    expect(declarations(".connection-storage-clear")).toContain("height:27px");
-    expect(declarations(".connection-storage-clear")).toContain("gap:5px");
-    expect(declarations(".connection-editor-tabs button>span")).toContain("transition:");
-    expect(declarations(".connection-tab-panel.tab-forward")).toContain("animation:connection-tab-forward");
-    expect(declarations(".connection-tab-panel.tab-backward")).toContain("animation:connection-tab-backward");
-    expect(styles).toContain("@keyframes connection-tab-forward");
-    expect(styles).toContain("@keyframes connection-tab-backward");
-    expect(styles).toContain(".connection-tab-panel{transform:none!important;animation:connection-tab-fade");
-  });
-
-  it("allocates the full credential dialog height to its two-pane layout", () => {
-    expect(declarations(".credential-dialog .dialog-content")).toContain("flex:1");
-    expect(declarations(".credential-dialog .dialog-content")).toContain("overflow:hidden");
-    expect(declarations(".credential-dialog-grid")).toContain("width:100%");
-    expect(declarations(".credential-dialog-grid")).toContain("min-height:0");
-    expect(declarations(".credential-list")).toContain("overflow:auto");
-    expect(declarations(".credential-editor-stage")).toContain("flex:1");
-    expect(declarations(".credential-editor-stage.credential-detail-stage")).toContain("overflow:hidden");
-    expect(declarations(".credential-public-key")).toContain("flex:1");
-    expect(declarations(".credential-public-key")).toContain("min-height:0");
-    expect(declarations(".credential-public-key textarea")).toContain("flex:1");
-    expect(declarations(".credential-public-key textarea")).toContain("padding:10px 12px");
-    expect(declarations(".credential-public-key textarea")).toContain("overflow:auto");
-    expect(declarations(".credential-public-key-actions")).toContain("display:flex");
-    expect(declarations(".credential-public-key-actions")).toContain("gap:3px");
-    expect(declarations(".credential-public-key-action")).toContain("width:25px");
-    expect(declarations(".credential-public-key-action")).toContain("height:25px");
-    expect(declarations(".credential-private-key-create")).toContain("grid-template-rows:auto minmax(0,1fr)");
-    expect(declarations(".credential-private-key-actions")).toContain("grid-template-rows:repeat(2,minmax(64px,1fr))");
-    expect(declarations(".credential-private-key-dropzone")).toContain("border:1px dashed");
-    expect(declarations(".credential-private-key-dropzone,.credential-private-key-generate")).toContain("width:100%");
-    expect(declarations(".credential-private-key-dropzone,.credential-private-key-generate")).toContain("min-height:64px");
-    expect(declarations(".credential-private-key-dropzone,.credential-private-key-generate")).toContain("justify-content:center");
-    expect(declarations(".credential-private-key-dropzone.selected,.credential-private-key-generate.selected")).toContain("border-color:#4f8177");
-    expect(declarations(".credential-private-key-validation")).toContain("flex:1");
-    expect(declarations(".credential-private-key-footer .ui-button")).toContain("flex:none");
-    expect(declarations(".credential-name-line")).toContain("min-width:0");
-    expect(declarations(".credential-name-line>strong")).toContain("text-overflow:ellipsis");
-    expect(declarations(".credential-editor-heading .credential-name-line")).toContain("height:25px");
-    expect(declarations(".credential-editor-heading .credential-name-line")).toContain("flex:none");
-    expect(declarations(".credential-editor-heading>div")).toContain("width:0");
-    expect(declarations(".credential-editor-heading>div")).toContain("flex:1");
-    expect(declarations(".credential-editor-heading>div")).toContain("grid-template-rows:25px minmax(13px,auto)");
-    expect(declarations(".credential-name-editor")).toContain("position:relative");
-    expect(declarations(".credential-name-editor")).toContain("flex:1");
-    expect(declarations(".credential-name-line.editing .credential-name-editor::before")).toContain("inset:0 -4px");
-    expect(declarations(".credential-name-line.editing .credential-name-editor::before")).toContain("border-radius:6px");
-    expect(declarations(".credential-name-line.editing .credential-name-editor::before")).toContain("pointer-events:none");
-    expect(declarations(".credential-name-line.editing .credential-name-editor:focus-within::before")).toContain("border-color:#527c73");
-    expect(declarations(".credential-name-editor>strong")).toContain("flex:1");
-    expect(declarations(".credential-name-editor input")).toContain("min-width:0");
-    expect(declarations(".credential-name-editor input")).toContain("height:20px");
-    expect(declarations(".credential-name-editor input")).toContain("border:0");
-    expect(declarations(".credential-name-editor input")).toContain("background:transparent");
-    expect(declarations(".credential-name-editor input")).toContain("box-shadow:none");
-    expect(declarations(".credential-name-editor input")).toContain("caret-color:var(--accent)");
-    expect(declarations(".credential-name-editor input::selection")).toContain("background:#315e56");
-    expect(declarations(".credential-name-editor input:focus,.credential-name-editor input:focus-visible")).toContain("outline:0");
-    expect(declarations(".credential-name-action")).toContain("flex:none");
-    expect(declarations(".credential-name-action.reserved")).toContain("visibility:hidden");
-    expect(declarations(".credential-feedback-bubble")).toContain("position:fixed");
-    expect(declarations(".credential-feedback-bubble")).toContain("pointer-events:none");
-    expect(declarations(".credential-feedback-bubble")).toContain("var(--navigation-accent)");
-    expect(declarations(".credential-feedback-bubble::before")).toContain("var(--navigation-accent)");
-    expect(declarations(".credential-feedback-bubble.error")).toContain("var(--danger)");
-    expect(declarations(".credential-item:hover")).toMatch(/border-color:transparent;\s*background:var\(--hover\)/);
-    expect(styles).toContain(".credential-dialog .ui-button--secondary:hover:not(:disabled)");
-    expect(styles).toContain("color:var(--navigation-accent);background:var(--navigation-accent-bg)");
-    expect(styles).not.toContain(".credential-message");
-  });
-
-  it("keeps the quick authentication dialog wider and stable across methods", () => {
-    expect(declarations(".dialog-frame.connection-auth-dialog")).toContain("width:min(470px");
-    expect(declarations(".dialog-frame.connection-auth-dialog")).toContain("height:min(390px");
-    expect(declarations(".connection-auth-dialog .dialog-content")).toContain("overflow:hidden");
-    expect(declarations(".connection-auth-form")).toContain("height:100%");
-    expect(declarations(".connection-auth-form")).toContain("grid-template-rows:auto minmax(0,1fr) auto");
-    expect(declarations(".auth-dialog-actions")).toContain("justify-content:space-between");
-    expect(declarations(".auth-dialog-action-note")).toContain("white-space:nowrap");
-    expect(declarations(".auth-dialog-action-note")).toContain("text-overflow:ellipsis");
-    expect(declarations(".auth-method-content")).toContain("overflow:auto");
-    expect(declarations(".auth-security-hint")).not.toContain("background:");
-    expect(declarations(".auth-password-field input")).toContain("caret-color:var(--focus)");
-    const passwordFocus = declarations(".auth-password-field input:focus,.auth-password-field input:focus-visible");
-    expect(passwordFocus).toContain("outline:2px solid var(--focus)");
-    expect(passwordFocus).toContain("outline-offset:-2px");
-    expect(passwordFocus).toContain("box-shadow:none");
-    expect(passwordFocus).toContain("background:color-mix(in srgb,var(--control-bg) 92%,var(--focus))");
-    expect(declarations(".auth-method-indicator")).toContain("transition:transform 260ms");
-    expect(declarations(".segmented.auth-method-picker button.selected")).toContain("box-shadow:none");
-    expect(declarations('.auth-method-picker[data-active="credential"] .auth-method-indicator')).toContain("translateX(100%)");
-    expect(declarations('.auth-method-picker[data-active="sshAgent"] .auth-method-indicator')).toContain("translateX(200%)");
-    expect(declarations(".auth-method-panel.auth-forward")).toContain("animation:auth-content-forward");
-    expect(declarations(".auth-method-panel.auth-backward")).toContain("animation:auth-content-backward");
-    expect(styles).toContain(".auth-method-panel{transform:none!important;animation:auth-content-fade");
-  });
-
-  it("keeps connection rows dense and gives drag targets and context menus restrained feedback", () => {
-    expect(declarations(".connection-sidebar-toolbar")).toContain("flex:none");
-    expect(declarations(".connection-list")).toContain("overflow:auto");
-    expect(declarations(".connection-item")).toContain("min-height:30px");
-    expect(declarations(".connection-item")).toContain("grid-template-columns:15px minmax(0,1fr)");
-    expect(declarations(".connection-item")).toContain("touch-action:none");
-    expect(declarations(".connection-item-icon")).toContain("place-items:center");
-    expect(lastDeclarations(".connection-item.selected .connection-item-icon")).toContain("color:var(--selection-marker)");
-    expect(declarations(".connection-item-endpoint")).toContain("font-family:");
-    expect(declarations(".connection-item-address")).toContain("text-overflow:ellipsis");
-    expect(declarations(".connection-item-auth")).toContain("flex:none");
-    expect(declarations(".connection-item.selected")).not.toContain("inset 2px 0");
-    expect(declarations(".ui-status-badge")).toContain("min-height:26px");
-    expect(declarations(".password-input-shell")).toContain("position:relative");
-    expect(declarations(".password-visibility-button")).toContain("position:absolute");
-    expect(declarations(".password-visibility-button")).toContain("width:24px");
-    expect(declarations(".connection-group-section")).toContain("margin:0 0 5px");
-    expect(declarations(".connection-group-heading")).toContain("background:#17191c");
-    expect(declarations(".connection-group-heading")).toContain("border:1px solid #292d32");
-    expect(declarations(".connection-group-toggle strong")).toContain("font-weight:700");
-    expect(declarations(".connection-group-heading small")).toContain("border-radius:999px");
-    expect(declarations(".connection-group-toggle:focus-visible")).toContain("outline:2px solid var(--focus)");
-    expect(declarations(".connection-group-heading.drop-target")).toContain("border-color:#5cae9e");
-    expect(declarations(".connection-context-menu")).toContain("position:fixed");
-    expect(declarations(".connection-context-menu")).toContain("animation:connection-menu-in");
-    expect(declarations(".connection-drag-preview")).toContain("position:fixed");
-    expect(declarations(".connection-drag-preview")).toContain("pointer-events:none");
-    expect(styles).toContain("@keyframes connection-menu-in");
-    expect(styles).toContain(".connection-context-menu,.file-context-menu,.network-context-menu,.terminal-context-menu{animation:none}");
-  });
-
-  it("anchors connection save feedback to the button and disables spinner motion when requested", () => {
-    expect(declarations(".connection-save-button")).toContain("position:relative");
-    expect(declarations(".connection-save-button")).toContain("width:88px");
-    expect(declarations(".connection-save-button")).toContain("height:30px");
-    expect(declarations(".connection-save-button")).toContain("align-items:center");
-    expect(declarations(".connection-save-content")).toContain("width:100%");
-    expect(declarations(".connection-save-content")).toContain("align-items:center");
-    expect(declarations(".connection-save-content>span:last-child")).toContain("line-height:1");
-    expect(declarations(".connection-save-content>svg")).toContain("display:block");
-    expect(declarations(".connection-save-spinner")).toContain("animation:connection-save-spin");
-    expect(declarations(".connection-save-button.saving:disabled,.connection-save-button.success:disabled")).toContain("background:var(--primary-action)");
-    expect(declarations(".connection-save-button.saving:disabled,.connection-save-button.success:disabled")).toContain("color:var(--primary-action-contrast)");
-    expect(declarations(".connection-save-button.success .connection-save-content>svg")).toContain("animation:connection-save-success-icon-in");
-    expect(declarations(".connection-save-feedback-bubble")).toContain("position:fixed");
-    expect(declarations(".connection-save-feedback-bubble")).toContain("pointer-events:none");
-    expect(declarations(".connection-save-feedback-bubble::before")).toContain("left:-5px");
-    expect(styles).not.toContain(".connection-save-button.success { border-color:#4f9f8f");
-    expect(styles).toMatch(/prefers-reduced-motion:reduce[\s\S]*\.connection-save-spinner\{animation:none!important\}/);
-  });
-
-  it("keeps the terminal lock inside the workspace stage with opaque accessibility fallbacks", () => {
-    expect(declarations(".dialog-scrim-blocking")).toContain("z-index:1000");
-    expect(declarations(".dialog-scrim-blocking")).toContain("background:#020304e8");
-    expect(declarations(".workspace-stage")).toContain("position:relative");
-    expect(declarations(".workspace-stage-content")).toContain("grid-template-columns:minmax(0,1fr) 62px");
-    expect(declarations(".terminal-lock-scrim")).toContain("position:absolute");
-    expect(declarations(".terminal-lock-scrim")).toContain("inset:0");
-    expect(declarations(".terminal-lock-options")).toContain("display:grid");
-    expect(lastDeclarations(".terminal-lock-options>button:hover:not(:disabled),.terminal-lock-options>button:focus-visible")).toContain("background:var(--navigation-accent-bg)");
-    expect(styles).toContain("color:var(--navigation-accent);background:var(--navigation-accent-bg)");
-    expect(declarations(".terminal-lock-dialog")).toContain("background:#151917fa");
-    expect(declarations(".dialog-action-status")).toContain("height:30px");
-    expect(declarations(".dialog-action-status")).toContain("white-space:nowrap");
-    expect(declarations(".dialog-action-status")).toContain("text-overflow:ellipsis");
-    expect(styles).toContain(".dialog-scrim-blocking{background:var(--canvas)}");
-  });
-
-  it("keeps settings navigation fixed, scrolls only configuration content, and renders a real switch thumb", () => {
-    expect(declarations(".settings-dialog")).toContain("height:min(");
-    expect(declarations(".settings-dialog>.dialog-content")).toContain("flex:1");
-    expect(declarations(".settings-layout")).toContain("grid-template-columns:176px minmax(0,1fr)");
-    expect(declarations(".settings-layout")).toContain("min-height:0");
-    expect(declarations(".settings-layout")).toContain("overflow:hidden");
-    expect(declarations(".settings-content-scroll")).toContain("overflow:auto");
-    expect(declarations(".settings-content-scroll")).toContain("padding:14px 18px");
-    expect(declarations(".settings-general-stack")).toContain("display:grid");
-    expect(declarations(".settings-directory-control")).toContain("grid-template-columns:minmax(0,1fr) auto");
-    expect(declarations(".settings-directory-actions")).toContain("display:flex");
-    expect(declarations(".settings-directory-actions .ui-button")).toContain("height:32px");
-    expect(styles).toContain(".settings-directory-control input{height:32px;margin:0}");
-    expect(declarations(".settings-general-view")).toContain("height:100%");
-    expect(declarations(".settings-general-view")).toContain("min-height:0");
-    expect(declarations(".settings-general-view .settings-general-stack")).toContain("flex:1");
-    expect(declarations(".settings-general-view .settings-general-stack")).toContain("grid-template-rows:auto auto minmax(0,1fr)");
-    expect(declarations(".settings-general-view .settings-path-list")).toContain("grid-template-rows:repeat(3,minmax(38px,1fr))");
-    expect(declarations(".settings-path-row")).toContain("grid-template-columns:minmax(112px,.75fr) minmax(0,1.5fr)");
-    expect(declarations(".settings-path-row")).toContain("min-height:38px");
-    expect(declarations(".settings-path-row code")).toContain("font:");
-    expect(declarations(".settings-feedback-slot")).toContain("height:30px");
-    expect(declarations(".settings-actions")).toContain("min-height:49px");
-    expect(declarations(".settings-storage-note")).toContain("justify-content:center");
-    expect(declarations(".settings-storage-note")).toContain("text-align:center");
-    expect(styles).toMatch(/@media \(max-width:700px\)\{[^\n]*\.settings-path-row\{grid-template-columns:minmax\(0,1fr\)/);
-    expect(declarations(".settings-actions")).toContain("flex:none");
-    expect(declarations(".settings-switch-input")).toContain("position:absolute");
-    expect(declarations(".settings-switch-input")).toContain("opacity:0");
-    expect(declarations(".settings-switch")).toContain("margin:0");
-    expect(declarations(".settings-switch-input:checked+.settings-switch-track")).toContain("background:var(--accent-bg)");
-    expect(declarations(".settings-switch-thumb")).toContain("border-radius:50%");
-    expect(declarations(".settings-row .settings-timeout-control")).toContain("display:grid");
-    expect(declarations(".settings-row .settings-timeout-control")).toContain("height:26px");
-    expect(declarations(".settings-row .settings-timeout-control")).toContain("grid-template-columns:82px 34px");
-    expect(declarations(".settings-row .settings-timeout-control select")).toContain("width:82px");
-    expect(declarations(".settings-row .settings-timeout-control select")).toContain("height:26px");
-    expect(declarations(".settings-row .settings-timeout-control select")).toContain("margin:0");
-    expect(styles).not.toContain('.settings-row input[type="checkbox"]::after');
   });
 
   it("keeps file preview controls fixed and assigns scrolling to the editor or preview stage", () => {
@@ -931,8 +542,6 @@ describe("application layout styles", () => {
     expect(lastDeclarations(".file-row[data-selected]")).toContain("box-shadow:inset 0 0 0 1px var(--file-selection-marker)");
     expect(lastDeclarations(".file-row[data-selected] .file-name")).toContain("color:var(--file-selection-foreground)");
     expect(lastDeclarations(".file-row[data-selected] .file-name small,.file-row[data-selected]>span:not(:first-child)")).toContain("color:var(--file-selection-secondary-foreground)");
-    expect(defaultCapability.permissions).toContain("clipboard-manager:allow-write-image");
-    expect(defaultCapability.permissions).not.toContain("clipboard-manager:allow-read-image");
   });
 
   it("keeps path editing inline and anchors refresh to the far edge", () => {
@@ -999,14 +608,6 @@ describe("application layout styles", () => {
     expect(declarations(".file-upload-drop-overlay")).toContain("position:absolute");
     expect(declarations(".file-upload-drop-overlay")).toContain("pointer-events:none");
     expect(declarations(".file-upload-drop-overlay")).toContain("border:1px dashed");
-  });
-
-  it("assigns about-page scrolling to its content stage and preserves reduced motion", () => {
-    expect(declarations(".about-dialog .dialog-content")).toContain("display:flex");
-    expect(declarations(".about-dialog .dialog-content")).toContain("overflow:hidden");
-    expect(declarations(".about-page")).toContain("min-height:0");
-    expect(declarations(".about-page")).toContain("overflow:auto");
-    expect(styles).toContain("@media(prefers-reduced-motion:reduce){.about-dialog *");
   });
 
   it("uses a narrow terminal-themed scrollbar with animated visibility", () => {

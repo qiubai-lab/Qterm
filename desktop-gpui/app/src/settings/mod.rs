@@ -256,7 +256,8 @@ impl Workbench {
         };
         let default_root = local
             .then(|| {
-                Desktop::default_root()
+                crate::PROFILE
+                    .default_root()
                     .ok()
                     .map(|p| p.display().to_string())
             })

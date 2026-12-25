@@ -1,13 +1,9 @@
-import { isServer } from "../lib/runtime/environment";
-import { releaseRetainedBlock } from "@qterm/services/runtimeSessions";
-import { hasWorkspaceRuntime } from "../lib/runtime/environment";
 import { useCallback, type Dispatch } from "react";
 
 import { closeLocalSession, connectLocalSession, resizeLocalSession, writeLocalSession, type LocalSessionEvent } from "@qterm/services/localSessions";
 import { acceptHostKey, closeSession, rejectHostKey, resizeSession, writeSession, type SessionEvent, type TerminalSizeInput } from "@qterm/services/sessions";
 import { completeConnectionProgress, connectionProgressFromRouteEvent, failConnectionProgress } from "./connectionProgress";
 import { findLeaf } from "./layout";
-import { resolveRetainedSession } from "./retainedSessionRecovery";
 import { useRemoteTerminalConnection } from "./useRemoteTerminalConnection";
 import { createId, type SplitDirection } from "./model";
 import type { WorkspaceAction } from "./reducer";
@@ -98,7 +94,6 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
     deleteFailureHandlers(connectionFailureHandlers.current, `terminal:${blockId}:`);
     const sessionId = activeLocalSessionId ?? runtime?.sessionId;
     updateRuntime(blockId, () => defaultRuntime);
-    if (!sessionId && isServer) await releaseRetainedBlock(blockId);
     if (sessionId) {
       try {
         if (activeLocalSessionId || runtime?.kind === "local") await closeLocalSession(sessionId);
@@ -131,7 +126,7 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
   }, [documentRef]);
 
   const startLocalBlock = useCallback(async (blockId: string, columns: number, rows: number, osc7Enabled: boolean) => {
-    if (!hasWorkspaceRuntime() || startingLocal.current.has(blockId)) return;
+    if (startingLocal.current.has(blockId)) return;
     if (!connectionIntentAllows(connectionTargetIntents.current, "terminal", blockId, null)) return;
     const current = runtimesRef.current[blockId];
     if (current?.kind === "local" && current.sessionId) return;
@@ -146,11 +141,6 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
     updateRuntime(blockId, () => ({ ...defaultRuntime, kind: "local", status: "connecting" }));
     let startedSessionId: string | null = null;
     try {
-      if (isServer) {
-        const recovery = await resolveRetainedSession(blockId, "local", null, () => isCurrentEpoch(blockId, epoch));
-        if (recovery.action === "cancel") return;
-        // /local/sessions reattaches the existing process using the stable block key.
-      }
       const connection = await connectLocalSession(
         columns,
         rows,
@@ -166,7 +156,6 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
         (data, consumed) => { if (isCurrentEpoch(blockId, epoch)) deliverTerminalOutput(blockId, epoch, data, consumed); else consumed?.(); },
         osc7Enabled,
         pendingInitialDirectories.current.get(blockId) ?? (osc7Enabled ? terminalRestoreDirectory(blockId, null) : undefined),
-        ...(isServer ? [blockId] : []),
       );
       const { sessionId } = connection;
       startedSessionId = sessionId;
@@ -201,7 +190,7 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
     }
   }, [activeLocalSessions, clearBlockBuffer, closeCurrentSession, connectionTargetIntents, deliverTerminalOutput, finishedEpochs, isCurrentEpoch, nextEpoch, pendingInitialDirectories, pendingLocalInput, pendingTerminalOutput, runtimesRef, startingLocal, terminalRestoreDirectory, updateRuntime]);
 
-  const { connectBlock, restoreTerminalBlock } = useRemoteTerminalConnection(state, {
+  const { connectBlock } = useRemoteTerminalConnection(state, {
     closeCurrentSession, clearBlockBuffer, terminalRestoreDirectory, onSessionEvent, deliverTerminalOutput,
   });
 
@@ -221,7 +210,6 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
   const writeBlock = useCallback(async (blockId: string, data: Uint8Array) => {
     const pending = pendingLocalInput.current.get(blockId);
     if (pending) {
-      if (isServer) return;
       if (pending.reduce((size, chunk) => size + chunk.byteLength, 0) + data.byteLength <= 64 * 1024) pending.push(data);
       return;
     }
@@ -295,7 +283,7 @@ export function useTerminalWorkspaceController(state: WorkspaceRuntimeState, dis
   }, [dispatch, pendingInitialDirectories, runtimesRef, setRuntimes]);
 
   return {
-    restoreTerminalBlock, registerWriter, clearBlockBuffer, setBlockCwd, clearTerminalOsc7State, splitTerminalBlock,
+    registerWriter, clearBlockBuffer, setBlockCwd, clearTerminalOsc7State, splitTerminalBlock,
     startLocalBlock, restartLocalBlock, selectBlockTarget, connectBlock, disconnectBlock, writeBlock, resizeBlock,
     acceptBlockHostKey, rejectBlockHostKey, closeCurrentSession,
   };

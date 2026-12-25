@@ -7,7 +7,7 @@ mod key_generation;
 pub(crate) use key_generation::KeyAlgorithmPicker;
 mod view;
 
-use crate::{dialogs::Dialog, workbench::Workbench};
+use crate::{dialogs::Dialog, ui::ReadOnlyText, workbench::Workbench};
 use editor::{CredentialManager, CredentialView, PrivateKeyDraft, VaultMode};
 use gpui::{ClipboardItem, Context};
 use qterm_core::domain::auth::SecretText;
@@ -312,14 +312,16 @@ impl Workbench {
                     .dialogs
                     .last_mut()
                     .and_then(|d| d.credential_manager.as_mut())
-                    .filter(|m| m.instance == instance)
+                    .filter(|m| {
+                        m.instance == instance && m.public_key_loading.as_ref() == Some(&id)
+                    })
                 else {
                     return;
                 };
                 m.public_key_loading = None;
                 match result {
                     Ok(Outcome::Copied(public)) => {
-                        m.public_key = Some((id, public.expose().to_owned()));
+                        m.public_key = Some((id, ReadOnlyText::new(public.expose().to_owned())));
                     }
                     Err(err) => m.feedback = Some((err, true)),
                     _ => {}
@@ -327,6 +329,29 @@ impl Workbench {
                 cx.notify();
             },
         );
+    }
+
+    pub(crate) fn copy_public_key(&mut self, selection_only: bool, cx: &mut Context<Self>) {
+        let Some(key) = self
+            .dialogs
+            .last()
+            .and_then(|d| d.credential_manager.as_ref())
+            .and_then(CredentialManager::current_public_key)
+        else {
+            return;
+        };
+        let (value, feedback) = if selection_only {
+            let Some(text) = key.selected_text() else {
+                return;
+            };
+            (text, "已复制选中内容")
+        } else {
+            (key.value(), "已复制完整公钥")
+        };
+        if !self.smoke {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+        }
+        self.set_credential_feedback(feedback, false, cx);
     }
 
     pub(crate) fn copy_credential_secret(

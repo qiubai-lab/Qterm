@@ -1,4 +1,4 @@
-import type { FileEntry } from "../lib/tauri/files";
+import type { FileEntry } from "@qterm/services/files";
 import { editorLanguageForFileName, type EditorLanguage } from "../editor/editorLanguage";
 
 export type PreviewKind = EditorLanguage | "image";

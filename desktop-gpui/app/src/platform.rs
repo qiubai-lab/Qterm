@@ -1,5 +1,7 @@
 //! Native panels are asynchronous. Invalidate their results whenever focus
 //! moves to another environment or the current workbench has been locked.
+#[cfg(all(qterm_dev, target_os = "macos"))]
+pub mod dev_bundle;
 pub mod display;
 pub mod window;
 use crate::workbench::Workbench;

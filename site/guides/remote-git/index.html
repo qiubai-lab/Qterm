@@ -19,7 +19,7 @@
 <p>连接 SSH 终端，切换到项目目录。通过终端打开 Git Block；OSC 7 正常上报目录时会使用当前路径，也可通过目录选择器定位本机或已连接服务器的仓库。</p><p>先检查面板的连接目标、仓库目录和分支。项目需要已经是 Git 仓库，服务器上需要可用的 Git；工作区中的不同面板可以拥有独立目标。</p>
 </section>
 <section id="diff"><h2>2. 区分工作区与暂存区</h2>
-<p>工作区包含未暂存修改，暂存区是下一次提交的候选内容。选择文件查看对应差异，并排比较增删内容。先检查 Agent 是否改了无关文件或生成了不应提交的产物。</p><figure><a href="%BASE_URL%screenshots/git-diff.png"><img src="/screenshots/git-diff.png" alt="Git 差异预览比较暂存区和工作区内容" width="1165" height="709" loading="lazy" /></a><figcaption>桌面端实拍：左右对照代码修改。</figcaption></figure>
+<p>工作区包含未暂存修改，暂存区是下一次提交的候选内容。选择文件查看对应差异，并排比较增删内容。先检查 Agent 是否改了无关文件或生成了不应提交的产物。</p><figure><a href="%BASE_URL%screenshots/git-diff.png"><img src="/screenshots/git-diff.png" alt="Git 差异预览比较暂存区和工作区内容" width="1165" height="709" loading="lazy" /></a><figcaption>早期桌面版实拍 · 左右对照代码修改。</figcaption></figure>
 </section>
 <section id="commit"><h2>3. 测试、选择性暂存与提交</h2>
 <p>在远程终端执行项目要求的测试。回到 Git 面板逐文件或多选暂存需要提交的改动；错误加入的文件可以取消暂存。填写能说明改动目的的提交信息，检查已暂存列表，再提交。</p><p>提交前需在远程环境配置好 Git 作者身份。不要将“丢弃更改”当作取消暂存：丢弃会影响文件内容，应仔细阅读确认提示。</p>

@@ -1,54 +1,30 @@
-import { useDesktopHost } from "../remoteRuntime/desktop/context";
-import { registerRuntimeFlush } from "../remoteRuntime/switchGuard";
 import { useWorkbenchActive } from "./workbenchActivity";
-import { CONFIGURATION_MERGED } from "@qterm/services/configurationMerge";
-import { hasWorkspaceRuntime, isServer } from "../lib/runtime/environment";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
+import { useCallback, useEffect, useState, type Dispatch } from "react";
 
 import { listProfileGroups, listProfiles, type ConnectionProfile, type ProfileGroup } from "@qterm/services/profiles";
-import { loadWorkspaces, saveWorkspaces } from "@qterm/services/workspaces";
-import { registerCurrentWindowCloseFlush } from "../lib/tauri/window";
-import type { WorkspaceDocument } from "./model";
+import { loadWorkspaces } from "@qterm/services/workspaces";
 import type { WorkspaceAction } from "./reducer";
 import { workspaceErrorMessage } from "./workspaceRuntime";
-import { createWorkspaceSaveQueue } from "./workspaceSaveQueue";
 
-export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: Dispatch<WorkspaceAction>) {
-  const host = useDesktopHost();
+export function useWorkspacePersistence(dispatch: Dispatch<WorkspaceAction>) {
   const active = useWorkbenchActive();
-  const [hydrated, setHydrated] = useState(() => !hasWorkspaceRuntime());
-  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [hydrated, setHydrated] = useState(false);
   const [profiles, setProfiles] = useState<ConnectionProfile[]>([]);
   const [profileGroups, setProfileGroups] = useState<ProfileGroup[]>([]);
   const [storageNotice, setStorageNotice] = useState("");
-  const [save] = useState(() => createWorkspaceSaveQueue(saveWorkspaces));
-  const documentRef = useRef(document);
-  const previousScheduled = useRef<WorkspaceDocument | null>(null);
-  useLayoutEffect(() => {
-    documentRef.current = document;
-  }, [document]);
   const refreshProfiles = useCallback(async () => {
-    if (!active || !hasWorkspaceRuntime()) return;
+    if (!active) return;
     const [items, groups] = await Promise.all([listProfiles(), listProfileGroups()]);
     setProfiles(items);
     setProfileGroups(groups);
   }, [active]);
 
   useEffect(() => {
-    const refresh = () => { void refreshProfiles().catch(() => setStorageNotice("配置已合并，但列表刷新失败，请重新打开应用")); };
-    window.addEventListener(CONFIGURATION_MERGED, refresh);
-    return () => window.removeEventListener(CONFIGURATION_MERGED, refresh);
-  }, [refreshProfiles]);
-
-  useEffect(() => {
-    if (!active || hydrated || !hasWorkspaceRuntime()) return;
+    if (!active || hydrated) return;
     let live = true;
-    let retry: ReturnType<typeof setTimeout> | undefined;
     void Promise.all([loadWorkspaces(), listProfiles(), listProfileGroups()]).then(
       ([stored, items, groups]) => {
         if (!live) return;
-        if (loadAttempt) setStorageNotice("");
-        save.restored(stored);
         if (stored) dispatch({ type: "hydrate", document: stored });
         setProfiles(items);
         setProfileGroups(groups);
@@ -56,57 +32,12 @@ export function useWorkspacePersistence(document: WorkspaceDocument, dispatch: D
       },
       (error: unknown) => {
         if (!live) return;
-        if (isServer) {
-          setStorageNotice(`无法读取服务器工作区，正在重试：${workspaceErrorMessage(error)}`);
-          retry = setTimeout(() => setLoadAttempt(attempt => attempt + 1), 3000);
-        } else {
-          setStorageNotice(`无法读取本地工作区：${workspaceErrorMessage(error)}`);
-          setHydrated(true);
-        }
+        setStorageNotice(`无法读取演示工作区：${workspaceErrorMessage(error)}`);
+        setHydrated(true);
       },
     );
-    return () => { live = false; clearTimeout(retry); };
-  }, [active, hydrated, dispatch, loadAttempt, save]);
-
-  const flush = useCallback(async () => {
-    if (!active) return;
-    await save(documentRef.current).catch((error: unknown) => {
-      setStorageNotice(`无法保存工作区：${workspaceErrorMessage(error)}`);
-    });
-  }, [active, save]);
-
-  useEffect(() => {
-    if (!hydrated || !hasWorkspaceRuntime()) return;
-    let timer: number;
-    const selectionOnly = previousScheduled.current?.workspaces === document.workspaces;
-    previousScheduled.current = document;
-    const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void flush(); }, isServer && !selectionOnly ? 0 : 180); };
-    schedule();
-    return () => { window.clearTimeout(timer); };
-  }, [document, hydrated, flush]);
-
-  useEffect(() => {
-    if (!hydrated || !hasWorkspaceRuntime()) return;
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    void registerCurrentWindowCloseFlush(async () => { await Promise.all([flush(), host?.flushAll()]); }).then((unlisten) => {
-      if (disposed) unlisten();
-      else stop = unlisten;
-    });
-    return () => {
-      disposed = true;
-      stop?.();
-    };
-  }, [hydrated, flush, host]);
-
-  useEffect(() => registerRuntimeFlush(async () => {
-    if (!hydrated) return;
-    if (!active) {
-      if (isServer && !save.confirmed(documentRef.current)) throw new Error("工作区布局尚未同步，请恢复连接并解锁后再试");
-      return;
-    }
-    await save(documentRef.current);
-  }), [hydrated, active, save]);
+    return () => { live = false; };
+  }, [active, hydrated, dispatch]);
 
   const dismissStorageNotice = useCallback(() => setStorageNotice(""), []);
 

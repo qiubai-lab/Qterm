@@ -5,6 +5,7 @@ import importlib.util
 import io
 from pathlib import Path
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -55,6 +56,40 @@ def linux_package(directory, *flags):
 
 
 class SigningTest(unittest.TestCase):
+    def test_macos_uses_reviewed_icon_files_without_invoking_asset_compiler(self):
+        module = packager()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            binary = root / "qterm-desktop"
+            binary.write_bytes(b"test")
+            with patch.object(module, "command") as command, patch.object(signing, "sign_macos"):
+                contents = module.mac_app(root, binary, "0.0.1", options()).parents[1]
+            command.assert_called_once_with("plutil", "-lint", contents / "Info.plist")
+            info = plistlib.loads((contents / "Info.plist").read_bytes())
+            self.assertEqual(info["CFBundleIconName"], "Qterm")
+            self.assertEqual(info["CFBundleIconFile"], "Qterm.icns")
+            for name in ("Qterm.icns", "Assets.car"):
+                self.assertEqual(digest(contents / "Resources" / name),
+                                 digest(module.ICONS / "macos" / name))
+
+    def test_macos_rejects_missing_modified_or_stale_icons_without_fallback(self):
+        from gpui_macos_icon import copy_icon
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            icons = root / "icons"
+            shutil.copytree(packager().ICONS, icons)
+            for path in (icons / "macos/Assets.car", icons / "macos/Qterm.icns",
+                         icons / "macos.icon.json", icons / "icon-source.png"):
+                with self.subTest(name=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(b"changed")
+                    with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                        copy_icon(icons, root)
+                    path.write_bytes(original)
+            (icons / "macos/Assets.car").unlink()
+            with self.assertRaises(FileNotFoundError):
+                copy_icon(icons, root)
+
     def test_unsigned_cli_uses_preview_only_and_failure_does_not_replace_previous_package(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

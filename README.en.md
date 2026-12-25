@@ -1,17 +1,17 @@
 <div align="center">
-  <img src="src-tauri/icons/icon.png" width="128" height="128" alt="Qterm icon">
+  <img src="desktop-gpui/app/assets/icons/icon.png" width="128" height="128" alt="Qterm icon">
   <h1>Qterm</h1>
   <p>An open-source SSH workspace for remote AI development</p>
   <p><a href="README.md">简体中文</a> · English</p>
   <p>
     <a href="https://github.com/qiubai-lab/Qterm/releases/latest"><img src="https://img.shields.io/github/v/release/qiubai-lab/Qterm?logo=github" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/qiubai-lab/Qterm" alt="License"></a>
-    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows and Linux">
+    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20(source)-lightgrey" alt="macOS, Windows and Linux">
   </p>
   <p><a href="https://qiubai-lab.github.io/Qterm/en/">Website</a> · <a href="https://qiubai-lab.github.io/Qterm/demo/">Live demo</a> · <a href="https://qiubai-lab.github.io/Qterm/en/download/">Install</a></p>
 </div>
 
-## Workspace preview
+## Browser demo preview
 
 ![Qterm workspace with terminal, file, Git and network panels](site/public/screenshots/workspace.png)
 
@@ -43,35 +43,9 @@ Run Claude Code, Codex or another CLI agent on your SSH server. Qterm does **not
 
 New GPUI builds target Apple Silicon Macs (ZIP) and Windows x64 (ZIP and MSI). Look for `Qterm-GPUI-` assets on [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases). For branch builds, see the [workflow guide](docs/release.md) (Chinese).
 
-The Homebrew, DMG, NSIS and Linux desktop instructions below apply to older Tauri releases.
+Verify the matching `.sha256` file before opening the package. The default macOS preview is ad hoc signed and unnotarized. Windows builds are unsigned by default. Build from source for Intel Macs or Linux.
 
-### macOS
-
-The project-maintained Homebrew tap supports Apple Silicon and Intel:
-
-```sh
-brew tap qiubai-lab/tap
-# One-time trust step for Homebrew 6.0+; skip on older versions.
-brew trust qiubai-lab/tap
-brew install --cask qterm
-```
-
-The app is not currently notarized by Apple. The cask removes Qterm’s quarantine attribute during installation; review the [tap](https://github.com/qiubai-lab/homebrew-tap) before trusting it. For manual DMG installation and first-launch troubleshooting, see the [Chinese README](README.md#macos).
-
-Update with:
-
-```sh
-brew update
-brew upgrade --cask qterm
-```
-
-### Windows and Linux
-
-Choose an x64 `.msi` or NSIS `.exe` installer for Windows. On Linux, use `.deb`, `.rpm`, or an `.AppImage` with executable permission.
-
-### Native desktop candidate
-
-Run `cargo run --locked -p qterm-desktop` from [desktop-gpui](desktop-gpui/README.md). The GPUI candidate uses its own Rust toolchain and configuration directory (`~/.qterm-gpui`). It connects to local shells, SSH hosts and Qterm Server without a WebView. Legacy browser panels appear as removable placeholders. Test migration on a copy.
+The packaged GPUI preview uses `~/.qterm-gpui` by default. To test an upgrade, close the old client, back up its data and point `--config-dir` at an independent copy using an absolute path. Verify host fingerprints, credentials and workspaces before switching. Legacy browser panels appear as removable placeholders. See the [desktop guide](desktop-gpui/README.md) for shortcuts and rollback instructions (Chinese).
 
 ### Self-hosted API server
 
@@ -85,16 +59,11 @@ OSC 7 integration installs temporary session hooks without editing shell startup
 
 ## Development and contributions
 
-Qterm is built with Tauri 2, React, TypeScript and Rust.
+Follow the [development guide](docs/DEVELOPMENT.md) for platform prerequisites. Run `make dev` or `mise run dev` from the repository root to start Qterm Dev with its own `~/.qterm-gpui-dev` profile. Use `make build` to compile the development binary and `make package` to package a release build. Alternatively, run `cargo run --locked -p qterm-desktop` from `desktop-gpui/` with the pinned toolchain. Native builds need no Node.js dependencies.
 
-Use the pinned toolchain and platform prerequisites in the [development guide](docs/DEVELOPMENT.md):
+On macOS, run `make install-local` to build and install or update `/Applications/Qterm GPUI.app` from source. The original `Qterm.app` and existing profiles stay in place.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm tauri dev
-```
-
-`pnpm dev` starts only the browser frontend and does not provide native SSH/SFTP IPC. `pnpm dev:demo` starts the simulated demo. Run `pnpm check` for frontend verification; see [AGENTS.md](AGENTS.md) for backend checks and contribution conventions.
+The website and simulated demo use React, TypeScript, Vite and xterm.js. Run `pnpm install --frozen-lockfile` followed by `pnpm dev:demo`. Use `pnpm check` for frontend and site tests or `make check` to include both Rust workspaces. See [AGENTS.md](AGENTS.md) for contribution conventions.
 
 Issues, documentation improvements and pull requests are welcome. Include regression coverage for authentication, host keys, persistence, layouts and transfers. Attach screenshots or recordings for UI changes.
 

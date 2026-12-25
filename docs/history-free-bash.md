@@ -30,8 +30,8 @@ SSH 和本地 Unix PTY 复用启动策略。Bash process substitution 提供一�
 真实 Bash/PTY 测试使用临时 HOME、预置历史和测试可执行文件，不访问真实账户历史：
 
 ```sh
-cd src-tauri
-QTERM_TEST_BASH=/bin/bash cargo test history_free_live -- --ignored
+cd crates
+QTERM_TEST_BASH=/bin/bash cargo test --locked -p qterm-core history_free_live -- --ignored
 ```
 
 Windows 开发环境可设置 `QTERM_TEST_BASH` 为 Git Bash 的 `bash.exe`，测试远程命令生成策略；这不表示支持 Windows 本地无历史终端。

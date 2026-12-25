@@ -10,7 +10,7 @@ vi.mock("@codemirror/merge", () => ({
   },
 }));
 
-import type { GitConflictVersion } from "../../lib/tauri/git";
+import type { GitConflictVersion } from "@qterm/services/git";
 import { GitConflictInputComparison } from "./GitConflictInputComparison";
 
 afterEach(() => {

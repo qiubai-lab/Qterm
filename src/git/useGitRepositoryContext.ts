@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 import { buildGitRepositoryTree, gitRepositoryParentPath, type GitRepositoryTreeNode } from "./gitRepositoryContext";
 import { gitSnapshotsPresentSameState } from "./gitSnapshot";
 

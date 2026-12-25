@@ -612,7 +612,7 @@ impl Workbench {
         self.show(dialog, cx)
     }
 
-    pub fn rename_tab(&mut self, id: String, cx: &mut Context<Self>) {
+    pub fn rename_tab(&mut self, id: String, select_all: bool, cx: &mut Context<Self>) {
         if self.env.locked || !self.dialogs.is_empty() {
             return;
         }
@@ -620,7 +620,10 @@ impl Workbench {
             return;
         };
         let mut field = Field::new("工作区名称", w.name.clone(), false);
-        field.anchor = 0;
+        if select_all {
+            field.anchor = 0;
+        }
+        self.last_input = Instant::now();
         self.marked.abandon();
         self.cancel_pointer();
         self.report_focus(false);

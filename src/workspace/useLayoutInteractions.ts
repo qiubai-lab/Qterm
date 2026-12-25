@@ -9,7 +9,7 @@ export interface LayoutDrag {
   sourceId: string; targetId: string | null; position: DropPosition | null; x: number; y: number;
 }
 
-/** Hit-test workspace geometry, including native webviews which are outside the DOM hit-test tree. */
+/** Use layout geometry so the drag overlay cannot intercept hit testing. */
 export function layoutDropTarget(geometry: LayoutGeometry, surface: DOMRect, sourceId: string, x: number, y: number) {
   for (const { node, bounds } of geometry.leaves) {
     const rect = resolveLayoutBounds(bounds, surface.width, surface.height);

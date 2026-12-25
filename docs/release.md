@@ -8,7 +8,7 @@
 | 同上 | Windows x64 | `Qterm-GPUI-<版本>-windows-x64.zip` 和同名 `.msi` |
 | [Remote API server](../.github/workflows/server.yml) | Linux AMD64 | `ghcr.io/qiubai-lab/qterm` |
 
-桌面每份产物附带同名 `.sha256`。不再构建 Tauri、Intel Mac 或 Linux 桌面包。旧版安装包仍可从历史 Release 下载。官网和演示由[独立站点工作流](browser-demo.md#github-pages-发布)维护。
+桌面每份产物附带同名 `.sha256`。当前工作流不发布 Intel Mac 或 Linux 桌面包，这两个平台可[从源码构建](../desktop-gpui/README.md#从源码运行)。早期 Tauri 安装包保留在[历史 Release](https://github.com/qiubai-lab/Qterm/releases) 中。官网和演示由[独立站点工作流](browser-demo.md#github-pages-发布)维护。
 
 ## 先在分支上验证
 
@@ -35,7 +35,7 @@ gh run watch RUN_ID --exit-status
 | 原生桌面、打包脚本和图标 | PR 和 `dev` 运行双平台检查 | 同样检查 |
 | 服务端、Dockerfile 和 Compose | PR、`dev` 和 `dev-webruntime` 验证服务 | 验证服务、构建并验收镜像，成功后发布 |
 | 共享 `crates/` | 同时触发适用的桌面与服务端检查 | 同时执行上述两项 |
-| 站点、共享前端和相关配置 | 面向 `main` 的 PR 验证站点 | 验证并发布 Pages |
+| 官网、浏览器演示和相关配置 | 面向 `main` 的 PR 验证站点 | 验证并发布 Pages |
 
 每条工作流的 YAML 改动也会触发对应检查。普通桌面检查包含格式、Clippy、工作区测试、原生 API 与远程会话集成测试。依赖审计覆盖 `desktop-gpui/Cargo.lock` 和 `crates/Cargo.lock`。只有手动运行和版本标签需要额外编译桌面 release 包。
 
@@ -48,6 +48,12 @@ gh run watch RUN_ID --exit-status
 本地打包从仓库根目录运行 `python scripts/package-gpui.py --verify-window`。Windows 安装包需要 WiX 3，可加 `--msi`。默认包位于 `desktop-gpui/target/candidates/`。macOS 使用临时签名，未经公证。Windows 默认未签名。参见[签名与公证](gpui-signing.md)和[安装及回退](../desktop-gpui/README.md)。
 
 旧 Homebrew cask 面向早期 DMG。切换该渠道前需要适配 ZIP 内的应用路径和校验值，流水线不会自动修改 tap。
+
+### macOS 安装版图标
+
+CI、`make package` 和 `make install-local` 从 [macos 目录](../desktop-gpui/app/assets/icons/macos/) 复制同一份 `Assets.car` 和 `Qterm.icns`。打包时核对源文件和成品的 SHA-256，缺失或不匹配就停止，避免因构建机的 SDK 版本不同而退回带白边的图标。
+
+只有修改 `desktop-gpui/app/assets/icons/` 下的 `icon-source.png` 或 `macos.icon.json` 时才需重新生成图标。在安装了 Xcode 26 或更新版本的 Mac 上运行 `python3 scripts/gpui_macos_icon.py --rebuild`，再用 `make install-local` 检查 Finder 和 Dock 中的显示效果。确认后将源文件、两份成品和 `macos/sha256.json` 一起提交。
 
 ## 发布 API 镜像
 

@@ -1,293 +1,115 @@
 # Qterm 开发指引
 
-本文面向希望在本地运行、测试、构建或参与 Qterm 开发的贡献者。产品介绍与使用入口见项目根目录的 [README](../README.md)。
+## 选择工作区
 
-## 项目结构
+| 目标 | 目录和工具链 | 本地入口 |
+| --- | --- | --- |
+| GPUI 原生桌面 | `desktop-gpui/`，Rust 1.100.1 | `make dev` 或 `mise run dev` |
+| API 与共享 Rust 库 | `crates/`，Rust 1.97.1 | `make dev-server` |
+| 官网与模拟演示 | `site/`、`src/`，Node.js 22 或 24，pnpm 11.0.8 | `pnpm dev` 或 `pnpm dev:demo` |
 
-- `desktop-gpui/` 是独立 Cargo 工作区。`app/src/` 管窗口、面板、输入与界面，`runtime/src/` 管会话、文件、Git、账户和配置，`clipboard/` 是桌面剪贴板适配。`xim/` 与[局部 X11 客户端适配](../desktop-gpui/vendor/zed-xim/README.md)处理输入法握手、焦点切换与上下文回收。
-- `crates/qterm-core/` 保留 `domain → application → ports` 的业务与端口边界，`infrastructure/` 实现 SSH、本地 PTY、Git 和持久化。`qterm-protocol` 保存共享 DTO，`qterm-terminal` 提供不依赖图形框架的终端引擎，`qterm-client` 直连服务器，`qterm-server` 只提供 API 与健康检查。
-- `src/` 和 `src-tauri/src/` 维护 Tauri 兼容桌面。`src/server/` 与 `src/remoteRuntime/` 仍服务于兼容桌面，官网 Demo 继续使用模拟服务。不再构建服务器网页。
-- `docs/qb-spec/`：产品目标、架构决策、任务规格与实施计划。
+根目录的 Makefile 需要 POSIX shell。下文中的 Make 和 Python 命令均从仓库根目录运行。直接执行 Cargo 时请先进入对应工作区，包括 Windows PowerShell，以便 rustup 按各自的 `rust-toolchain.toml` 选择版本。若外部环境设置了 `RUSTUP_TOOLCHAIN`，先用 `rustup show active-toolchain` 和 `rustc -V` 核对版本。
 
-前端测试与被测模块放在一起，命名为 `*.test.ts` 或 `*.test.tsx`；Rust 测试通常位于对应模块内。
+## 桌面开发
 
-## 原生桌面与远程 API
+桌面使用 Rust 和 GPUI，构建与运行无需 Node.js。`app/src/` 负责窗口、布局、面板和输入，`runtime/src/` 负责会话、传输、账户和配置。`clipboard/` 和 `xim/` 提供平台适配。桌面图标与字体位于 `desktop-gpui/app/assets/`。
 
-使用 mise 时，在仓库根目录运行 `mise run dev-gpui` 启动原生客户端。运行 `mise run dev-gpui -- --smoke` 可执行窗口冒烟测试。
+- macOS 上安装 Xcode 和 Metal 编译工具，可用 `xcrun -sdk macosx metal --version` 检查。
+- Windows 上安装 MSVC C++ 桌面开发工具和 Windows SDK。生成 MSI 另需 WiX 3。
+- Linux 上需要 C/C++ 构建工具、pkg-config、图形与字体相关开发库。运行窗口需要可用的 X11 或 Wayland 会话、GPU 驱动与系统字体。详见[桌面运行说明](../desktop-gpui/README.md)。
 
-原生桌面使用 `desktop-gpui/rust-toolchain.toml` 固定的 Rust 1.100.1。根目录和 `crates/` 使用 1.97.1。请在相应目录运行 Cargo 以便 rustup 选择版本。原生运行与服务构建都不要求安装 Node.js。详见 [GPUI 平台依赖](../desktop-gpui/README.md) 和 [API 服务配置](server-runtime.md)。
+在仓库根目录运行 `make dev` 或 `mise run dev` 启动 Qterm Dev。`make dev-gpui` 和 `mise run dev-gpui` 仍可用。`make build` 编译开发版，`make package`（或 `make package-gpui`）打包发布版。直接用 Cargo 时请先切到桌面工作区。
 
 ```sh
-make dev-gpui
-make check-gpui
-make check-server
-make package-gpui ARGS=--verify-window
-make package-server
+cd desktop-gpui
+cargo run --locked -p qterm-desktop
+cargo run --locked -p qterm-desktop -- --smoke
+cargo test --locked -p qterm-desktop --bin qterm-desktop
 ```
 
-在 Windows PowerShell 也可进入 `desktop-gpui/`，运行 `cargo run --locked -p qterm-desktop -- --smoke`。Windows 输入法改动可另跑[原生 IMM 合成与定位测试](qb-spec/evidence/QB-20261224-gpui-terminal/reproduce.md#windows-输入法)。回到根目录运行 `python scripts/test-gpui-migration.py` 做旧版往返测试，需要能从本地 Git 访问基线提交。
+### 在 macOS 上从源码安装
 
-在 Linux 上用 `python scripts/test-gpui-x11.py` 启动隔离的 Xvfb 和 D-Bus，检查系统剪贴板和通知请求。加 `--pinyin` 会启动临时 Fcitx5 进程，验证预编辑、候选位置、确认与取消。`--xim-stress 65` 另验快速启动和窗口切换。Linux 的 `python scripts/test-gpui-picker.py` 验证 GTK 保存框取消和门户缺失时的草稿恢复。`scripts/test-gpui-linux.py` 对已生成的归档做 XDG 安装和回退测试。
+准备好上面的 Rust、Xcode 和 Metal 工具后，在仓库根目录运行 `make install-local`。此命令支持 Xcode 自带的 Python 3.9，也可以通过 `PYTHON` 指定新版解释器。无需安装前端依赖或提供开发者证书。
 
-在有 Microsoft Edit 的 Windows 机器上，可用 `QTERM_SMOKE_SCENE=tui` 运行上面的窗口测试，验证 ConPTY 缩放、保存和返回命令行。Windows 可用 `python scripts/package-gpui.py --msi --verify-window` 生成和比对安装包，不执行安装。更多复测命令见 [GPUI 与纯 API 验收](qb-spec/evidence/QB-20261224-gpui-terminal/reproduce.md)。使用临时配置做窗口验证。`frame-profile` 仅用于分段计时，按默认特性打包。官网和兼容桌面的 Node 依赖不参与原生客户端与 API 服务的构建。
-
-## 兼容桌面与站点开发环境
-
-- Node.js 22
-- pnpm 11.0.8
-- Rust 1.97.1（由 `rust-toolchain.toml` 固定）
-- 对应平台的 Tauri 2 系统依赖
-
-### Windows
-
-Windows 桌面开发需要：
-
-- Microsoft C++ Build Tools，并在安装器中选择“使用 C++ 的桌面开发”。
-- Microsoft Edge WebView2 Runtime；受支持的 Windows 10 / 11 通常已预装。
-- 通过 `rustup` 安装的 MSVC Rust 工具链。
-
-首次启动 Tauri 前建议显式安装完整工具链：
-
-```powershell
-rustup toolchain install 1.97.1-x86_64-pc-windows-msvc --profile default
-rustup show active-toolchain
-rustc --version
-cargo --version
-```
-
-已安装组件至少应包含 `cargo`、`rustc`、`rust-std`、`clippy` 和 `rustfmt`。下载中断可能留下只有 `cargo`、没有 `rustc` 的不完整工具链，修复方式见[故障排查](troubleshooting.md)。
-
-### macOS
-
-安装 Xcode Command Line Tools：
-
-```bash
-xcode-select --install
-```
-
-Apple Silicon 设备使用 Rust 目标 `aarch64-apple-darwin`。
-
-### Linux（Ubuntu / Debian）
-
-在本地构建 Tauri 兼容桌面时安装以下依赖。
-
-```bash
-sudo apt-get update
-sudo apt-get install --no-install-recommends --yes \
-  build-essential \
-  file \
-  libayatana-appindicator3-dev \
-  librsvg2-dev \
-  libssl-dev \
-  libwebkit2gtk-4.1-dev \
-  libxdo-dev \
-  patchelf \
-  rpm
-```
-
-其他发行版请参考 Tauri 2 官方系统依赖文档选择等价软件包。
-
-## 安装与启动
-
-安装锁定版本的前端依赖：
-
-```bash
-pnpm install --frozen-lockfile
-```
-
-启动完整桌面应用：
-
-```bash
-pnpm tauri dev
-```
-
-该命令通过仓库内的 Tauri 入口自动合并 `src-tauri/tauri.dev.conf.json`，开发应用使用 `Qterm Dev` / `com.qiubai.qterm.dev`，可以和正式版 `Qterm` / `com.qiubai.qterm` 同时运行。macOS 上入口还会使用 `scripts/tauri-dev-runner.mjs` 将热更新二进制放入 `target/tauri-dev/.../Qterm Dev.app` 后运行，使 LaunchServices 和 UI 自动化能识别开发 identifier；Windows/Linux 继续使用 Tauri 默认 runner。无需手工传入 `--config`；如果显式追加其他 `--config`，Tauri 会在开发配置之后按参数顺序继续合并。
-
-只预览浏览器前端：
-
-```bash
-pnpm dev
-```
-
-浏览器预览不包含 Tauri IPC，不能建立真实 SSH/SFTP 连接。
-
-## 统一命令入口：Makefile
-
-在仓库根目录运行 `make` 或 `make help` 查看命令。Makefile 只组合现有 pnpm/Cargo 入口，原命令继续可用。兼容 GNU Make 3.81 及更新版本，需要 POSIX shell 和 `awk`：macOS 可使用开发工具附带的 `make`；Linux 可使用发行版的 GNU Make；Windows 可在 MSYS2 shell 中运行，并确保该环境可以访问 Windows 的 Node.js、pnpm 与 MSVC Rust 工具链。纯 PowerShell 环境可继续使用下文的原始命令。
-
-| 命令 | 用途 |
-| --- | --- |
-| `make install` | 按锁文件安装前端依赖 |
-| `make dev` | 启动完整桌面应用，沿用 Qterm Dev 身份与 SDK 选择逻辑 |
-| `make dev-web` | 仅启动浏览器界面，无原生 IPC |
-| `make dev-demo` | 启动官网中的模拟工作台演示 |
-| `make check` | 顺序执行全部前端及 Rust 质量门 |
-| `make check-web` / `make check-rust` | 单独执行前端或 Rust 质量门 |
-| `make lint` / `make typecheck` / `make check-size` | 前端 lint、类型或源码尺寸检查 |
-| `make test` | 前端、仓库脚本及 Rust 测试 |
-| `make test-web` / `make test-rust` | 单独执行前端（含脚本）或 Rust 测试 |
-| `make test-unit` / `make test-watch` | 单次 Vitest 或持续监听测试 |
-| `make fmt` / `make fmt-check` / `make lint-rust` | Rust 格式化、格式检查或 Clippy |
-| `make build` / `make preview` | 构建或预览前端资源 |
-| `make package` | 生成当前平台 release 桌面安装包 |
-| `make package-macos` / `make package-windows` / `make package-linux` | 在指定平台本机生成标准安装包 |
-| `make install-local` | 构建并本地安装/更新标准 Qterm，沿用现有配置 |
-| `make build-site` / `make preview-site` | 构建或预览官网和浏览器演示 |
-| `make test-demo` / `make check-site` | 演示测试或站点构建与产物隔离检查 |
-| `make audit-rust` | Rust 依赖审计，需先安装 `cargo-audit` |
-
-`make check` 包含前端生产构建，但不生成安装包。只有发布或修改原生依赖、Tauri 配置、打包逻辑时才需要 `make package`；它仍通过 `scripts/tauri.mjs` 执行，包括 macOS 正式构建的 SDK 校验。聚合检查按顺序执行，任一步失败即停止，即使传入 `-j` 也不会并发启动这些检查。
-
-开发/预览、单次 Vitest、watch、Rust 测试、演示测试和打包入口支持 `ARGS` 追加参数，例如：
-
-```bash
-make dev-web ARGS='--host 127.0.0.1 --port 1420'
-make test-unit ARGS='src/terminal/terminalClipboardShortcuts.test.ts'
-make test-rust ARGS='configuration_storage'
-make -n package                 # 仅查看打包命令，不实际执行
-```
-
-`PNPM` 和 `CARGO` 可覆盖命令入口，例如 `make typecheck PNPM='corepack pnpm'`。`ARGS` 按 shell 参数解释，包含空格的单个参数需保留内层引号；它不用于 `make check`、`make test-web` 等聚合命令。
-
-## 质量检查
-
-完整前端质量门包含 ESLint、Vitest、TypeScript 检查和 Vite 生产构建：
-
-```bash
-pnpm check
-```
-
-Rust 质量门：
-
-```bash
-mise exec -- make check-rust
-```
-
-此入口同时检查 `crates/` 中的共享核心、协议、无窗口终端、原生 API 客户端与服务端，以及 `src-tauri/` 桌面适配层。仅开发容器运行时时，可用 `pnpm check:server`，无需 GTK/WebKit；启动与部署说明见 [Server API](server-runtime.md)。
-
-本机装有 OpenSSH 服务端、`ssh-keygen` 与 SFTP server 时，可运行被忽略的真实 SSH/SFTP 集成测试：
-
-```bash
-cargo test --manifest-path crates/Cargo.toml -p qterm-core local_openssh_exercises_terminal_transfer_and_file_editing -- --ignored
-```
-
-安装并运行 Rust 依赖审计：
-
-```bash
-cargo install cargo-audit --version 0.22.2 --locked
-pnpm audit:rust
-```
-
-在仓库根目录运行 `pnpm audit:rust`，依次审计 `crates/Cargo.lock`、`src-tauri/Cargo.lock` 和 `desktop-gpui/Cargo.lock`。GPUI 流水线只审计共享工作区和原生桌面的锁文件。发现漏洞会阻断桌面发布。
-
-## 在本地构建 Tauri 兼容安装包
-
-生成当前平台的 release 安装包：
-
-```bash
-pnpm tauri build
-```
-
-正式 `build` 子命令不会合并开发配置，继续生成 `Qterm` / `com.qiubai.qterm` 产物。
-
-也可使用按平台命名的入口。它们检查当前操作系统，随后调用相同的标准构建流程；macOS 命令不能在 Windows/Linux 上执行，反之亦然。架构默认跟随本机 Rust 工具链。
-
-| 当前系统 | 命令 | 产物（默认在 `src-tauri/target/release/bundle/` 下） |
-| --- | --- | --- |
-| macOS | `make package-macos` | `macos/Qterm.app` 和 `dmg/*.dmg` |
-| Windows | `make package-windows` | `nsis/*-setup.exe` 和 `msi/*.msi` |
-| Linux | `make package-linux` | `appimage/*.AppImage`、`deb/*.deb`、`rpm/*.rpm` |
-
-Windows PowerShell 或没有 GNU Make 的环境可直接运行：
-
-```powershell
-pnpm package:desktop                    # 当前平台全部标准格式
-pnpm package:desktop --platform windows # 显式校验平台
-```
-
-macOS/Linux 对应的 `--platform` 值为 `macos`、`linux`。`make package` 保留 Tauri 原生参数透传，例如 `make package ARGS='--target aarch64-apple-darwin'`；显式 target 的产物位于 `target/<target>/release/bundle/`，需要先安装对应 Rust target 与平台构建依赖。平台命名入口和本地安装入口只支持本机默认架构，不支持 `CARGO_BUILD_TARGET`；自定义 `CARGO_TARGET_DIR` 时以构建输出为准。
-
-本地兼容包使用 `src-tauri/Cargo.toml` 的 `[package].version`，修改后运行 `cargo check --manifest-path src-tauri/Cargo.toml` 同步 `Cargo.lock`。macOS 兼容包优先使用 SDK 27.0，也支持 SDK 26.5。底层参数和平台包格式见 [Tauri CLI](https://v2.tauri.app/reference/cli/) 与 [Windows 安装器说明](https://v2.tauri.app/distribute/windows-installer/)。
-
-### 从本地源码安装和更新
-
-在源码根目录先安装依赖，退出正在运行的 Qterm，再执行本地安装入口：
-
-```bash
-make install
-make install-local
-```
-
-不使用 Make 时，等价命令为：
-
-```bash
-pnpm install --frozen-lockfile
-pnpm install:local
-```
-
-`install-local` 每次先构建，成功后才安装；再次运行即使用当前源码更新本机应用。它是本地源码安装入口，无需创建 Homebrew tap，也不会下载 Homebrew 的已发布版本。名称保持 `Qterm`，沿用正式标识和已有配置位置（默认 `~/.qterm`，也尊重已有自定义目录设置），不会删除连接、凭证或工作区。与 `make dev` 的热更新运行不同，安装后的应用内置前端，可直接启动，无需 Vite。
-
-- **macOS**：构建标准 `.app`，校验标识和签名后暂存并替换 `/Applications/Qterm.app`；替换失败恢复旧包。不会自动关闭应用。安装后运行 `open /Applications/Qterm.app`。若当前账户无权写入 `/Applications`，可用 `make package-macos` 构建 DMG，打开后通过 Finder 拖入应用程序并按系统提示授权，无需以 root 构建整个项目。
-- **Windows**：构建 NSIS 安装包并打开安装向导，按向导完成覆盖安装后从开始菜单启动 `Qterm`。PowerShell 直接使用 `pnpm install:local`。需要 MSI 时使用 `make package-windows` 或 `pnpm package:desktop --platform windows`，再打开构建输出的 `.msi`。
-- **Linux**：自动选择 PATH 中的 `apt`（deb）或 `dnf`（rpm），构建相应包后执行 `sudo apt install -- <本次构建的绝对路径>` 或 `sudo dnf install -- <本次构建的绝对路径>`，由系统包管理器处理权限与依赖。其他发行版使用 `make package-linux`，然后给构建输出的 AppImage 添加执行权限并运行，或使用发行版对应的本地包安装命令。
-
-只预览操作而不构建或安装：
-
-```bash
-make package-macos ARGS=--dry-run
+```sh
 make install-local ARGS=--dry-run
-# PowerShell 同样可用
-pnpm install:local --dry-run
+make install-local
+open "/Applications/Qterm GPUI.app"
 ```
 
-本地安装不创建发布标签或上传产物。macOS 构建与临时目录安装由本机验证；Windows/Linux 的命令分流、产物选择及失败处理有自动化覆盖，安装器本身仍需在相应系统验证。
+第一行仅预览目标和检查已有应用。第二行从当前源码构建 Release 版，使用本地临时签名，校验本次构建的应用并安装到 `/Applications/Qterm GPUI.app`。如需在安装前运行窗口测试，使用 `make install-local ARGS=--verify-window`。没有系统目录写权限时，可用 `make install-local ARGS='--applications-dir ~/Applications'` 安装到用户目录。
 
-自动化构建仅分发 Apple Silicon 和 Windows x64 的 GPUI 包，版本来自 `desktop-gpui/Cargo.toml`。分支验证与标签发布见[发布流程](release.md)。
+更新前保存会话并退出 **Qterm GPUI**，然后再次执行相同的安装命令。安装器只替换标识为 `dev.qterm.gpui` 的同名应用，不会关闭进程或改动 `Qterm.app`、`Qterm Dev` 及其配置。替换或校验失败时自动恢复上一个 GPUI 应用。如果恢复也失败，安装器会保留同目录下的 `Qterm GPUI.app.previous` 并提示路径。
 
-## 清理本地构建缓存
+可运行 `python3 scripts/test-gpui-macos.py` 在临时目录中检查安装、升级和回滚。
 
-`src-tauri/target/` 只增不减：依赖升级后旧版本的编译产物会原地保留，增量编译缓存也持续累积，占用几十 GB 属于常见现象。磁盘不紧张时无需处理——这些产物是日常增量编译速度的来源。注意 `cargo check`、`clippy`、`test` 与 rust-analyzer 的 feature 组合不同，同一 crate 会产生多份不同哈希的产物，因此即使目录很"新"体积也会很大；`cargo sweep` 只清理超龄产物，对刚重建过的目录无效。需要回收空间时按激进程度选择：
+### 开发版与安装版并行使用
 
-```bash
-# 温和：只清增量编译缓存，下次构建稍慢一次
-rm -rf src-tauri/target/debug/incremental
+| 构建 | 应用标识 | 默认配置目录 | 自定义路径记录 |
+| --- | --- | --- | --- |
+| Qterm Dev（`cargo run`） | `dev.qterm.gpui.dev` | `~/.qterm-gpui-dev` | `~/.qterm-location.gpui.dev.json` |
+| GPUI 预览安装包、`cargo run --release` | `dev.qterm.gpui` | `~/.qterm-gpui` | `~/.qterm-location.gpui.json` |
 
-# 中度：用 cargo-sweep 保留最近 30 天的产物（推荐在依赖升级后执行）
-cargo install cargo-sweep --locked
-cd src-tauri && cargo sweep --dry-run --time 30   # 先预览将删除的内容
-cargo sweep --time 30
+开发版窗口带有 `DEV` 标记。用 `make dev ARGS=--version` 或 `mise run dev -- --version` 可核对版本。macOS 启动时会在可执行文件旁生成 `Qterm Dev.app`，默认位于 `desktop-gpui/target/debug/`，不会安装到应用程序目录。Windows 和 X11 使用带 `DEV` 标记的图标，Wayland 的图标显示取决于桌面环境。
 
-# 彻底：全部清掉，下次构建从零开始
-cd src-tauri && cargo clean
+首次启动开发版不会复制或迁移原有数据。此前通过开发命令保存的配置仍在原目录。两版分别保存本机连接、凭证库、工作区、偏好和缓存。连接同一台 Qterm Server 时，远端数据仍由服务器管理。
+
+用 `make dev ARGS=--smoke` 或 `mise run dev -- --smoke` 打开临时窗口自测。`--smoke` 始终使用临时目录，优先于 `--config-dir`。手动测试时可用 `--config-dir <绝对路径>` 指定独立副本，仅对本次运行生效。避免手动将两版指向同一目录。升级和回退见[桌面指南](../desktop-gpui/README.md)。
+
+### 专项验证
+
+- 从根目录执行 `python3 scripts/test-gpui-migration.py`，验证旧配置读取、布局修改和备份往返。需要本地 Git 能读取基线提交 `f4a755e56b7e50e8dbf1757a61d1514a2dc513d5`。脚本从历史归档构建读取器，无需安装旧客户端。
+- 在图形桌面设置 `QTERM_SMOKE_SCENE=image` 后运行窗口自测，可验证内置图片。设为 `parity` 可检查快捷键、关闭保护和工具面板。Windows 的 `resize` 场景见 [ConPTY 回归](conpty-resize-testing.md)。测试后清除环境变量。
+- 在 Linux 上用 `python3 scripts/test-gpui-x11.py` 启动隔离的 Xvfb 和 D-Bus。加 `--pinyin` 使用临时 Fcitx5 验证预编辑、候选位置、确认和取消。`--xim-stress 65` 检查快速启动和窗口切换。参见 [X11 输入法适配](../desktop-gpui/vendor/zed-xim/README.md)。
+- 在 Linux 或 Windows 上用 `python3 scripts/test-gpui-picker.py` 检查保存框。远程会话、OpenSSH 和其他需要环境的测试见[桌面工作流](../.github/workflows/build-desktop.yml)及[桌面指南](../desktop-gpui/README.md)。
+
+### 远程会话集成测试
+
+在临时环境安装 `asyncssh==2.25.0`，确保 `python` 指向该环境，或设置 `PYTHON` 指定解释器。以下测试在回环地址启动临时服务。若只验证 HTTP 和文件、Git、会话恢复，可省去 `--test ssh` 和 Python 依赖。
+
+```sh
+cd crates
+cargo build --locked -p qterm-server
+cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1
+cd ../desktop-gpui
+cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
 ```
 
-这与 CI 的 rust-cache 无关：CI 缓存保存前会自动修剪增量和过期产物，体积远小于本地 `target/`。
+需要验证历史服务的画面格式时，安装站点依赖后，在根目录运行 `python3 scripts/test-gpui-legacy-server.py`。它从 Git 基线提取服务，在临时目录校验并构建旧版 xterm 画面进程。该检查需要访问 npm 仓库。
 
-## 代码与测试约定
+## API 与共享 Rust 库
 
-- 遵循 `.editorconfig`：UTF-8、LF、文件末尾换行；TypeScript 使用两空格，Rust 使用四空格并交由 `rustfmt` 格式化。
-- React 组件与 TypeScript 类型使用 `PascalCase`，函数和变量使用 `camelCase`，Rust 模块和函数使用 `snake_case`。
-- Tauri transport 保持轻薄；业务规则应位于 domain 或 application 层。
-- 测试可观察行为以及失败和边界情况。认证、主机密钥、凭证持久化、Workspace、布局或传输行为发生变化时必须添加回归覆盖。
-- 环境依赖的 OpenSSH 测试可以保持 `#[ignore]`，但必须记录运行方式。
+`qterm-core` 的业务规则放在 `domain/`，用例放在 `application/`，接口放在 `ports/`，SSH 与持久化实现放在 `infrastructure/`。`qterm-protocol` 提供共享数据类型，`qterm-terminal` 提供终端引擎，`qterm-client` 直连 API，`qterm-server` 提供 HTTP 和 WebSocket 服务。
 
-## 依赖升级策略
+启动前按[服务配置](server-runtime.md)准备登录密码文件，或使用 `make server-password` 生成密码哈希。`make dev-server` 默认监听 `127.0.0.1:8080`。用 `/healthz` 验证状态，根路径返回 404。服务不托管官网或演示。
 
-- 前端与三个 Rust 工作区的锁文件必须提交，CI 使用锁文件安装。
-- JavaScript 直接依赖使用精确版本；安全边界中的 `russh` 和 dialog plugin 使用精确版本，其余 Rust 构建由 lockfile 固定。
-- Dependabot 每月提出 npm、Cargo 和 GitHub Actions 更新；安全更新可以提前处理。
-- 每次依赖升级至少应通过 `pnpm check`、Rust 格式化、Clippy 与测试；原生或打包依赖升级还应验证三平台构建。
+## 站点与浏览器演示
 
-## 提交与 Pull Request
-
-提交信息遵循 Conventional Commits，并保持单一关注点，例如：
-
-```text
-feat: add session search
-fix: reject changed host keys
-docs: clarify Linux prerequisites
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+pnpm dev:demo
 ```
 
-Pull Request 应说明行为变化、安全或迁移影响、关联 Issue / spec 以及实际执行的验证。界面改动请附截图或录屏。提交前不要加入真实主机地址、用户名、凭据、私钥、运行日志或本机生成的数据文件。
+两个开发命令共用端口 1422，任选其一。`pnpm dev:demo` 自动打开演示。站点源码和静态资源在 `site/`，样式在 `src/site/`，模拟工作台入口为 `src/demo/main.tsx`。前端只用浏览器 API 与内存服务。详见[演示范围和验收](browser-demo.md)。
 
-更多背景见[安全模型](security-model.md)、[故障排查](troubleshooting.md)与[架构规范](qb-spec/context/ARCHITECTURE_SPEC.md)。
+## 质量检查与打包
+
+| 根目录命令 | 覆盖范围 |
+| --- | --- |
+| `make check` | 依次检查桌面、共享 Rust 和站点，需要前端依赖 |
+| `make check-gpui`、`make check-server` | 各自工作区的 rustfmt、Clippy 与全目标全特性测试 |
+| `make check-rust` | 两个 Rust 工作区，无需前端依赖 |
+| `pnpm check` | 源文件行数、ESLint、Vitest、脚本测试、类型、站点构建与产物校验 |
+| `pnpm test:demo` | 演示服务与引导的快速回归 |
+| `pnpm test:protocol` | 使用 xterm 对照终端样例，构建并验证服务端画面进程 |
+| `make audit-rust` | 用 cargo-audit 检查两个 Rust 锁文件 |
+| `make install-local` | 在 macOS 构建并安装或更新 Qterm GPUI |
+| `make package ARGS=--verify-window` | 构建、解包并验证原生桌面，需要图形会话，macOS 支持 Python 3.9+，其他平台使用 3.10+ |
+| `make package-server` | 生成独立的 API 测试包 |
+
+用 `make help` 查看全部入口。打包不会自动发布。当前平台矩阵、分支验证、标签发布与签名见[发布流程](release.md)。
+
+Rust 单测放在模块旁，集成测试放在各 crate 的 `tests/`。前端测试使用同目录的 `*.test.ts` 或 `*.test.tsx`。回归测试优先覆盖认证、主机信任、持久化、布局、传输及失败处理。源文件行数检查对存量大文件记录上限，缩小时收紧基线，新增逻辑按职责拆分。
+
+提交使用 Conventional Commits。PR 说明行为变化、迁移影响与实际验证结果，界面调整附截图或录屏。提交对应依赖锁文件。

@@ -277,7 +277,7 @@ def switch_during_preedit(root, window, received, remote, candidate):
     print("PASS: pane switch cancelled old XIM, fresh Chinese commit, cancel and Latin", flush=True)
 
 
-def exercise(root, process, mode):
+def exercise(root, process, mode, app_name):
     count = 0
 
     def emit(payload):
@@ -352,7 +352,7 @@ def exercise(root, process, mode):
     emit(b"\x1b]9;private-osc-content\x07")
     bus = root / "requests"
     wait("D-Bus Notify", lambda: "终端程序需要你关注".encode() in bus.read_bytes())
-    require(b"Qterm GPUI Preview" in bus.read_bytes(), "notification application name missing")
+    require(app_name in bus.read_bytes(), "notification application name missing")
     require(b"private-osc-content" not in bus.read_bytes(), "hidden message leaked")
     xdo("windowfocus", "--sync", windows[0])
     xdo("key", "z")
@@ -366,6 +366,8 @@ def isolated(executable, mode):
             and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "private X server and bus required")
     with tempfile.TemporaryDirectory(prefix="qterm-x11-") as directory:
         root = Path(directory)
+        version = subprocess.check_output([executable, "--version"])
+        app_name = b"Qterm Dev" if version.startswith(b"Qterm Dev ") else b"Qterm GPUI Preview"
         shell = root / "fixture"
         shell.write_text(SHELL, encoding="utf-8")
         shell.chmod(0o700)
@@ -384,7 +386,7 @@ def isolated(executable, mode):
                     wait("Fcitx XIM service", lambda: xim_ready(service), seconds=20)
                 app = subprocess.Popen([executable, "--config-dir", profile], env=env, cwd=root)
                 try:
-                    exercise(root, app, mode)
+                    exercise(root, app, mode, app_name)
                 finally:
                     stop(app)
             finally:

@@ -15,7 +15,7 @@ from native_package import TARGETS, check, pack, runtime_metadata, save_candidat
 
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop-gpui"
-ICONS = ROOT / "src-tauri/icons"
+ICONS = DESKTOP / "app/assets/icons"
 APP_ID = "dev.qterm.gpui"
 
 
@@ -34,16 +34,18 @@ def metadata(target):
 
 
 def mac_app(directory, binary, version, args):
-    bundle = directory / "Qterm GPUI.app"
+    from gpui_macos_icon import copy_icon
+    from gpui_macos_installer import APP_NAME
+    bundle = directory / APP_NAME
     contents = bundle / "Contents"
     executable = contents / "MacOS/qterm-desktop"
     executable.parent.mkdir(parents=True)
     (contents / "Resources").mkdir()
     shutil.copy2(binary, executable)
-    shutil.copy2(ICONS / "icon.icns", contents / "Resources/Qterm.icns")
-    info = dict(CFBundleName="Qterm GPUI", CFBundleDisplayName="Qterm GPUI Preview",
+    copy_icon(ICONS, contents / "Resources")
+    info = dict(CFBundleName=bundle.stem, CFBundleDisplayName=bundle.stem,
                 CFBundleIdentifier=APP_ID, CFBundleExecutable=executable.name,
-                CFBundlePackageType="APPL", CFBundleIconFile="Qterm.icns",
+                CFBundlePackageType="APPL", CFBundleIconFile="Qterm.icns", CFBundleIconName="Qterm",
                 CFBundleShortVersionString=version, CFBundleVersion=version,
                 NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
                 NSRequiresAquaSystemAppearance=False,

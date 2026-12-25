@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,8 @@ const source = await readFile(new URL("./install-server.sh", import.meta.url), "
 const canonicalCompose = await readFile(new URL("../compose.yaml", import.meta.url), "utf8");
 
 async function fixture(t, overrides = {}) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "qterm-install-test-"));
+  // The installer uses pwd -P. Resolve macOS /var aliases before comparing Compose paths.
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "qterm-install-test-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = path.join(root, "bin");
   await mkdir(bin);

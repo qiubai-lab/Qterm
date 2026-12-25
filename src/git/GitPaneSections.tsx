@@ -5,7 +5,7 @@ import { ExactTextArea } from "../components/ExactTextInput";
 import { Icon } from "../components/Icon";
 import { OverlayScrollArea } from "../components/scrollbars/OverlayScrollArea";
 import { isElementOverflowing, useThemedTooltip } from "../components/useThemedTooltip";
-import type { GitChange, GitSnapshot } from "../lib/tauri/git";
+import type { GitChange, GitSnapshot } from "@qterm/services/git";
 import type { GitRuntime } from "../workspace/WorkspaceProvider";
 import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 import { GitChangeList } from "./GitChangeList";

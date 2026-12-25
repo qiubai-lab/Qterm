@@ -1,16 +1,42 @@
+#[path = "build/dev_icon.rs"]
+mod dev_icon;
+#[cfg(windows)]
+use std::fs;
+use std::{env, path::PathBuf};
+
 fn main() {
+    // Cargo's target profile controls all channels, irrespective of debug
+    // symbols, debug assertions, the executable name or the working directory.
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/dev_icon.rs");
+    println!("cargo:rustc-check-cfg=cfg(qterm_dev)");
+    let dev = env::var("PROFILE").unwrap() == "debug";
+    let target = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let (id, name) = if dev {
+        println!("cargo:rustc-cfg=qterm_dev");
+        dev_icon::generate(&out, &target);
+        ("dev.qterm.gpui.dev", "Qterm Dev")
+    } else if target == "macos" {
+        ("dev.qterm.gpui", "Qterm GPUI")
+    } else {
+        ("dev.qterm.gpui", "Qterm GPUI Preview")
+    };
+    println!("cargo:rustc-env=QTERM_APP_ID={id}");
+    println!("cargo:rustc-env=QTERM_APP_NAME={name}");
     #[cfg(windows)]
-    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
-        windows_resources()
+    if target == "windows" {
+        windows_resources(&out, dev, name);
     }
 }
 
 #[cfg(windows)]
-fn windows_resources() {
-    use std::{env, fs, path::PathBuf};
-    let dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let icon = dir.join("../../src-tauri/icons/icon.ico");
-    println!("cargo:rerun-if-changed={}", icon.display());
+fn windows_resources(out: &std::path::Path, dev: bool, name: &str) {
+    if !dev {
+        let icon = "assets/icons/icon.ico";
+        println!("cargo:rerun-if-changed={icon}");
+        fs::copy(icon, out.join("app.ico")).unwrap();
+    }
     let version = env::var("CARGO_PKG_VERSION").unwrap();
     let numbers = format!(
         "{},{},{},0",
@@ -18,8 +44,6 @@ fn windows_resources() {
         env!("CARGO_PKG_VERSION_MINOR"),
         env!("CARGO_PKG_VERSION_PATCH")
     );
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::copy(icon, out.join("app.ico")).unwrap();
     let rc = out.join("desktop.rc");
     fs::write(
         &rc,
@@ -36,11 +60,11 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Qterm GPUI Preview\0"
+      VALUE "FileDescription", "{name}\0"
       VALUE "FileVersion", "{version}\0"
       VALUE "InternalName", "qterm-desktop\0"
       VALUE "OriginalFilename", "qterm-desktop.exe\0"
-      VALUE "ProductName", "Qterm GPUI Preview\0"
+      VALUE "ProductName", "{name}\0"
       VALUE "ProductVersion", "{version}\0"
     END
   END
@@ -53,7 +77,7 @@ END
         ),
     )
     .unwrap();
-    embed_resource::compile(rc, embed_resource::ParamsIncludeDirs([out]))
+    embed_resource::compile(rc, embed_resource::ParamsIncludeDirs([out.to_path_buf()]))
         .manifest_required()
         .expect("Windows application resources");
 }

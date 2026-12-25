@@ -1,4 +1,4 @@
-//! GPUI has its own locator. Explicit roots (including smoke tests) can never
+//! Each desktop build has its own locator. Explicit roots (including smoke tests) can never
 //! change it. Changing location selects the next startup; it never moves data.
 use crate::{
     Desktop,
@@ -54,12 +54,43 @@ fn configured(locator: &Path) -> io::Result<Option<PathBuf>> {
         })
         .transpose()
 }
-impl Desktop {
-    pub fn from_locator(handle: Handle) -> io::Result<Arc<Self>> {
-        let default = Self::default_root()?;
-        let locator = default.with_file_name(".qterm-location.gpui.json");
-        Self::located(handle, locator, default)
+
+/// The application selects the profile at build time. A custom location only
+/// applies to that profile, even when both editions run under the same account.
+#[derive(Clone, Copy)]
+pub struct DesktopProfile {
+    directory: &'static str,
+    locator: &'static str,
+}
+
+impl DesktopProfile {
+    pub const DEVELOPMENT: Self = Self {
+        directory: ".qterm-gpui-dev",
+        locator: ".qterm-location.gpui.dev.json",
+    };
+    pub const PREVIEW: Self = Self {
+        directory: ".qterm-gpui",
+        locator: ".qterm-location.gpui.json",
+    };
+
+    fn home() -> io::Result<PathBuf> {
+        dirs::home_dir().ok_or_else(|| io::Error::other("找不到用户目录"))
     }
+
+    pub fn default_root(self) -> io::Result<PathBuf> {
+        Ok(Self::home()?.join(self.directory))
+    }
+
+    pub fn open(self, handle: Handle) -> io::Result<Arc<Desktop>> {
+        self.open_in(&Self::home()?, handle)
+    }
+
+    fn open_in(self, home: &Path, handle: Handle) -> io::Result<Arc<Desktop>> {
+        Desktop::located(handle, home.join(self.locator), home.join(self.directory))
+    }
+}
+
+impl Desktop {
     fn located(handle: Handle, locator: PathBuf, default: PathBuf) -> io::Result<Arc<Self>> {
         let active = configured(&locator)?.unwrap_or(default);
         Self::open_at(active, handle, Some(locator))

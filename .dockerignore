@@ -9,9 +9,8 @@ dist*
 .env*
 .codex
 .agents
-docs/qb-spec/evidence
+docs
 site
 .gpui.local
 desktop-gpui
-src-tauri
 src

@@ -1,4 +1,4 @@
-import type { NetworkRule } from "../lib/tauri/network";
+import type { NetworkRule } from "@qterm/services/network";
 
 export type NetworkAccessField = {
   label: string;

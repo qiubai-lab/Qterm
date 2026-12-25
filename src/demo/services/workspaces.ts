@@ -1,8 +1,8 @@
-import type * as Desktop from "../../lib/tauri/workspaces";
+import type * as Contract from "../../lib/contracts/workspaces";
 import { createWorkspaceDocument } from "../../workspace/model";
 import { DEMO_HOME } from "../fixtures";
 
-export const loadWorkspaces: typeof Desktop.loadWorkspaces = async () => {
+export const loadWorkspaces: Contract.LoadWorkspaces = async () => {
   const document = createWorkspaceDocument();
   const workspace = document.workspaces[0];
   workspace.name = "产品体验";
@@ -13,5 +13,5 @@ export const loadWorkspaces: typeof Desktop.loadWorkspaces = async () => {
   }
   return document;
 };
-// The demo deliberately starts fresh on reload; no desktop data or session IDs are persisted.
-export const saveWorkspaces: typeof Desktop.saveWorkspaces = async () => undefined;
+
+export type * from "../../lib/contracts/workspaces";

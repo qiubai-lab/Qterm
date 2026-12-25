@@ -17,9 +17,11 @@ use qterm_runtime::{Desktop, Target};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
+
+const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(530);
 
 pub struct Environment {
     pub id: Uuid,
@@ -504,20 +506,25 @@ impl Workbench {
         true
     }
 
+    pub(crate) fn cursor_blink_visible(&self, cx: &App) -> bool {
+        self.smoke
+            || cx.reduce_motion()
+            || !self.marked.is_empty()
+            || (self.last_input.elapsed().as_millis() / CURSOR_BLINK_INTERVAL.as_millis())
+                .is_multiple_of(2)
+    }
+
     fn start_cursor_blink(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(530))
-                    .await;
+                cx.background_executor().timer(CURSOR_BLINK_INTERVAL).await;
                 let keep = this.update(cx, |view, cx| {
                     if view.active
                         && !view.env.locked
                         && view.dialogs.is_empty()
                         && view.popover.is_none()
-                        && !view.tab_ui.editing()
                         && !cx.reduce_motion()
-                        && view.env.pane().is_some()
+                        && (view.tab_ui.editing() || view.env.pane().is_some())
                     {
                         cx.notify();
                     }

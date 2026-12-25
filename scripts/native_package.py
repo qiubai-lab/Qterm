@@ -115,7 +115,8 @@ def pack(folder, archive, unpack, binary):
 
 def save_candidate(package, destination):
     checksum = package.with_name(package.name + ".sha256")
-    checksum.write_text(f"{digest(package)}  {package.name}\n", encoding="ascii", newline="\n")
+    # Keep LF on every platform, including macOS with Xcode's Python 3.9.
+    checksum.write_bytes(f"{digest(package)}  {package.name}\n".encode("ascii"))
     for file in package, checksum:
         file.replace(destination / file.name)
     print(destination / package.name)

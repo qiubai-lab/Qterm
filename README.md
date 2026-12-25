@@ -1,12 +1,12 @@
 <div align="center">
-  <img src="src-tauri/icons/icon.png" width="128" height="128" alt="Qterm 软件图标">
+  <img src="desktop-gpui/app/assets/icons/icon.png" width="128" height="128" alt="Qterm 软件图标">
   <h1>Qterm</h1>
   <p>面向远程 AI 开发的开源 SSH 工作台</p>
   <p>简体中文 · <a href="README.en.md">English</a></p>
   <p>
     <a href="https://github.com/qiubai-lab/Qterm/releases/latest"><img src="https://img.shields.io/github/v/release/qiubai-lab/Qterm?logo=github" alt="最新版本"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/qiubai-lab/Qterm" alt="许可证"></a>
-    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="支持平台">
+    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20(source)-lightgrey" alt="支持平台">
   </p>
   <p>
     <a href="https://qiubai-lab.github.io/Qterm/">官网</a> ·
@@ -15,7 +15,7 @@
   </p>
 </div>
 
-## 🌠 界面预览
+## 🌠 浏览器演示预览
 
 ![Qterm 工作台：远程终端、本地终端、文件编辑、网络转发与文件浏览](site/public/screenshots/workspace.png)
 
@@ -45,77 +45,13 @@ Qterm 不内置 AI 模型或专属 Agent，而是面向在 SSH 服务器中运�
 
 ## 📥 安装
 
-新桌面构建使用 GPUI，首期提供 **macOS Apple Silicon** 的 ZIP 和 **Windows x64** 的 ZIP、MSI。请从 [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases) 选择 `Qterm-GPUI-` 开头的文件，按[安装说明](desktop-gpui/README.md)校验和启动。分支测试产物见[构建和发布](docs/release.md)。
+Qterm 桌面使用 Rust 和 GPUI，发布包提供 **macOS Apple Silicon** 的 ZIP 和 **Windows x64** 的 ZIP、MSI。请从 [GitHub Releases](https://github.com/qiubai-lab/Qterm/releases) 选择 `Qterm-GPUI-` 开头的文件，按[安装说明](desktop-gpui/README.md)校验和启动。分支测试产物见[构建和发布](docs/release.md)。
 
-以下 Homebrew、DMG、NSIS 和 Linux 桌面包说明适用于旧版 Tauri。旧版可在[历史版本](https://github.com/qiubai-lab/Qterm/releases)中查找。
-
-### macOS
-
-推荐通过 Homebrew 安装，cask 会自动处理未公证应用的隔离属性，打开时不会触发 Gatekeeper"已损坏"提示：
-
-```bash
-brew tap qiubai-lab/tap
-
-# Homebrew 6.0+ 需要的一次性确认
-brew trust qiubai-lab/tap
-
-brew install --cask qterm
-```
-
-后续升级与卸载：
-
-```bash
-brew update                        # 先更新第三方 tap（tap 不走官方 API，不会自动同步）
-brew upgrade --cask qterm          # 升级到新版本
-
-brew uninstall --cask qterm        # 卸载（保留配置与数据）
-brew uninstall --cask --zap qterm  # 卸载并清理全部配置、缓存与应用数据
-
-brew untap qiubai-lab/tap          # 卸载后如不再需要，可移除 tap
-```
-
-也可以从 [Releases](https://github.com/qiubai-lab/Qterm/releases/latest) 直接下载 dmg（Apple Silicon 选 `Qterm_*_aarch64.dmg`，Intel 选 `Qterm_*_x86_64.dmg`），打开后将 Qterm 拖入「应用程序」。由于应用未经过 Apple 公证，通过浏览器下载的 dmg 会带有隔离属性，首次打开若提示"Qterm 已损坏，无法打开"，在终端执行一次即可正常使用：
-
-```bash
-xattr -cr /Applications/Qterm.app
-```
-
-### Windows / Linux
-
-从 [Releases](https://github.com/qiubai-lab/Qterm/releases/latest) 下载对应平台的安装包：Windows 使用 `.msi` 或 NSIS `.exe` 安装程序，Linux 使用 `.AppImage`、`.deb` 或 `.rpm`。
+下载后先核对同名 `.sha256`。当前 macOS 预览包使用本地临时签名，未经公证，Windows 默认构建未签名。Intel Mac 与 Linux 可从源码构建。预览安装包的默认配置位于 `~/.qterm-gpui`。从旧版迁移时，请先退出旧程序并备份，在独立副本中核对凭证、连接及布局。详见[配置、升级与回退](desktop-gpui/README.md#配置升级与回退)。
 
 ### 容器部署
 
-Qterm Server 提供远程终端、文件、Git 和网络 API。镜像基于 Ubuntu 24.04，默认使用 root 和 host 网络。部署后在桌面端「服务环境」中连接，地址须匹配 `QTERM_PUBLIC_ORIGIN`。根路径返回 404，健康检查使用 `/healthz`。服务端无需浏览器、静态站点或 Node.js。
-
-**一键部署（AMD64 Linux，已安装并可访问本机 Docker Engine 与支持 `up --wait` 的 Docker Compose v2 或更新版本）：**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/qiubai-lab/Qterm/main/scripts/install-server.sh | sh
-```
-
-脚本使用 `ghcr.io/qiubai-lab/qterm:latest`，在当前目录下创建 `qterm/`，自动检测主机 IPv4 地址并使用 `2654` 端口。它会创建 `data/`、`.server-secrets/password`、`.env` 和 `compose.yaml`，从系统随机源生成 **16 位字母数字登录密码**，写入权限为 `600` 的密码文件；容器健康检查通过后输出访问地址、登录密码、目录用途和管理命令。已有目录不会被覆盖，重复执行不会重置原密码。
-
-公网/NAT、多网卡或域名访问时，请显式指定桌面端使用的服务器地址。环境变量要传给管道右侧的 `sh`：
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/qiubai-lab/Qterm/main/scripts/install-server.sh | \
-  QTERM_INSTALL_DIR=/opt/qterm \
-  QTERM_PUBLIC_ORIGIN=http://192.168.1.10:1425 \
-  QTERM_PORT=1425 sh
-```
-
-将示例 IP 替换为实际服务器地址，并确保当前用户可创建目标目录。还可设置 `QTERM_BIND_HOST`（默认 `0.0.0.0`）及 `QTERM_IMAGE`（仓库的其他标签或 digest）。访问地址必须与配置完全一致；HTTP 适用于受信任内网/VPN，公网请配置 HTTPS 反向代理。指定 HTTPS origin 不会自动安装证书或配置代理。服务登录密码与首次登录后设置的凭证库主密码相互独立。
-
-部署文件与数据保存在指定目录中，后续在该目录执行 `docker compose logs -f qterm` 查看日志，执行 `docker compose pull && docker compose up -d --wait` 升级。启动失败时保留文件供排查和重试；不要重新运行安装脚本覆盖已有部署。
-
-手动部署步骤与配置索引：
-
-- [部署准备与配置参数](docs/container-deployment.md#1-准备部署文件)
-- [案例一：内网 IP 直连 HTTP](docs/container-deployment.md#案例一内网-ip-直连-http)
-- [案例二：域名 HTTPS 与同机 Nginx](docs/container-deployment.md#案例二域名-https-与同机-nginx)
-- [从源码构建镜像](docs/container-deployment.md#3-从本地源码构建)
-- [升级与回滚](docs/container-deployment.md#4-升级与回滚)、[数据备份与恢复](docs/container-deployment.md#5-数据备份与恢复)
+[Qterm Server](docs/server-runtime.md) 提供单用户 HTTP 和 WebSocket API。按照[本地容器部署](docs/container-deployment.md)配置服务后，在桌面「服务环境 → 连接服务器…」中输入 `QTERM_PUBLIC_ORIGIN`。用 `/healthz` 检查状态，根路径返回 404。默认 Linux AMD64 容器使用 host 网络和 root 权限。公网部署请使用 HTTPS。
 
 ## ✨ 功能特性
 
@@ -157,42 +93,13 @@ curl -fsSL https://raw.githubusercontent.com/qiubai-lab/Qterm/main/scripts/insta
 
 安全设计、信任边界与已知残余风险请阅读[安全模型](docs/security-model.md)。
 
-## ⌨️ 常用操作
-
-Qterm 只提供搜索当前终端和切换到指定 Workspace 两类工作台快捷键。为避免覆盖 Shell、vim 和 tmux 的控制键，macOS 使用 `Command`，Windows/Linux 使用 `Ctrl+Shift`。
-
-| 操作 | 快捷键或手势 |
-| --- | --- |
-| 搜索当前终端输出 | macOS `⌘F`；Windows/Linux `Ctrl+Shift+F` |
-| 切换到第 1–9 个 Workspace | macOS `⌘1` … `⌘9`；Windows/Linux `Ctrl+Shift+1` … `Ctrl+Shift+9` |
-| 重命名 Workspace | 双击标签 |
-| 重排 Workspace / Block | 拖动标签或 Block 标题栏 |
-
 ## 🚀 从源码运行
 
-**GPUI 原生桌面**使用独立的 Rust 工作区，默认将数据写入 `~/.qterm-gpui`。它可直接连接本地终端、SSH 和 Qterm Server。旧版布局中的浏览器面板只显示可关闭的占位。
+按[开发指引](docs/DEVELOPMENT.md)安装 Rust 和平台依赖后，在仓库根目录使用 `make dev` 或 `mise run dev` 启动 Qterm Dev，默认使用独立的 `~/.qterm-gpui-dev` 目录。`make build` 编译开发版，`make package` 打包发布版。也可以在 `desktop-gpui/` 中直接运行 `cargo run --locked -p qterm-desktop`。原生构建无需安装 Node.js。分屏、工作区切换和常用快捷键见[桌面指南](desktop-gpui/README.md#第一次使用)。
 
-```sh
-cd desktop-gpui
-cargo run --locked -p qterm-desktop
-```
+在 macOS 上，运行 `make install-local` 即可从源码构建并安装或更新 `/Applications/Qterm GPUI.app`。旧版 `Qterm.app` 和原有配置保持不变。
 
-平台依赖、隔离验证、打包和回退见 [GPUI 开发说明](desktop-gpui/README.md)。请在副本上验证旧配置，不要让旧版与候选版同时写入同一数据目录。实测平台、兼容矩阵、截图与未完成的发行验收见 [GPUI 实施记录](docs/qb-spec/evidence/QB-20261224-gpui-terminal/README.md)。
-
-**Tauri 兼容桌面与官网**
-
-开发环境可通过 `mise install` 准备 Node.js 24、pnpm 11.0.8、Rust 1.97.1，以及对应平台的 Tauri 2 系统依赖。
-
-```bash
-pnpm install --frozen-lockfile
-pnpm tauri dev
-```
-
-`pnpm tauri dev` 自动使用 `Qterm Dev` / `com.qiubai.qterm.dev` 开发身份，可与已安装的正式版同时运行。`pnpm dev` 仅启动浏览器界面，不包含 Tauri IPC，无法建立真实 SSH/SFTP 连接。各平台依赖、测试和构建命令见[开发指引](docs/DEVELOPMENT.md)。
-
-安装 GNU Make 后，也可用 `make install` 安装依赖、`make dev` 启动桌面应用、`make check` 执行前后端检查。直接运行 `make` 查看全部命令；平台要求和参数示例见[开发指引](docs/DEVELOPMENT.md#统一命令入口makefile)。
-
-如需把当前源码作为标准应用安装到本机测试，退出 Qterm 后运行 `make install-local`（PowerShell 可用 `pnpm install:local`）。它先构建再覆盖安装，保持应用名、用户设置的版本号和现有配置。仅生成安装包可用 `make package`，或在对应系统使用 `make package-macos`、`make package-windows`、`make package-linux`。详见[本地安装与更新](docs/DEVELOPMENT.md#从本地源码安装和更新)。
+官网和模拟工作台使用 React、TypeScript、Vite、xterm.js 和 CodeMirror。先执行 `pnpm install --frozen-lockfile`，再使用 `pnpm dev:demo` 预览。`pnpm check` 检查前端和站点，`make check` 还会检查桌面和共享 Rust 工作区。
 
 ## 📚 文档索引
 
@@ -204,21 +111,9 @@ pnpm tauri dev
 | [本地容器部署](docs/container-deployment.md) | host 网络、配置参数、内网 IP / HTTPS 两种案例、源码构建与备份 |
 | [Server 远程 API](docs/server-runtime.md) | 单用户服务部署、HTTPS 代理、数据持久化与能力边界 |
 | [发布流程](docs/release.md) | 版本检查、标签发布、CI 产物与失败处理 |
-| [产品目标](docs/qb-spec/context/PRODUCT_SPEC.md) | 目标用户、核心流程与产品原则 |
-| [架构规范](docs/qb-spec/context/ARCHITECTURE_SPEC.md) | 技术基线、模块边界、数据流与安全规则 |
-| [架构决策](docs/qb-spec/context/DECISIONS.md) | 重要设计选择及其背景 |
-| [目录地图](docs/qb-spec/DIRECTORY_MAP.md) | 仓库结构与模块职责速查 |
-| [进行中的功能规格](docs/qb-spec/specs/) | 当前变更的需求、范围与验收标准 |
-| [进行中的实施计划](docs/qb-spec/plans/) | 当前变更的实现步骤与验证计划 |
-| [历史变更归档](docs/qb-spec/archive/) | 已完成或显式关闭的规格、计划与验证记录 |
-
-## 🛠 技术栈
-
-- 原生候选版使用 GPUI 和共享的 Rust 终端引擎
-- 兼容桌面使用 [Tauri 2](https://tauri.app/)
-- 前端：React 19、TypeScript、Vite、xterm.js、CodeMirror
-- 后端：Rust、russh、russh-sftp
-- 测试与质量：Vitest、Testing Library、ESLint、Clippy、rustfmt
+| [桌面指南](desktop-gpui/README.md) | 安装、快捷键、远程服务、旧配置迁移与回退 |
+| [浏览器演示](docs/browser-demo.md) | 模拟范围、站点构建与发布 |
+| [终端协议](docs/terminal-command-integration.md) | 目录跟踪、通知与剪贴板 |
 
 ## 🤝 参与贡献
 

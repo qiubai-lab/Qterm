@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
-vi.mock("../lib/tauri/network", () => ({
+vi.mock("@qterm/services/network", () => ({
   listNetworkRules: mocks.list,
   createNetworkRule: mocks.create,
   updateNetworkRule: mocks.update,
@@ -32,7 +32,6 @@ const localRule = {
 
 describe("NetworkPane", () => {
   beforeEach(() => {
-    Reflect.set(window, "__TAURI_INTERNALS__", {});
     mocks.list.mockReset().mockResolvedValue([localRule]);
     mocks.create.mockReset().mockResolvedValue(undefined);
     mocks.update.mockReset().mockResolvedValue(undefined);
@@ -41,7 +40,6 @@ describe("NetworkPane", () => {
 
   afterEach(() => {
     cleanup();
-    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   });
 
   it("lists profile-scoped rules and delegates block-local start state", async () => {

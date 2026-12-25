@@ -10,8 +10,6 @@ const ordinaryScrollbarFiles = [
   "src/git/styles/gitRepositoryHistory.css",
   "src/git/styles/gitOperationOverlay.css",
   "src/git/styles/gitBranchOverlays.css",
-  "src/components/dialogs/connectionDialog.css",
-  "src/components/dialogs/credentialDialog.css",
   "src/terminal/terminalChrome.css",
 ];
 
@@ -36,8 +34,6 @@ describe("ordinary overlay scrollbar styles", () => {
       ".git-repository-picker-list-scroll",
       ".git-repository-history-scroll",
       ".git-operation-list",
-      ".connection-list",
-      ".credential-list",
       ".terminal-target-list",
     ]) {
       expect(ordinaryStyles).not.toContain(`${selector}::-webkit-scrollbar`);

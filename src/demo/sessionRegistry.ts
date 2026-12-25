@@ -1,4 +1,4 @@
-import type { SessionEvent } from "../lib/tauri/sessions";
+import type { SessionEvent } from "@qterm/services/sessions";
 import { demoProfiles } from "./fixtures";
 import { DemoTerminalSession } from "./terminalSession";
 

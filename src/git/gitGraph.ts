@@ -1,4 +1,4 @@
-import type { GitCommit } from "../lib/tauri/git";
+import type { GitCommit } from "@qterm/services/git";
 
 export interface GitGraphSegment {
   from: number;

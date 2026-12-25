@@ -146,7 +146,15 @@ impl Workbench {
                             .when(!mac, |d| d.px(px(space::LG)))
                             .text_color(rgb(if mac { t.muted } else { t.text_strong }))
                             .typo(Type::BODY_STRONG.weight(FontWeight::SEMIBOLD))
-                            .child(icon("terminal", size::ICON_SM, t.signature))
+                            .child(if cfg!(qterm_dev) {
+                                div()
+                                    .typo(Type::MICRO.weight(FontWeight::SEMIBOLD))
+                                    .text_color(rgb(t.signature))
+                                    .child("DEV")
+                                    .into_any_element()
+                            } else {
+                                icon("terminal", size::ICON_SM, t.signature).into_any_element()
+                            })
                             .child("Qterm"),
                     ),
             )

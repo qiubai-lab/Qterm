@@ -1,4 +1,4 @@
-import type { NetworkRule } from "../lib/tauri/network";
+import type { NetworkRule } from "@qterm/services/network";
 
 export function createDemoNetworkRules(): NetworkRule[] {
   const base = { profileId: "demo-development", bindHost: "127.0.0.1", exposed: false };

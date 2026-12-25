@@ -1,4 +1,4 @@
-import type { ConnectionProfile } from "../lib/tauri/profiles";
+import type { ConnectionProfile } from "@qterm/services/profiles";
 
 export const DEMO_HOME = "/home/demo/qterm";
 export const demoProfiles: ConnectionProfile[] = [

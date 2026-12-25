@@ -1,10 +1,8 @@
 import { useFileLocationLoad } from "./useFileLocationLoad";
 import { useFileListViewport } from "./useFileListViewport";
-import { isServer } from "../lib/runtime/environment";
-import { useRetainedFilePreview } from "./useRetainedFilePreview";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { listenFileDrop } from "@qterm/services/fileDrop";
 import { writeText as writeClipboardText } from "@qterm/services/textClipboard";
 import { Icon } from "../components/Icon";
 import { Button, StatusBadge } from "../components/Button";
@@ -13,12 +11,12 @@ import { ExactTextInput } from "../components/ExactTextInput";
 import { OverlayScrollArea } from "../components/scrollbars/OverlayScrollArea";
 import { copyImageUrlToClipboard } from "@qterm/services/clipboard";
 import { copyFile, createEntry, deleteEntry, listLocalDirectory, listLocalRoots, listRemoteDirectory, readBinaryFile, readTextFile, renameEntry, writeTextFile, type DirectoryListing, type FileEntry, type LocalRoot } from "@qterm/services/files";
-import { cancelTransfer, downloadDirectory, downloadFile, selectDownloadDirectory, selectDownloadPath, selectUploadFiles, selectUploadFolder, uploadDroppedEntries, uploadSelectedEntries, type TransferEvent } from "@qterm/services/transfers";
+import { cancelTransfer, downloadDirectory, downloadFile, selectDownloadDirectory, selectDownloadPath, selectUploadFiles, selectUploadFolder, uploadSelectedEntries, type TransferEvent } from "@qterm/services/transfers";
 import type { FileRuntime } from "../workspace/WorkspaceProvider";
 import { FileList, FileSortHeader } from "./FileList";
 import { FileUploadMenu } from "./FileUploadMenu";
 import { FILE_LIST_PADDING, copyName, fileErrorMessage, fitContextMenu, formatSize, imageMime, previewKindFor, sortEntries, type FileListAnchor, type SortKey, type SortState } from "./fileBrowserModel";
-import { FilePreviewDocument } from "./FilePreviewDocument";
+import { FilePreviewDocument, type FilePreviewState } from "./FilePreviewDocument";
 import { displayLocalPath, isWindowsDriveRoot, parentPath } from "./path";
 type TransferState = { transferId: string; status: "starting" | "running" | "completed" | "cancelled" | "failed"; transferred: number; total: number; message: string; direction: "download" | "upload" };
 type NameOperation = { kind: "copy" | "rename" | "createFile" | "createDirectory"; entry: FileEntry | null; value: string; error: string; busy: boolean };
@@ -35,7 +33,7 @@ function FileLoadingState({ label }: { label: string }) {
   </div>;
 }
 
-export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenceKey }: { persistenceKey?: string; initialPath: string; runtime: FileRuntime; onPathChange: (path: string) => void }) {
+export function FileBrowserPane({ initialPath, runtime, onPathChange }: { initialPath: string; runtime: FileRuntime; onPathChange: (path: string) => void }) {
   const [path, setPath] = useState(initialPath);
   const [listing, setListing] = useState<DirectoryListing | null>(null);
   const [localRoots, setLocalRoots] = useState<LocalRoot[]>([]);
@@ -49,7 +47,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const [sort, setSort] = useState<SortState>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [preview, setPreview, draftSyncError] = useRetainedFilePreview(persistenceKey,runtime);
+  const [preview, setPreview] = useState<FilePreviewState | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveConfirmation, setSaveConfirmation] = useState<{ error: string } | null>(null);
   const [leaveConfirmation, setLeaveConfirmation] = useState(false);
@@ -57,7 +55,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   const [operationMessage, setOperationMessage] = useState("");
   const [nameOperation, setNameOperation] = useState<NameOperation | null>(null);
   const [deleteOperation, setDeleteOperation] = useState<DeleteOperation | null>(null);
-  const [dropActive, setDropActive] = useState(false);
   const [uploadMenu, setUploadMenu] = useState<UploadMenuState | null>(null);
   const [selectingUpload, setSelectingUpload] = useState(false);
   const request = useRef(0);
@@ -74,8 +71,8 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
   const uploadMenuRef = useRef<HTMLDivElement>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const uploadMenuPointerActive = useRef(false);
-  const kind = runtime?.kind, transferable = kind === "sftp" || isServer;
-  const sessionId = isServer && kind === "local" ? "local" : runtime?.sessionId;
+  const kind = runtime?.kind, transferable = kind === "sftp";
+  const sessionId = runtime?.sessionId;
   const status = runtime?.status;
   const sessionIdRef = useRef(sessionId);
   const connectionError = kind === "sftp" && status === "failed" ? runtime.notice.trim() || "文件连接失败" : "";
@@ -255,35 +252,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
 
   useEffect(() => () => { if (preview?.imageUrl) URL.revokeObjectURL(preview.imageUrl); }, [preview?.imageUrl]);
 
-  useEffect(() => {
-    if (!transferable || status !== "connected" || !sessionId) return;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    const insideContent = (position: { x: number; y: number }) => {
-      const rect = listScroll.current?.getBoundingClientRect();
-      const ratio = window.devicePixelRatio || 1;
-      const x = position.x / ratio;
-      const y = position.y / ratio;
-      return Boolean(rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
-    };
-    void listenFileDrop((event) => {
-      const payload = event.payload;
-      if (disposed || showLocalRootsRef.current || listScroll.current?.closest('[inert], [aria-hidden="true"]') || document.querySelector(".dialog-scrim")) { setDropActive(false); return; }
-      if (payload.type === "leave") { setDropActive(false); return; }
-      const inside = insideContent(payload.position);
-      if (payload.type === "enter" || payload.type === "over") { setDropActive(inside); return; }
-      setDropActive(false);
-      if (!inside || payload.paths.length === 0) return;
-      setTransfer({ transferId: "", status: "starting", transferred: 0, total: 0, message: "正在扫描本地文件…", direction: "upload" });
-      void uploadDroppedEntries(sessionId, payload.paths, path, (transferEvent) => {
-        updateTransfer(transferEvent, "upload");
-        if (transferEvent.type === "completed") void load(path);
-      }).then((transferId) => setTransfer((current) => current ? { ...current, transferId } : current)).catch((reason) => {
-        setTransfer({ transferId: "", status: "failed", transferred: 0, total: 0, message: fileErrorMessage(reason), direction: "upload" });
-      });
-    }).then((stop) => { if (disposed) stop(); else unlisten = stop; }).catch(() => setDropActive(false));
-    return () => { disposed = true; unlisten?.(); setDropActive(false); };
-  }, [transferable, listScroll, load, path, sessionId, status]);
 
   async function openFile(entry: FileEntry, requestedMode: "preview" | "edit") {
     if (entry.isDirectory || entry.isSymlink) return;
@@ -596,7 +564,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
         displayPath={previewDisplayPath}
         dirty={dirty}
         saving={saving}
-        operationMessage={draftSyncError || operationMessage}
+        operationMessage={operationMessage}
         onLeave={requestLeavePreview}
         onEdit={() => setPreview((current) => current && current.kind !== "image" ? { ...current, mode: "edit" } : current)}
         onSave={requestPreviewSave}
@@ -659,7 +627,6 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
       {!showLocalRoots && !connectionError && error && !listing && <div className="file-browser-state error"><Icon name="files" size={22}/><span>{error}</span><button onClick={() => void load(path)}>重试</button></div>}
       {!showLocalRoots && !error && listing?.entries.length === 0 && <div className="file-browser-state">此文件夹为空</div>}
       {!showLocalRoots && listing && <FileList entries={displayedEntries} range={virtualRange} rowHeight={rowHeight} ariaLabel={`文件夹 ${listing.path}`} selectedPaths={selectedPaths} onSelect={selectEntry} onOpen={(entry) => entry.isDirectory ? void navigateTo(entry.path) : void openFile(entry, "preview")} onContextMenu={openContextMenu} onContextMenuKey={openContextMenuFromKeyboard}/>}
-      {!showLocalRoots && dropActive && <div className="file-upload-drop-overlay" role="status"><Icon name="upload" size={24}/><strong>上传到当前目录</strong><span>{visiblePath}</span><small>释放鼠标以上传文件或文件夹</small></div>}
     </OverlayScrollArea>
     {uploadMenu && <FileUploadMenu menuRef={uploadMenuRef} position={uploadMenu} onPointerDownCapture={() => { uploadMenuPointerActive.current = true; }} onBlur={handleUploadMenuBlur} onKeyDown={handleContextMenuKeyDown} onSelect={(selection) => void startSelectedUpload(selection)}/>}
     {contextMenu && createPortal(<div ref={menuRef} className="file-context-menu" data-placement={contextMenu.placement} role="menu" data-app-overlay="floating" aria-label={contextEntries.length > 1 ? `${contextEntries.length} 个已选项目菜单` : `${contextMenu.entry.name} 文件菜单`} style={{ left: contextMenu.x, top: contextMenu.y }} onKeyDown={handleContextMenuKeyDown} onContextMenu={(event) => event.preventDefault()}>
@@ -682,7 +649,7 @@ export function FileBrowserPane({ initialPath, runtime, onPathChange, persistenc
         {transfer.transferId && sessionId && <button onClick={() => void cancelTransfer(sessionId, transfer.transferId)}>取消</button>}
       </> : <>
         <span>{selectedPaths.size > 1 ? `${selectedPaths.size} 项已选择` : showLocalRoots ? loading ? "正在读取本机位置…" : `${localRoots.length} 个文件夹 · 0 个文件` : listing ? `${folderCount} 个文件夹 · ${fileCount} 个文件` : loading ? "正在读取目录…" : "暂无目录统计"}</span>
-        {(transfer || operationMessage || draftSyncError) && <span className="file-browser-transfer-result">{draftSyncError || transfer?.message || operationMessage}</span>}
+        {(transfer || operationMessage) && <span className="file-browser-transfer-result">{transfer?.message || operationMessage}</span>}
         {(transfer || operationMessage) && <button aria-label="关闭操作状态" onClick={() => { setTransfer(null); setOperationMessage(""); }}><Icon name="close" size={10}/></button>}
       </>}
     </footer>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { GitCommit } from "../lib/tauri/git";
+import type { GitCommit } from "@qterm/services/git";
 import { buildGitGraphRows } from "./gitGraph";
 
 const commit = (oid: string, parents: string[]): GitCommit => ({

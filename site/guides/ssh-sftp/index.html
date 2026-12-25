@@ -22,7 +22,7 @@
 <p>启用 OSC 7 且 Shell 上报当前目录时，从终端打开的文件面板可从该目录开始。进入另一个目录后，可以再次从终端打开相应视图。已打开的 Files 面板有独立的浏览状态，不会被每次 cd 强制改写。</p><p>没有目录信息时用路径导航或目录选择器手动定位。OSC 7 的临时 Shell Hook 不修改远端 Shell 配置，但可能被记录到历史中；可以在高级设置中关闭。</p><figure><a href="%BASE_URL%screenshots/files.png"><img src="/screenshots/files.png" alt="终端、SFTP 文件目录和文本预览并排" width="1206" height="737" loading="lazy" /></a><figcaption>Demo 截图：使用虚构项目说明文件面板布局。</figcaption></figure>
 </section>
 <section id="transfer"><h2>3. 上传与下载</h2>
-<p>先进入目标目录，再将本机文件或文件夹拖入远程文件面板，或使用上传入口。查看传输进度和失败反馈；下载时选择本机保存位置。确认目录读写权限和剩余磁盘空间。</p><p>只想把资料交给 CLI Agent 时，<a href="%BASE_URL%guides/remote-agent-files/">在终端粘贴文件</a> 可以上传至暂存位置并插入路径，无需先定位项目目录。</p><figure><a href="%BASE_URL%screenshots/drag-file-upload.png"><img src="/screenshots/drag-file-upload.png" alt="将本机文件拖入远程文件面板" width="1165" height="709" loading="lazy" /></a><figcaption>桌面端实拍：上传目标是当前远程目录。</figcaption></figure>
+<p>先进入目标目录，再将本机文件或文件夹拖入远程文件面板，或使用上传入口。查看传输进度和失败反馈；下载时选择本机保存位置。确认目录读写权限和剩余磁盘空间。</p><p>只想把资料交给 CLI Agent 时，<a href="%BASE_URL%guides/remote-agent-files/">在终端粘贴文件</a> 可以上传至暂存位置并插入路径，无需先定位项目目录。</p><figure><a href="%BASE_URL%screenshots/drag-file-upload.png"><img src="/screenshots/drag-file-upload.png" alt="将本机文件拖入远程文件面板" width="1165" height="709" loading="lazy" /></a><figcaption>早期桌面版实拍 · 上传目标是当前远程目录。</figcaption></figure>
 </section>
 <section id="edit"><h2>4. 预览与编辑文本</h2>
 <p>选择文件进行预览，需要修改时进入编辑并保存。处理未保存内容提示后再切换文件。保存影响远程文件本身，后续可从当前目录打开 Git Block 检查差异。</p><p>二进制、超大文件或不支持的格式不适合作为普通文本编辑。发生权限错误时先检查服务端权限；不会因为面板打开成功就自动获得写权限。</p>

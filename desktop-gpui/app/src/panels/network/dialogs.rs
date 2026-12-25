@@ -1,5 +1,4 @@
-//! Tauri-faithful Network modal dialogs: NetworkRuleTypeDialog & NetworkAccessDialog
-//! (`src/network/NetworkRuleTypeDialog.tsx` and `NetworkAccessDialog.tsx`).
+//! Network modal dialogs: NetworkRuleTypeDialog & NetworkAccessDialog.
 use super::{Kind, Row, endpoint};
 use crate::{
     dialogs::{Dialog, Field},

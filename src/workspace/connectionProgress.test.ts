@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SessionNode } from "../lib/tauri/sessions";
+import type { SessionNode } from "@qterm/services/sessions";
 import { completeConnectionProgress, connectionProgressFromRouteEvent, failConnectionProgress, initialConnectionProgress } from "./connectionProgress";
 
 const jump: SessionNode = { profileId: "jump-1", name: "Gateway", host: "gateway.test", port: 22, index: 0, total: 2, role: "jump" };

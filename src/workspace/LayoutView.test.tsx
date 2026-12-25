@@ -61,7 +61,7 @@ vi.mock("../network/NetworkPane", () => ({
   NetworkPane: ({ onStart }: { onStart?: (rule: { id: string }) => void }) => <button onClick={() => onStart?.({ id: "rule-1" })}>启动测试规则</button>,
 }));
 
-vi.mock("../lib/tauri/git", () => ({
+vi.mock("@qterm/services/git", () => ({
   selectGitRepositoryDirectory: gitApi.selectDirectory,
 }));
 

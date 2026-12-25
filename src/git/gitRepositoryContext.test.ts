@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { GitSnapshot, GitSubmodule } from "../lib/tauri/git";
+import type { GitSnapshot, GitSubmodule } from "@qterm/services/git";
 import { buildGitRepositoryTree, gitRepositorySelectionUnavailableReason, joinGitRepositoryPath } from "./gitRepositoryContext";
 
 const head = { name: "main", oid: "1", detached: false, unborn: false, upstream: null, ahead: 0, behind: 0 };

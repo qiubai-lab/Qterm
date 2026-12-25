@@ -371,7 +371,7 @@ impl Workbench {
                                     .line_height(px(16.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
-                                    .child("Qterm GPUI"),
+                                    .child(crate::APP_TITLE),
                             )
                             .child(
                                 div()
@@ -453,7 +453,7 @@ impl Workbench {
                     "settings-auto-update",
                     "启动时自动检查更新",
                     None,
-                    "偏好保存在本机 device/updates.json（与旧版桌面端共享）",
+                    "偏好保存在当前配置目录的 device/updates.json",
                     auto_check,
                     false,
                     cx.listener(move |v, _, _, cx| v.save_update_preference(!auto_check, cx)),

@@ -1,4 +1,4 @@
-//! Tauri-faithful ServerManager shell & sidebar (`src/remoteRuntime/ServerManager.tsx`).
+//! ServerManager shell & sidebar.
 use super::manager::ServerManager;
 use crate::{
     dialogs::Dialog,

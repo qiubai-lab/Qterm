@@ -29,10 +29,10 @@ git status
 codex</code></pre><p>将示例路径换成实际目录。告诉 Agent 具体目标和约束；Agent 自身的审批与执行权限仍由该工具管理。Qterm 不会因粘贴提示词而自动执行它。</p>
 </section>
 <section id="context"><h2>4. 把截图和文件交给远程 Agent</h2>
-<p>在本机复制截图、文件或文件夹，然后在已连接的远程终端粘贴。Qterm 将内容通过当前 SSH 会话暂存到服务器，完成后插入远端路径。检查上传结果和输入区，再决定是否发送给 Agent。</p><p><a href="%BASE_URL%guides/remote-agent-files/">查看截图与文件粘贴教程</a>，了解文本优先、权限不足和图片读取能力的边界。</p><figure><a href="%BASE_URL%screenshots/paste-image-to-cli.png"><img src="/screenshots/paste-image-to-cli.png" alt="Qterm 远程终端中的图片粘贴结果" width="1165" height="709" loading="lazy" /></a><figcaption>桌面端实拍：图片上传后交给远程 CLI。</figcaption></figure>
+<p>在本机复制截图、文件或文件夹，然后在已连接的远程终端粘贴。Qterm 将内容通过当前 SSH 会话暂存到服务器，完成后插入远端路径。检查上传结果和输入区，再决定是否发送给 Agent。</p><p><a href="%BASE_URL%guides/remote-agent-files/">查看截图与文件粘贴教程</a>，了解文本优先、权限不足和图片读取能力的边界。</p><figure><a href="%BASE_URL%screenshots/paste-image-to-cli.png"><img src="/screenshots/paste-image-to-cli.png" alt="Qterm 远程终端中的图片粘贴结果" width="1165" height="709" loading="lazy" /></a><figcaption>早期桌面版实拍 · 图片上传后交给远程 CLI。</figcaption></figure>
 </section>
 <section id="review"><h2>5. 并排检查文件与 Git 变更</h2>
-<p>从终端打开 Files 或 Git Block。启用 OSC 7 且 Shell 正常报告目录时，Qterm 可从当前路径打开；未报告路径时，使用目录选择器定位仓库。</p><p>先在 Files 中检查生成结果，再在 Git 中逐文件查看差异、选择性暂存并填写提交说明。测试仍需要在终端中运行。提交、Pull 和 Push 是独立操作，先检查目标分支再执行。</p><figure><a href="%BASE_URL%screenshots/git-diff.png"><img src="/screenshots/git-diff.png" alt="Qterm Git 面板左右对照代码修改" width="1165" height="709" loading="lazy" /></a><figcaption>桌面端实拍：在提交之前检查差异。</figcaption></figure>
+<p>从终端打开 Files 或 Git Block。启用 OSC 7 且 Shell 正常报告目录时，Qterm 可从当前路径打开；未报告路径时，使用目录选择器定位仓库。</p><p>先在 Files 中检查生成结果，再在 Git 中逐文件查看差异、选择性暂存并填写提交说明。测试仍需要在终端中运行。提交、Pull 和 Push 是独立操作，先检查目标分支再执行。</p><figure><a href="%BASE_URL%screenshots/git-diff.png"><img src="/screenshots/git-diff.png" alt="Qterm Git 面板左右对照代码修改" width="1165" height="709" loading="lazy" /></a><figcaption>早期桌面版实拍 · 在提交之前检查差异。</figcaption></figure>
 </section>
 <section id="limits"><h2>常见问题与会话边界</h2>
 <ul><li><strong>找不到命令：</strong>检查 CLI 是否安装在远程服务器，以及远程 Shell 的 PATH。</li><li><strong>文件面板没有跟随目录：</strong>检查高级设置中的 OSC 7 和 Shell 支持；也可手动选择目录。临时 Shell Hook 可能进入命令历史，详见 README。</li><li><strong>长任务：</strong>工作区切换保留当前运行中的会话，但不承诺断网、关闭应用或重启后恢复进程；需要断线续跑时自行配置服务端会话管理。</li><li><strong>通知：</strong>只有工具主动发出支持的 OSC 消息时，Qterm 才能呈现相应提醒。</li></ul>

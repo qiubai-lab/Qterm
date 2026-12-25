@@ -1,39 +1,27 @@
+import { currentDesktopPlatform } from "../lib/platform";
 import type { Terminal } from "@xterm/xterm";
 
 export type { TerminalClipboardInput } from "../lib/contracts/sessions";
 
 export type ClipboardPlatform = "mac" | "windows" | "linux";
 
-export function bindTerminalClipboardEvents(element: HTMLElement, inputEnabled: boolean, paste: (event?: ClipboardEvent) => Promise<void>, selectAll: () => void): () => void {
-  // Native Edit menus can dispatch paste without any keydown. Capture before
-  // xterm's textarea listener, which only reads text/plain and bypasses staging.
+export function bindTerminalClipboardEvents(element: HTMLElement, inputEnabled: boolean, paste: (event: ClipboardEvent) => Promise<void>): () => void {
+  // Capture browser paste before xterm consumes the same text a second time.
   const onPaste = (event: Event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (inputEnabled) void paste(event as ClipboardEvent);
   };
-  const onSelectAll = (event: Event) => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    selectAll();
-  };
   element.addEventListener("paste", onPaste, true);
-  element.addEventListener("qterm-terminal-select-all", onSelectAll, true);
-  return () => {
-    element.removeEventListener("paste", onPaste, true);
-    element.removeEventListener("qterm-terminal-select-all", onSelectAll, true);
-  };
+  return () => element.removeEventListener("paste", onPaste, true);
 }
 
 export function terminalClipboardPlatform(): ClipboardPlatform {
-  const navigatorWithData = navigator as Navigator & { userAgentData?: { platform?: string } };
-  const value = `${navigatorWithData.userAgentData?.platform ?? ""} ${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`.toLowerCase();
-  if (value.includes("mac")) return "mac";
-  if (value.includes("win")) return "windows";
-  return "linux";
+  const platform = currentDesktopPlatform();
+  return platform === "macos" ? "mac" : platform;
 }
 
-export function handleClipboardShortcut(event: KeyboardEvent, platform: ClipboardPlatform, terminal: Terminal, inputEnabled: boolean, copy: () => Promise<void>, paste: () => Promise<void>): boolean {
+export function handleClipboardShortcut(event: KeyboardEvent, platform: ClipboardPlatform, terminal: Terminal, inputEnabled: boolean, copy: () => Promise<void>, paste?: () => Promise<void>): boolean {
   if (event.type !== "keydown" || event.altKey) return true;
   const key = event.key.toLowerCase();
   const macShortcut = platform === "mac" && event.metaKey && !event.ctrlKey;
@@ -46,6 +34,8 @@ export function handleClipboardShortcut(event: KeyboardEvent, platform: Clipboar
     return false;
   }
   if (key === "v" && inputEnabled && (macShortcut || terminalShortcut || windowsDesktopShortcut)) {
+    // Without Clipboard API access, let the browser dispatch a paste event.
+    if (!paste) return false;
     event.preventDefault();
     event.stopPropagation();
     void paste();

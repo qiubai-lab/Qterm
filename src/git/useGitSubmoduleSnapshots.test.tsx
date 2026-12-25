@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { GitSnapshot, GitSubmodule } from "../lib/tauri/git";
+import type { GitSnapshot, GitSubmodule } from "@qterm/services/git";
 import type { GitRepositoryTreeNode } from "./gitRepositoryContext";
 import { useGitSubmoduleSnapshots } from "./useGitSubmoduleSnapshots";
 

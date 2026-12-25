@@ -314,11 +314,7 @@ impl Workbench {
         } else {
             String::new()
         };
-        let cursor_visible = !terminal_focus
-            || self.smoke
-            || cx.reduce_motion()
-            || !marked.is_empty()
-            || (self.last_input.elapsed().as_millis() / 530).is_multiple_of(2);
+        let cursor_visible = !terminal_focus || self.cursor_blink_visible(cx);
         let cursor = frame.as_ref().and_then(|f| f.cursor);
         // Only materialize rendered cells when the platform has an active
         // accessibility client. No scrollback, unfocused panes or dialogs.

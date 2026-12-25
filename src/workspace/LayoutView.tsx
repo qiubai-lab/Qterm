@@ -305,7 +305,7 @@ function FilesBlock(props: BlockRenderProps & { blockId: string; profileId: stri
       <ConnectionRouteProgress progress={runtime.connectionProgress} endpoint={endpoint} profile={profile} onRequestDisconnect={runtime.status === "connected" && profile ? requestDisconnect : undefined} statusAction={runtime.connectionProgress ? statusAction : undefined}/>
       <BlockHeaderClose label="关闭文件窗口" onClose={() => props.onRequestClose(props.blockId)}/>
     </header>
-    <FileBrowserPane persistenceKey={`${props.blockId}:${props.profileId ?? "local"}`} key={`files:${props.profileId ?? "local"}`} initialPath={props.profileId !== null && props.path === "~" ? "." : props.path} runtime={runtime} onPathChange={updatePath}/>
+    <FileBrowserPane key={`files:${props.profileId ?? "local"}`} initialPath={props.profileId !== null && props.path === "~" ? "." : props.path} runtime={runtime} onPathChange={updatePath}/>
     {runtime.notice && <BlockNotice message={runtime.notice} hostKeyChange={runtime.hostKeyChange} onReconnect={profile ? () => props.onRequestAuthConnection("files", props.blockId, profile) : undefined}/>}
   </section>;
 }

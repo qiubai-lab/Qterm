@@ -1,8 +1,7 @@
-import { isServer, isRemoteDesktop } from "../lib/runtime/environment";
 import type { TerminalClipboardInput } from "../lib/contracts/sessions";
 import { useEffect, type RefObject } from "react";
 import { resolveAppShortcut } from "../app/shortcuts";
-import type { DesktopPlatform } from "../lib/tauri/window";
+import type { DesktopPlatform } from "../lib/platform";
 import { bindTerminalClipboardEvents, handleClipboardShortcut, type ClipboardPlatform } from "./terminalClipboardShortcuts";
 import type { TerminalView } from "./terminalView";
 
@@ -12,8 +11,11 @@ export function useTerminalInputBindings(viewRef: RefObject<TerminalView | null>
     if (!view) return;
     // Linux middle-click pastes PRIMARY, which is distinct from the clipboard
     // read by the staging API. Preserve xterm's existing selection paste path.
-    const unbindClipboard = !isServer && clipboardPlatform === "linux" ? () => undefined
-      : bindTerminalClipboardEvents(view.element, inputEnabled, event => paste(isServer && !isRemoteDesktop && event?.clipboardData ? {files:Array.from(event.clipboardData.files),text:event.clipboardData.getData("text/plain")} : undefined), () => view.terminal.selectAll());
+    const unbindClipboard = clipboardPlatform === "linux" ? () => undefined
+      : bindTerminalClipboardEvents(view.element, inputEnabled, ({ clipboardData }) => paste(
+        clipboardData ? { files: Array.from(clipboardData.files), text: clipboardData.getData("text/plain") } : undefined,
+      ));
+    const readClipboard = typeof navigator.clipboard?.readText === "function" ? paste : undefined;
     view.onKey = (event) => {
       if (resolveAppShortcut(event, desktopPlatform)?.type === "searchTerminal") {
         event.preventDefault();
@@ -21,9 +23,7 @@ export function useTerminalInputBindings(viewRef: RefObject<TerminalView | null>
         openSearch();
         return false;
       }
-      // Let browser paste deliver files; preventing keydown would suppress that event.
-      if (isServer && !isRemoteDesktop && event.key.toLowerCase() === "v" && (event.ctrlKey || event.metaKey) && !event.altKey) return false;
-      if (!handleClipboardShortcut(event, clipboardPlatform, view.terminal, inputEnabled, copy, paste)) return false;
+      if (!handleClipboardShortcut(event, clipboardPlatform, view.terminal, inputEnabled, copy, readClipboard)) return false;
       return handleMacWordNavigationShortcut(event, clipboardPlatform, (data) => { void view.inputScheduler.send(data); });
     };
     return () => {

@@ -1,4 +1,4 @@
-//! Compact floating EnvironmentMenu (`src/remoteRuntime/EnvironmentMenu.tsx` + `runtimeMenu.css`).
+//! Compact floating EnvironmentMenu.
 use crate::{
     design::{Type, Typography, radius, size, space},
     theme::mono,
@@ -28,6 +28,11 @@ fn access_status_label(access: Access, locked: bool) -> (&'static str, u8) {
 }
 
 impl Workbench {
+    pub(crate) fn connect_new_server(&mut self, cx: &mut Context<Self>) {
+        self.close_top_dialog(cx);
+        self.open_server_manager(true, None, cx);
+    }
+
     pub(crate) fn env_menu_view(
         &self,
         closing: bool,
@@ -453,10 +458,7 @@ impl Workbench {
                 "connect",
                 "连接服务器…",
                 false,
-                cx.listener(|v, _, _, cx| {
-                    v.close_top_dialog(cx);
-                    v.open_server_manager(true, None, cx);
-                }),
+                cx.listener(|v, _, _, cx| v.connect_new_server(cx)),
             ))
             .child(self.env_menu_row(
                 "env-manage",

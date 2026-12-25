@@ -1,10 +1,11 @@
-//! Tauri-faithful Credential Manager detail stage: inline rename, metadata grid,
+//! Credential Manager detail stage: inline rename, metadata grid,
 //! password reveal/copy, and OpenSSH public key display.
 use super::editor::CredentialManager;
 use crate::{
+    design::{Type, Typography, opacity, size, space},
     dialogs::Dialog,
     theme::mono,
-    ui::{ButtonTone, action_button, icon, tool},
+    ui::{ButtonTone, action_button, icon, read_only_frame, tool, tool_with_hint},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -36,7 +37,7 @@ impl Workbench {
                 .child(div().flex_1().min_w_0().child(self.render_dialog_field(
                     0,
                     rename_field,
-                    true,
+                    !mgr.current_public_key().is_some_and(|text| text.focused()),
                     a11y,
                     false,
                     cx,
@@ -195,7 +196,7 @@ impl Workbench {
             .pt(px(18.))
             .pb(px(10.))
             .child(heading)
-            .child(meta_grid);
+            .child(meta_grid.flex_shrink_0());
 
         if is_pass {
             let revealed = mgr
@@ -299,6 +300,7 @@ impl Workbench {
         body = body.child(
             div()
                 .flex()
+                .flex_shrink_0()
                 .items_start()
                 .gap(px(9.))
                 .p(px(11.))
@@ -319,92 +321,79 @@ impl Workbench {
         );
 
         if !is_pass {
-            let pk_text = mgr
-                .public_key
-                .as_ref()
-                .filter(|(id, _)| id == &item.id)
-                .map(|(_, v)| v.as_str());
-            let pk_loading = mgr.public_key_loading.as_deref() == Some(item.id.as_str());
+            let key = mgr
+                .current_public_key()
+                .filter(|_| mgr.selected_item().is_some_and(|it| it.id == item.id));
             let refresh_id = item.id.clone();
-            let copy_pk = pk_text.map(str::to_owned);
+            let loading = mgr.public_key_loading.as_deref() == Some(item.id.as_str());
+            let toolbar = div()
+                .flex()
+                .flex_shrink_0()
+                .h(px(size::CONTROL_SM))
+                .items_center()
+                .gap(px(space::SM))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .typo(Type::LABEL)
+                        .text_color(rgb(t.text))
+                        .child("OpenSSH 公钥"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .typo(Type::CAPTION)
+                        .text_color(rgb(t.dim))
+                        .truncate()
+                        .child("可直接添加到服务器 authorized_keys"),
+                )
+                .child(
+                    tool_with_hint("cred-pk-refresh", "refresh", "", t, false, "刷新公钥")
+                        .when(loading, |btn| {
+                            btn.opacity(opacity::DISABLED).cursor_default()
+                        })
+                        .when(!loading, |btn| {
+                            btn.on_click(cx.listener(move |v, _, _, cx| {
+                                v.load_credential_public_key(refresh_id.clone(), cx)
+                            }))
+                        }),
+                )
+                .child(
+                    tool("cred-pk-copy", "copy", "复制全部", t, false)
+                        .when(key.is_none(), |btn| {
+                            btn.opacity(opacity::DISABLED).cursor_default()
+                        })
+                        .when(key.is_some(), |btn| {
+                            btn.on_click(cx.listener(|v, _, _, cx| v.copy_public_key(false, cx)))
+                        }),
+                );
+            let frame = read_only_frame(t, key.is_some_and(|text| text.focused()));
+            let content = if let Some(text) = key {
+                frame.child(text.view("cred-pk-text", "OpenSSH 公钥", t, cx))
+            } else {
+                frame.child(
+                    div()
+                        .p(px(space::MD))
+                        .typo(Type::BODY_SM)
+                        .text_color(rgb(t.dim))
+                        .child(if loading {
+                            "正在加载公钥…"
+                        } else {
+                            "暂时无法加载公钥，请点击刷新按钮重试。"
+                        }),
+                )
+            };
             body = body.child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
-                    .mt(px(12.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_baseline()
-                                    .gap(px(6.))
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .text_size(px(10.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(t.text))
-                                            .child("OpenSSH 公钥"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(9.))
-                                            .text_color(rgb(t.dim))
-                                            .truncate()
-                                            .child("可直接添加到服务器 authorized_keys"),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.))
-                                    .child(
-                                        tool("cred-pk-refresh", "refresh", "", t, false).on_click(
-                                            cx.listener(move |v, _, _, cx| {
-                                                v.load_credential_public_key(refresh_id.clone(), cx)
-                                            }),
-                                        ),
-                                    )
-                                    .child(tool("cred-pk-copy", "copy", "", t, false).when_some(
-                                        copy_pk,
-                                        |btn, val| {
-                                            btn.on_click(cx.listener(move |v, _, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    val.clone(),
-                                                ));
-                                                v.set_credential_feedback("公钥已复制", false, cx);
-                                            }))
-                                        },
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .p(px(10.))
-                            .min_h(px(84.))
-                            .rounded(px(6.))
-                            .bg(rgb(t.canvas))
-                            .border_1()
-                            .border_color(rgb(t.border))
-                            .font_family(mono())
-                            .text_size(px(10.))
-                            .line_height(px(15.))
-                            .text_color(rgb(if pk_text.is_some() { t.text } else { t.dim }))
-                            .child(if let Some(val) = pk_text {
-                                val.to_owned()
-                            } else if pk_loading {
-                                "正在生成公钥…".to_owned()
-                            } else {
-                                "暂时无法生成公钥，请点击刷新按钮重试。".to_owned()
-                            }),
-                    ),
+                    .flex_1()
+                    .min_h(px(size::CONTROL_SM + space::SM + size::READ_ONLY_TEXT_MIN))
+                    .gap(px(space::SM))
+                    .mt(px(space::LG))
+                    .child(toolbar)
+                    .child(content),
             );
         }
 

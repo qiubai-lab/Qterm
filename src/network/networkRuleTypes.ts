@@ -1,4 +1,4 @@
-import type { NetworkRuleInput } from "../lib/tauri/network";
+import type { NetworkRuleInput } from "@qterm/services/network";
 
 export type NetworkRuleType = NetworkRuleInput["type"];
 

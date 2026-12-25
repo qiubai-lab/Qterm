@@ -1,4 +1,4 @@
-//! Tauri-faithful Jump-host route tab: JumpRouteFlow preview, per-hop trigger rows,
+//! Jump-host route tab: JumpRouteFlow preview, per-hop trigger rows,
 //! trash remove button, and dashed "+ 添加跃点" button.
 use super::manager::ConnectionEditor;
 use crate::{

@@ -1,5 +1,5 @@
-import type { NetworkRuleRuntimeState } from "../lib/tauri/network";
-import type { SessionEvent, SessionNode, SessionState } from "../lib/tauri/sessions";
+import type { NetworkRuleRuntimeState } from "@qterm/services/network";
+import type { SessionEvent, SessionNode, SessionState } from "@qterm/services/sessions";
 import type { ConnectionRouteProgressState } from "./connectionProgress";
 
 export type ConnectionOwner = "terminal" | "files" | "network" | "git";
@@ -58,10 +58,6 @@ export const defaultFileRuntime: FileRuntime = { sessionId: null, kind: "local",
 export const defaultNetworkRuntime: NetworkRuntime = { sessionId: null, status: "closed", hostKeyPrompt: null, notice: "", connectionProgress: null, ruleStates: {} };
 export const defaultGitRuntime: GitRuntime = { sessionId: null, status: "closed", hostKeyPrompt: null, notice: "", connectionProgress: null, stale: false };
 export const MAX_PENDING_TERMINAL_OUTPUT = 256 * 1024;
-
-export function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
 
 export function workspaceErrorMessage(error: unknown): string {
   if (typeof error === "string") return error;

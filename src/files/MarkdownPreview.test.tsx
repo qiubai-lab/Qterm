@@ -5,8 +5,7 @@ import { MarkdownPreview } from "./MarkdownPreview";
 
 const mocks = vi.hoisted(() => ({ openUrl: vi.fn(), writeClipboardText: vi.fn() }));
 
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeClipboardText }));
+vi.mock("@qterm/services/textClipboard", () => ({ writeText: mocks.writeClipboardText }));
 
 afterEach(() => {
   cleanup();
@@ -15,9 +14,9 @@ afterEach(() => {
 
 describe("MarkdownPreview", () => {
   beforeEach(() => {
-    mocks.openUrl.mockReset().mockResolvedValue(undefined);
+    mocks.openUrl.mockReset();
+    vi.spyOn(window, "open").mockImplementation(mocks.openUrl);
     mocks.writeClipboardText.mockReset().mockResolvedValue(undefined);
-    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   });
 
   it("renders Markdown without loading embedded remote images", () => {
@@ -28,12 +27,11 @@ describe("MarkdownPreview", () => {
     expect(screen.getByText("[图片已禁用：secret]")).toBeInTheDocument();
   });
 
-  it("opens HTTP links externally without navigating the Tauri webview", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
+  it("opens HTTP links externally without navigating the demo", async () => {
     render(<MarkdownPreview content="[Qterm docs](https://example.com/docs)"/>);
 
     expect(fireEvent.click(screen.getByRole("link", { name: "Qterm docs" }))).toBe(false);
-    await waitFor(() => expect(mocks.openUrl).toHaveBeenCalledWith("https://example.com/docs"));
+    await waitFor(() => expect(mocks.openUrl).toHaveBeenCalledWith("https://example.com/docs", "_blank", "noopener,noreferrer"));
   });
 
   it("opens HTTP links in a new tab in the browser preview", () => {

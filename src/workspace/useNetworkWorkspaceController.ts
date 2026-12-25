@@ -1,5 +1,3 @@
-import { isServer } from "../lib/runtime/environment";
-import { releaseRetainedBlock, type RetainedSession } from "@qterm/services/runtimeSessions";
 import { useCallback, type Dispatch } from "react";
 
 import { connectNetworkSession, startNetworkRule, stopNetworkRule } from "@qterm/services/network";
@@ -10,7 +8,7 @@ import type { WorkspaceAction } from "./reducer";
 import type { WorkspaceRuntimeState } from "./useWorkspaceRuntimeState";
 import { connectionIntentAllows, connectionIntentKey, consumeFailureHandler, defaultNetworkRuntime, epochKey, nodeLabel, routeFailureNotice, workspaceErrorMessage } from "./workspaceRuntime";
 
-const initialRemoteRuntime = (session?: RetainedSession) => ({ ...defaultNetworkRuntime, ruleStates: session?.ruleStates ?? {} });
+const initialRemoteRuntime = () => ({ ...defaultNetworkRuntime, ruleStates: {} });
 
 export function useNetworkWorkspaceController(state: WorkspaceRuntimeState, dispatch: Dispatch<WorkspaceAction>) {
   const { networkRuntimes, networkRuntimesRef, connectionTargetIntents, finishedEpochs, connectionFailureHandlers, updateNetworkRuntime, nextEpoch, isCurrentEpoch } = state;
@@ -48,7 +46,6 @@ export function useNetworkWorkspaceController(state: WorkspaceRuntimeState, disp
     const epoch = nextEpoch(blockId);
     connectionFailureHandlers.current.delete(`network:${blockId}`);
     if (runtime?.sessionId) await closeSession(runtime.sessionId).catch(() => undefined);
-    else if (isServer) await releaseRetainedBlock(blockId);
     if (isCurrentEpoch(blockId, epoch)) updateNetworkRuntime(blockId, () => defaultNetworkRuntime);
   }, [connectionFailureHandlers, isCurrentEpoch, networkRuntimesRef, nextEpoch, updateNetworkRuntime]);
   const disconnectNetworkBlock = useCallback(async (blockId: string) => closeCurrentNetworkSession(blockId), [closeCurrentNetworkSession]);
@@ -59,19 +56,10 @@ export function useNetworkWorkspaceController(state: WorkspaceRuntimeState, disp
     if (!connectionIntentAllows(connectionTargetIntents.current, "network", blockId, profileId)) return;
     dispatch({ type: "setNetworkProfile", workspaceId, blockId, profileId });
   }, [closeCurrentNetworkSession, connectionTargetIntents, dispatch]);
-  const { connect: connectNetworkBlock, restore: restoreNetworkSession } = useRemoteServiceConnection(state, {
-    kind: "network", runtimes: networkRuntimesRef, update: updateNetworkRuntime,
+  const { connect: connectNetworkBlock } = useRemoteServiceConnection(state, {
+    kind: "network", update: updateNetworkRuntime,
     initial: initialRemoteRuntime, onEvent: onNetworkSessionEvent, close: closeCurrentNetworkSession, open: connectNetworkSession,
   });
-  const restoreNetworkBlock = useCallback(async (session: RetainedSession) => {
-    const blockId = session.runtimeKey;
-    const runtime = blockId ? networkRuntimesRef.current[blockId] : undefined;
-    if (blockId && runtime?.sessionId === session.sessionId && runtime.status === "connected") {
-      updateNetworkRuntime(blockId, current => ({ ...current, ruleStates: session.ruleStates ?? {} }));
-      return;
-    }
-    await restoreNetworkSession(session);
-  }, [networkRuntimesRef, restoreNetworkSession, updateNetworkRuntime]);
   const startNetworkBlockRule = useCallback(async (blockId: string, ruleId: string) => {
     const runtime = networkRuntimesRef.current[blockId];
     if (!runtime?.sessionId || runtime.status !== "connected") throw new Error("网络 SSH 会话尚未连接");
@@ -107,5 +95,5 @@ export function useNetworkWorkspaceController(state: WorkspaceRuntimeState, disp
     updateNetworkRuntime(blockId, (runtime) => ({ ...runtime, hostKeyPrompt: null }));
   }, [networkRuntimes, updateNetworkRuntime]);
 
-  return { restoreNetworkBlock, selectNetworkTarget, connectNetworkBlock, disconnectNetworkBlock, startNetworkBlockRule, stopNetworkBlockRule, acceptNetworkHostKey, rejectNetworkHostKey, closeCurrentNetworkSession };
+  return { selectNetworkTarget, connectNetworkBlock, disconnectNetworkBlock, startNetworkBlockRule, stopNetworkBlockRule, acceptNetworkHostKey, rejectNetworkHostKey, closeCurrentNetworkSession };
 }

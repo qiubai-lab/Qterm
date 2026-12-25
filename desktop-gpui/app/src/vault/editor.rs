@@ -1,5 +1,5 @@
-//! Tauri-faithful Credential Manager state machine (`CredentialDialog.tsx`).
-use crate::dialogs::Field;
+//! Credential Manager state machine.
+use crate::{dialogs::Field, ui::ReadOnlyText};
 use gpui::ScrollHandle;
 use qterm_core::domain::credential::GeneratedPrivateKeyAlgorithm as Algorithm;
 use qterm_runtime::account::vault::{Item, Kind};
@@ -56,7 +56,7 @@ pub struct CredentialManager {
     pub private_key_draft: Option<PrivateKeyDraft>,
     pub revealed_password: Option<(String, Zeroizing<String>)>,
     pub revealing_id: Option<String>,
-    pub public_key: Option<(String, String)>,
+    pub(crate) public_key: Option<(String, ReadOnlyText)>,
     pub public_key_loading: Option<String>,
     pub busy: bool,
     pub feedback: Option<(String, bool)>,
@@ -118,6 +118,11 @@ impl CredentialManager {
         self.selected_index().and_then(|i| self.items.get(i))
     }
 
+    pub(crate) fn current_public_key(&self) -> Option<&ReadOnlyText> {
+        let (id, text) = self.public_key.as_ref()?;
+        (self.selected_item()?.id == *id).then_some(text)
+    }
+
     pub fn select_item(&mut self, index: usize) {
         if index >= self.items.len() {
             return;
@@ -134,7 +139,7 @@ impl CredentialManager {
         self.revealing_id = None;
         self.private_key_draft = None;
         self.feedback = None;
-        if matches!(self.items[index].kind, Kind::Password) {
+        if prev != Some(index) {
             self.public_key = None;
             self.public_key_loading = None;
         }
@@ -160,6 +165,9 @@ impl CredentialManager {
     }
 
     pub fn begin_rename(&mut self) {
+        if let Some(key) = self.current_public_key() {
+            key.blur();
+        }
         if let Some(item) = self.selected_item() {
             let mut field = Field::new("凭证名称", item.name.clone(), false).required();
             field.anchor = 0;
@@ -209,6 +217,11 @@ impl CredentialManager {
 
     pub fn current_field_mut(&mut self) -> Option<&mut Field> {
         match self.view {
+            CredentialView::Detail(_)
+                if self.current_public_key().is_some_and(ReadOnlyText::focused) =>
+            {
+                None
+            }
             CredentialView::Detail(_) => self.rename_field.as_mut(),
             CredentialView::CreatePassword => match self.active_field.unwrap_or(0) {
                 0 => Some(&mut self.name_field),
@@ -276,6 +289,33 @@ mod tests {
                 detail: None,
             },
         ]
+    }
+
+    #[test]
+    fn public_key_selection_is_scoped_to_the_current_credential() {
+        let mut items = sample_items();
+        items.push(Item {
+            id: "k2".into(),
+            name: "Second key".into(),
+            kind: Kind::PrivateKey,
+            detail: None,
+        });
+        let mut mgr = CredentialManager::open(VaultMode::Unlocked, items, Some("k1"));
+        let text = crate::ui::ReadOnlyText::new("first public value");
+        mgr.public_key = Some(("k1".into(), text.clone()));
+        mgr.public_key_loading = Some("k1".into());
+        text.select_all();
+        mgr.begin_rename();
+        assert!(text.selected_text().is_none());
+        assert!(mgr.current_field_mut().is_some());
+        text.select_all();
+        assert!(mgr.current_field_mut().is_none());
+        mgr.select_item(2);
+        assert_eq!(mgr.selected_item().unwrap().id, "k2");
+        assert!(mgr.current_public_key().is_none());
+        assert!(mgr.public_key_loading.is_none());
+        mgr.select_item(1);
+        assert!(mgr.current_public_key().is_none());
     }
 
     #[test]

@@ -57,7 +57,7 @@ main() {
     case "$install_dir" in /*) ;; *) install_dir="$PWD/$install_dir" ;; esac
     # Atomic creation also excludes simultaneous installs, existing data and symlinks.
     mkdir -p "$(dirname "$install_dir")"
-    mkdir -m 700 "$install_dir" 2>/dev/null || fail "部署目录已存在或无法创建：$install_dir；不会覆盖已有文件，请选择新的 QTERM_INSTALL_DIR。"
+    mkdir -m 700 "$install_dir" 2>/dev/null || fail "部署目录已存在或无法创建：${install_dir}；不会覆盖已有文件，请选择新的 QTERM_INSTALL_DIR。"
     install_dir=$(cd "$install_dir" && pwd -P)
     umask 077
     mkdir "$install_dir/data" "$install_dir/.server-secrets"

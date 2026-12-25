@@ -15,7 +15,7 @@
 | `guides/self-hosting/` | Docker 自托管与访问边界 | 中文 |
 | `demo/` | 虚构数据的交互体验 | 中文，noindex |
 
-Demo 的 `noindex,follow` 避免模拟数据作为独立搜索落地内容。它保留自引用 canonical，查询参数版本也归到无参数 Demo URL；不要用 robots 禁止抓取，否则爬虫看不到 noindex。真实客户端 `web/` 与桌面 HTML 不是公开营销内容，不参与官网 sitemap。
+Demo 的 `noindex,follow` 避免模拟数据作为独立搜索落地内容。它保留自引用 canonical，查询参数版本也归到无参数 Demo URL；不要用 robots 禁止抓取，否则爬虫看不到 noindex。站点只发布 `dist-site/` 中的官网与演示。
 
 ## 正式地址和验证变量
 
@@ -51,7 +51,7 @@ Vite 插件为每页生成 canonical、OG/Twitter 元信息、实际存在的双
 
 > Open-source SSH workspace for remote AI development. Terminals, SFTP files and Git review for macOS, Windows and Linux.
 
-可选 topics：`ssh-client`、`terminal`、`sftp`、`remote-development`、`git`、`tauri`、`rust`、`developer-tools`。只保留与实际能力相符的标签。中英文 README 已互链；中文版保持原入口，英文用户可直接进入 English 网站与教程。
+可选 topics：`ssh-client`、`terminal`、`sftp`、`remote-development`、`git`、`gpui`、`rust`、`developer-tools`。只保留与实际能力相符的标签。中英文 README 已互链；中文版保持原入口，英文用户可直接进入 English 网站与教程。
 
 分享教程时直接链接对应页面而非只链接仓库。OG 分享图沿用 `site/public/qterm-social.png`。推荐演示顺序：连接已有服务器 → 粘贴截图 → 等待上传并检查输入 → 检查 Agent 修改 → 查看 Git diff → 选择性暂存。录制真实 Agent 演示前准备脱敏环境与可用账户；官网模拟 Demo 不应冒充真实 Agent 执行。
 
@@ -87,7 +87,7 @@ pnpm check:site
 pnpm preview:site
 ```
 
-`check:site` 对真实构建产物检查所有页面的元信息、语言配对、schema、静态正文、资源、锚点、sitemap 和首页可达性，并继续执行原 desktop/demo 隔离检查。
+`check:site` 对真实构建产物检查所有页面的元信息、语言配对、schema、静态正文、资源、锚点、sitemap 和首页可达性，并检查模拟工作台的面板和原生服务隔离。全部检查只读取 `dist-site/`。
 
 独立域名根路径验证（预览与检查保持同一变量）：
 

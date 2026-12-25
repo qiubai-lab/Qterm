@@ -11,7 +11,7 @@ The initial five PNG screenshots were manually supplied by the user on 2026-09-1
 The introduction preserves the complete images without cropping or lossy conversion. Width/height attributes reserve each image’s native aspect ratio. The export section uses a full-width image to keep the complete dialog readable. Screenshot links open the shared in-page image viewer, with a frameless full-image view, double-click/double-tap zoom, mouse drag/native touch scrolling, and fading scroll indicators; without JavaScript they fall back to the original PNG in the same tab. Keep dimensions, captions and alt text in site/index.html synchronized when replacing images.
 
 
-Eight additional desktop screenshots were supplied by the user on 2026-09-18. Each is 1165 × 709 pixels; originals remain unchanged. They show desktop features, not browser Demo capabilities.
+Eight additional desktop screenshots were supplied by the user on 2026-09-18. Each is 1165 × 709 pixels; originals remain unchanged. They show an earlier desktop release. Mark these captures as historical in both languages. GPUI controls and layout may differ.
 
 - Vibe Coding: paste-image-to-cli.png (paste images to a remote terminal), notification.png (Agent OSC notification from another session), paste-file-to-cli.png (upload and insert a remote file path).
 - Files and Git: drag-file-upload.png (drop files into the current remote directory), git-diff.png (side-by-side code diff).

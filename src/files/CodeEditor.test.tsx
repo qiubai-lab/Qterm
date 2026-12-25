@@ -7,17 +7,15 @@ const { readClipboardText, writeClipboardText } = vi.hoisted(() => ({
   writeClipboardText: vi.fn(),
 }));
 
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+vi.mock("@qterm/services/textClipboard", () => ({
   readText: readClipboardText,
   writeText: writeClipboardText,
 }));
 
 import { CodeEditor } from "./CodeEditor";
-import { useBrowserContextMenuGuard } from "../app/useBrowserContextMenuGuard";
 
-function GuardedEditor() {
-  useBrowserContextMenuGuard();
-  return <CodeEditor value="guarded editor" language="text" onChange={vi.fn()} onSave={vi.fn()}/>;
+function TestEditor() {
+  return <CodeEditor value="demo editor" language="text" onChange={vi.fn()} onSave={vi.fn()}/>;
 }
 
 describe("CodeEditor context menu", () => {
@@ -82,7 +80,7 @@ describe("CodeEditor context menu", () => {
   });
 
   it("opens from the editor surface while the application-wide browser context-menu guard is active", async () => {
-    const view = render(<GuardedEditor/>);
+    const view = render(<TestEditor/>);
     await editorContent(view.container);
     const scroller = view.container.querySelector<HTMLElement>(".cm-scroller")!;
     const gutter = view.container.querySelector<HTMLElement>(".cm-gutters")!;

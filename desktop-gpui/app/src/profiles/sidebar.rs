@@ -1,6 +1,7 @@
-//! Tauri-faithful Connection Manager sidebar (210px): fixed two-button toolbar,
-//! cyan-rimmed collapsible group headings with drag-and-drop & context menu, and dense 30px items.
+//! Connection Manager sidebar (210px): fixed two-button toolbar,
+//! collapsible group headings, drag-and-drop & context menus.
 use super::manager::{ConnectionEditor, ProfileDrag, UNGROUPED_KEY, auth_short_label};
+use crate::design::{motion, radius, size, space};
 use crate::ui::HoverTipExt;
 use crate::{theme::mono, ui::icon, workbench::Workbench};
 use gpui::{prelude::*, *};
@@ -77,7 +78,7 @@ impl Workbench {
             );
 
         let show_filter = ed.active_field == Some(4) || !ed.filter.value().is_empty();
-        let mut list = div()
+        let list = div()
             .id("conn-sidebar-list")
             .flex_1()
             .min_h_0()
@@ -85,7 +86,6 @@ impl Workbench {
             .track_scroll(&ed.sidebar_scroll)
             .flex()
             .flex_col()
-            .gap(px(5.))
             .px(px(7.))
             .pt(px(6.))
             .pb(px(9.));
@@ -98,6 +98,11 @@ impl Workbench {
 
         let query = ed.filter.value().trim().to_lowercase();
         let mut found = false;
+        // Keep the indicator in scroll-content coordinates. A profile's directory
+        // index doesn't account for headings, collapsed groups or search results.
+        let mut groups = Vec::new();
+        let mut top = 0.;
+        let mut selected_top = None;
         for (si, (group_key, group_name, group_idx)) in sections.into_iter().enumerate() {
             let members: Vec<_> = ed
                 .directory
@@ -121,7 +126,8 @@ impl Workbench {
 
             let heading = div()
                 .id(("conn-grp", si))
-                .h(px(27.))
+                .h(px(size::CONNECTION_GROUP))
+                .flex_shrink_0()
                 .px(px(6.))
                 .rounded(px(6.))
                 .cursor_pointer()
@@ -192,13 +198,23 @@ impl Workbench {
                     )
                 });
 
-            let mut section = div().flex().flex_col().gap(px(2.)).child(heading);
+            let mut section = div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .gap(px(space::XXS))
+                .child(heading);
+            top += size::CONNECTION_GROUP;
             if !collapsed {
                 if members.is_empty() {
+                    top += space::XXS + size::CONNECTION_EMPTY;
                     section = section.child(
                         div()
+                            .h(px(size::CONNECTION_EMPTY))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
                             .px(px(16.))
-                            .py(px(3.))
                             .text_size(px(9.))
                             .text_color(rgb(t.text_disabled))
                             .child("暂无连接"),
@@ -207,6 +223,11 @@ impl Workbench {
                     for p in members {
                         let pid = p.id().as_str().to_owned();
                         let selected = ed.editing_id.as_deref() == Some(pid.as_str());
+                        top += space::XXS;
+                        if selected {
+                            selected_top = Some(top);
+                        }
+                        top += size::CONNECTION_ROW;
                         let endpoint = format!("{}@{}:{}", p.username(), p.host(), p.port());
                         let auth_tag = auth_short_label(p.auth_preference());
                         let drag_payload = ProfileDrag {
@@ -225,21 +246,18 @@ impl Workbench {
                                 .hover_tip(format!("{} · {}", p.name(), endpoint), t)
                                 .relative()
                                 .overflow_hidden()
-                                .min_h(px(30.))
+                                .h(px(size::CONNECTION_ROW))
+                                .flex_shrink_0()
                                 .pl(px(9.))
                                 .pr(px(7.))
                                 .py(px(3.))
-                                .rounded(px(crate::design::radius::MD))
+                                .rounded(px(radius::MD))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
                                 .gap(px(5.))
                                 .border_1()
                                 .border_color(transparent_black())
-                                .when(selected, |d| {
-                                    d.bg(t.active_row_bg())
-                                        .border_color(rgb(t.selection_border()))
-                                })
                                 .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
                                 .on_drag(drag_payload, |item, _, _, cx| cx.new(|_| item.clone()))
                                 .child(icon(
@@ -325,8 +343,36 @@ impl Workbench {
                     }
                 }
             }
-            list = list.child(section);
+            groups.push(section);
+            top += size::CONNECTION_GROUP_GAP;
         }
+        let rows = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(size::CONNECTION_GROUP_GAP))
+            .when_some(selected_top, |rows, target| {
+                rows.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .h(px(size::CONNECTION_ROW))
+                        .rounded(px(radius::MD))
+                        .bg(t.active_row_bg())
+                        .border_1()
+                        .border_color(rgb(t.selection_border()))
+                        .with_spring(
+                            "conn-selection",
+                            SpringAnimation::new(motion::SPRING_CONTROL)
+                                .to(target)
+                                .with_epsilon(0.35),
+                            |row, y| row.top(px(y)),
+                        ),
+                )
+            })
+            .children(groups);
 
         div()
             .w(px(210.))
@@ -350,7 +396,7 @@ impl Workbench {
                     ),
                 ))
             })
-            .child(list.when(!found && !query.is_empty(), |d| {
+            .child(list.child(rows).when(!found && !query.is_empty(), |d| {
                 d.child(
                     div()
                         .p_2()

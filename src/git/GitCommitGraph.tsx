@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import { Icon } from "../components/Icon";
-import type { GitCommit, GitCommitFile, GitSnapshot } from "../lib/tauri/git";
+import type { GitCommit, GitCommitFile, GitSnapshot } from "@qterm/services/git";
 import type { GitGraphRow } from "./gitGraph";
 import { currentGitFontSize, subscribeGitFontSize } from "./gitFontSize";
 import { formatRelativeCommitTime, type GitCommitFilesState } from "./gitPaneTypes";

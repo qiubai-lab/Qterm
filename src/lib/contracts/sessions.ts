@@ -42,7 +42,6 @@ export type SessionAuth =
   | { method: "storedCredential"; credentialId: string };
 
 export interface SessionConnectInput {
-  runtimeKey?: string;
   profileId: string;
   auth: SessionAuth;
 }
@@ -73,3 +72,19 @@ export type TerminalClipboardPasteStart =
 
 /** Snapshot of browser paste data, captured before the event becomes inaccessible. */
 export interface TerminalClipboardInput { files: File[]; text: string }
+
+export interface ForgetHostKeyInput {
+  host: string;
+  port: number;
+  trustedFingerprint: string;
+}
+
+export type ConnectSession = (input: TerminalSessionConnectInput, onEvent: (event: SessionEvent) => void, onTerminalData: (data: Uint8Array, consumed?: () => void) => void) => Promise<string>;
+export type WriteSession = (sessionId: string, data: Uint8Array) => Promise<void>;
+export type ResizeSession = (sessionId: string, columns: number, rows: number) => Promise<void>;
+export type AcceptHostKey = (sessionId: string) => Promise<void>;
+export type RejectHostKey = (sessionId: string) => Promise<void>;
+export type CloseSession = (sessionId: string) => Promise<void>;
+export type StartTerminalClipboardStaging = (sessionId: string, onEvent: (event: TerminalStagingEvent) => void, browserInput?: TerminalClipboardInput) => Promise<TerminalClipboardPasteStart>;
+export type CancelTerminalClipboardStaging = (sessionId: string, taskId: string) => Promise<void>;
+export type ForgetHostKey = (input: ForgetHostKeyInput) => Promise<void>;

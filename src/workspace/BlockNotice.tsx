@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { forgetHostKey } from "@qterm/services/sessions";
-import type { SessionEvent } from "../lib/tauri/sessions";
+import type { SessionEvent } from "@qterm/services/sessions";
 import { Button } from "../components/Button";
 import { DialogFrame } from "../components/dialogs/DialogFrame";
 import { workspaceErrorMessage } from "./workspaceRuntime";

@@ -22,6 +22,7 @@ mod parity;
 mod picker;
 #[cfg(feature = "frame-profile")]
 pub mod profile;
+mod public_key;
 mod realms;
 mod resize;
 mod server;
@@ -82,6 +83,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "motion" => Some(motion::exercise(handle, &this, cx).await),
         "guide" => Some(guide::exercise(handle, &this, cx).await),
         "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),
+        "public-key" => Some(public_key::exercise(handle, &this, cx).await),
         "parity" => Some(parity::exercise(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
         "picker" | "picker-error" => {
@@ -151,7 +153,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
                         if mode == "image" {
                             std::fs::write(
                                 v.host.root.join("qterm.png"),
-                                include_bytes!("../../../src-tauri/icons/128x128.png"),
+                                include_bytes!("../assets/icons/128x128.png"),
                             )
                             .unwrap();
                         }

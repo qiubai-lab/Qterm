@@ -1,4 +1,4 @@
-# Thin entry points; package.json and scripts/tauri.mjs own the underlying commands.
+# Desktop uses the GPUI workspace. Node is only needed for the site and JS tests.
 # Compatible with macOS's GNU Make 3.81. Recipes require a POSIX shell.
 SHELL := /bin/sh
 .DEFAULT_GOAL := help
@@ -14,11 +14,10 @@ QTERM_PUBLIC_ORIGIN ?= http://127.0.0.1:8080
 QTERM_PASSWORD_FILE ?= $(if $(QTERM_PASSWORD_HASH_FILE),,$(CURDIR)/.server-secrets/password)
 QTERM_DATA_DIR ?= $(CURDIR)/.server-data
 
-.PHONY: help install dev dev-web dev-demo build package preview \
+.PHONY: help install install-local dev dev-web dev-demo build build-web package preview \
         check check-web check-rust check-size lint typecheck \
         test test-web test-unit test-rust test-watch fmt fmt-check lint-rust \
         build-site preview-site test-demo check-site audit-rust \
-        package-macos package-windows package-linux install-local \
         dev-server server-password dev-gpui check-gpui package-gpui check-server package-server
 
 help: ## Show available commands
@@ -27,7 +26,10 @@ help: ## Show available commands
 install: ## Install pinned frontend dependencies
 	$(PNPM) install --frozen-lockfile
 
-dev-gpui: ## Run the native GPUI client using its own pinned toolchain
+install-local: ## Build and install Qterm GPUI.app on macOS (ARGS=--dry-run to preview)
+	$(PYTHON) scripts/gpui_install_local.py $(ARGS)
+
+dev-gpui: ## Run Qterm Dev with its own desktop profile
 	cd desktop-gpui && $(CARGO) run --locked -p qterm-desktop -- $(ARGS)
 
 check-gpui: ## Check the native desktop without installing JS dependencies
@@ -46,10 +48,9 @@ check-server: ## Check Rust API, core, protocol, terminal and native client
 	cd crates && $(CARGO) test --workspace --all-targets --all-features --locked
 	cd crates && $(CARGO) clippy --workspace --all-targets --all-features --locked -- -D warnings
 
-dev: ## Run the full Tauri desktop app (Qterm Dev)
-	$(PNPM) tauri dev $(ARGS)
+dev: dev-gpui ## Run Qterm Dev with isolated local settings
 
-dev-web: ## Run only the browser UI, without native IPC
+dev-web: ## Run the website with its simulated workspace
 	$(PNPM) dev $(ARGS)
 
 dev-server: ## Run the Qterm API server
@@ -64,33 +65,21 @@ server-password: ## Read a login password from stdin and print its Argon2id hash
 dev-demo: ## Run the website's simulated workspace demo
 	$(PNPM) dev:demo $(ARGS)
 
-build: ## Type-check and build frontend assets (no desktop bundle)
-	$(PNPM) build
+build: ## Build the native desktop executable
+	@cd desktop-gpui && $(CARGO) build --locked -p qterm-desktop $(ARGS)
 
-package: ## Build the current platform's release desktop bundle
-	$(PNPM) tauri build $(ARGS)
+build-web: build-site ## Build website and demo assets
 
-package-macos: ## Build standard macOS app/DMG packages on macOS
-	$(PNPM) package:desktop --platform macos $(ARGS)
+package: package-gpui ## Package the native desktop for this platform
 
-package-windows: ## Build standard Windows NSIS/MSI packages on Windows
-	$(PNPM) package:desktop --platform windows $(ARGS)
+preview: preview-site ## Preview the built website
 
-package-linux: ## Build standard Linux AppImage/deb/rpm packages on Linux
-	$(PNPM) package:desktop --platform linux $(ARGS)
+check: check-gpui check-server check-web ## Run desktop, shared Rust and site checks
 
-install-local: ## Build and install standard Qterm locally, keeping existing config
-	$(PNPM) install:local $(ARGS)
-
-preview: ## Preview built frontend assets
-	$(PNPM) preview $(ARGS)
-
-check: check-web check-rust ## Run all frontend and Rust quality gates
-
-check-web: ## Run source-size, lint, tests, type checking and frontend build
+check-web: ## Verify source sizes, lint, tests, types and site output
 	$(PNPM) check
 
-check-rust: fmt-check lint-rust test-rust ## Run Rust format, Clippy and tests
+check-rust: check-gpui check-server ## Check both Rust workspaces
 
 check-size: ## Check source-size limits
 	$(PNPM) check:source-size
@@ -107,26 +96,26 @@ test-web: ## Run frontend and repository script tests
 	$(PNPM) test
 
 test-unit: ## Run Vitest once; supports file paths and filters via ARGS
-	$(PNPM) exec vitest run $(ARGS)
+	$(PNPM) exec vitest run --config vite.site.config.ts $(ARGS)
 
 test-rust: ## Run Rust tests with all targets and features
 	$(CARGO) test --manifest-path crates/Cargo.toml --workspace --all-targets --all-features --locked $(ARGS)
-	cd src-tauri && $(CARGO) test --all-targets --all-features $(ARGS)
+	cd desktop-gpui && $(CARGO) test --workspace --all-targets --all-features --locked $(ARGS)
 
 test-watch: ## Run frontend tests in watch mode
 	$(PNPM) test:watch $(ARGS)
 
 fmt: ## Apply Rust formatting
 	$(CARGO) fmt --manifest-path crates/Cargo.toml --all
-	cd src-tauri && $(CARGO) fmt
+	cd desktop-gpui && $(CARGO) fmt --all
 
 fmt-check: ## Check Rust formatting without changing files
 	$(CARGO) fmt --manifest-path crates/Cargo.toml --all -- --check
-	cd src-tauri && $(CARGO) fmt --check
+	cd desktop-gpui && $(CARGO) fmt --all --check
 
 lint-rust: ## Run Clippy for all targets and features; reject warnings
 	$(CARGO) clippy --manifest-path crates/Cargo.toml --workspace --all-targets --all-features --locked -- -D warnings
-	cd src-tauri && $(CARGO) clippy --all-targets --all-features -- -D warnings
+	cd desktop-gpui && $(CARGO) clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 build-site: ## Build the website and browser demo
 	$(PNPM) build:site
@@ -137,9 +126,9 @@ preview-site: ## Preview the built website
 test-demo: ## Run browser-demo tests
 	$(PNPM) test:demo $(ARGS)
 
-check-site: ## Verify website build and desktop/demo asset isolation
+check-site: ## Verify website build and browser-only demo assets
 	$(PNPM) check:site
 
 audit-rust: ## Audit Rust dependencies (requires cargo-audit)
 	cd crates && $(CARGO) audit
-	cd src-tauri && $(CARGO) audit
+	cd desktop-gpui && $(CARGO) audit

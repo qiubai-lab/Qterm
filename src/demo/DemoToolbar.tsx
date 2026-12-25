@@ -1,7 +1,7 @@
 import type { CSSProperties, KeyboardEvent } from "react";
 import { useAppTheme } from "../app/theme/AppThemeProvider";
 import { useWorkspace } from "../workspace/WorkspaceProvider";
-import type { AppTheme } from "../lib/tauri/settings";
+import type { AppTheme } from "@qterm/services/settings";
 import { blockIds, findLeaf } from "../workspace/layout";
 
 const themes: { value: AppTheme; label: string }[] = [

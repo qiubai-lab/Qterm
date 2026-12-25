@@ -2,7 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { GitConflictDetail } from "../lib/tauri/git";
+import type { GitConflictDetail } from "@qterm/services/git";
 import { GitConflictResolver } from "./GitConflictResolver";
 import { commitGitFontSize } from "./gitFontSize";
 

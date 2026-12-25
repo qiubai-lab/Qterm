@@ -1,4 +1,4 @@
-//! Tauri-faithful Credential Manager creation stages: password and private key (dropzone + generator).
+//! Credential Manager creation stages: password and private key (dropzone + generator).
 use super::editor::{CredentialManager, PrivateKeyDraft};
 use crate::{
     dialogs::Dialog,

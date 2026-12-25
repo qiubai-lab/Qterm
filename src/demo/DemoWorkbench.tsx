@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { WorkspaceCanvas, type ConnectionOwner } from "../workspace/LayoutView";
 import { WorkspaceTabs } from "../workspace/WorkspaceTabs";
 import { useWorkspace } from "../workspace/WorkspaceProvider";
-import type { ConnectionProfile } from "../lib/tauri/profiles";
+import type { ConnectionProfile } from "@qterm/services/profiles";
 import type { CloseRequest } from "../workspace/workspaceClose";
 import { useAppTheme } from "../app/theme/AppThemeProvider";
 import { DemoToolbar } from "./DemoToolbar";

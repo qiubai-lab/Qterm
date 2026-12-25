@@ -1,4 +1,4 @@
-import type { DesktopPlatform } from "../lib/tauri/window";
+import type { DesktopPlatform } from "../lib/platform";
 
 export type AppShortcutCommand =
   | { type: "selectWorkspace"; index: number }

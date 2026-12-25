@@ -1,5 +1,3 @@
-import { useDesktopHost } from "../../remoteRuntime/desktop/context";
-import { framePort } from "../../remoteRuntime/desktop/frame";
 import { useWorkbenchActive } from "../../workspace/workbenchActivity";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
@@ -10,8 +8,7 @@ const dialogStack: symbol[] = [];
 
 export function DialogFrame({ environment, title, titleIcon, subtitle, onClose, children, headerActions, wide = false, compact = false, dismissible = true, blocking = !dismissible, modal = true, closing = false, className, scrimClassName }: { environment?: string | null; title: string; titleIcon?: ReactNode; subtitle?: string; onClose: () => void; children: ReactNode; headerActions?: ReactNode; wide?: boolean; compact?: boolean; dismissible?: boolean; blocking?: boolean; modal?: boolean; closing?: boolean; className?: string; scrimClassName?: string }) {
   const active = useWorkbenchActive();
-  const host = useDesktopHost();
-  const owner = environment === undefined ? framePort?.entry.name ?? (host && host.snapshot().environments.length > 1 ? "本机" : null) : environment;
+  const owner = environment;
   const frameRef = useRef<HTMLElement>(null);
   const stackIdRef = useRef(Symbol("dialog"));
   const onCloseRef = useRef(onClose);

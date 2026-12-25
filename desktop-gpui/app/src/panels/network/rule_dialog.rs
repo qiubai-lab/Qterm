@@ -1,4 +1,4 @@
-//! Tauri-faithful NetworkRuleDialog (`src/network/NetworkRuleDialog.tsx`):
+//! NetworkRuleDialog:
 //! live 3-node `NetworkRuleFlow` topology preview, 2-column endpoint form, and exposure note.
 use super::{
     Kind,

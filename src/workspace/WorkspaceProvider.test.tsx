@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SessionEvent } from "../lib/tauri/sessions";
+import type { SessionEvent } from "@qterm/services/sessions";
 import { blockIds, findLeaf } from "./layout";
 
 const mocks = vi.hoisted(() => ({
@@ -25,27 +25,22 @@ const mocks = vi.hoisted(() => ({
   terminalSizes: [{ columns: 93, rows: 31 }, { columns: 117, rows: 42 }],
   localConnections: [] as Array<{ event: (event: { type: "stateChanged"; state: "connected" | "closed" }) => void; terminal: (data: Uint8Array) => void }>,
   networkConnections: [] as Array<{ event: (event: SessionEvent) => void }>,
-  closeFlush: null as (() => Promise<void>) | null,
-  registerCurrentWindowCloseFlush: vi.fn(),
 }));
 
-vi.mock("../lib/tauri/profiles", () => ({ listProfiles: vi.fn().mockResolvedValue([]), listProfileGroups: vi.fn().mockResolvedValue([]) }));
-vi.mock("../lib/tauri/workspaces", () => ({ loadWorkspaces: vi.fn().mockResolvedValue(null), saveWorkspaces: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../lib/tauri/window", () => ({
-  registerCurrentWindowCloseFlush: mocks.registerCurrentWindowCloseFlush,
-}));
-vi.mock("../lib/tauri/sessions", () => ({
+vi.mock("@qterm/services/profiles", () => ({ listProfiles: vi.fn().mockResolvedValue([]), listProfileGroups: vi.fn().mockResolvedValue([]) }));
+vi.mock("@qterm/services/workspaces", () => ({ loadWorkspaces: vi.fn().mockResolvedValue(null) }));
+vi.mock("@qterm/services/sessions", () => ({
   connectSession: mocks.connectSession,
   closeSession: mocks.closeSession, writeSession: vi.fn().mockResolvedValue(undefined), resizeSession: vi.fn().mockResolvedValue(undefined),
   acceptHostKey: vi.fn().mockResolvedValue(undefined), rejectHostKey: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../lib/tauri/files", () => ({ connectFileSession: mocks.connectFileSession }));
-vi.mock("../lib/tauri/network", () => ({
+vi.mock("@qterm/services/files", () => ({ connectFileSession: mocks.connectFileSession }));
+vi.mock("@qterm/services/network", () => ({
   connectNetworkSession: mocks.connectNetworkSession,
   startNetworkRule: mocks.startNetworkRule,
   stopNetworkRule: mocks.stopNetworkRule,
 }));
-vi.mock("../lib/tauri/localSessions", () => ({
+vi.mock("@qterm/services/localSessions", () => ({
   connectLocalSession: mocks.connectLocalSession,
   getLocalTerminalCapabilities: mocks.getLocalTerminalCapabilities,
   closeLocalSession: mocks.closeLocalSession,
@@ -54,7 +49,7 @@ vi.mock("../lib/tauri/localSessions", () => ({
 }));
 
 import { WorkspaceProvider, useWorkspace } from "./WorkspaceProvider";
-import { loadWorkspaces, saveWorkspaces } from "../lib/tauri/workspaces";
+import { loadWorkspaces } from "@qterm/services/workspaces";
 
 const profile = { id: "profile-1", name: "Server", host: "example.test", port: 22, username: "user", authPreference: "password" as const, credentialId: null, groupId: null };
 
@@ -115,12 +110,6 @@ function Harness() {
 describe("WorkspaceProvider multi-session routing", () => {
   beforeEach(() => {
     vi.mocked(loadWorkspaces).mockReset().mockResolvedValue(null);
-    vi.mocked(saveWorkspaces).mockReset().mockResolvedValue(undefined);
-    mocks.closeFlush = null;
-    mocks.registerCurrentWindowCloseFlush.mockReset().mockImplementation(async (flush: () => Promise<void>) => {
-      mocks.closeFlush = flush;
-      return vi.fn();
-    });
     mocks.connectSession.mockReset();
     mocks.connectLocalSession.mockReset();
     mocks.connectFileSession.mockReset();
@@ -141,7 +130,6 @@ describe("WorkspaceProvider multi-session routing", () => {
 
   afterEach(() => {
     cleanup();
-    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   });
 
   it("keeps terminal bytes isolated by stable block id", async () => {
@@ -188,7 +176,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("routes a default local shell independently and closes it before SSH", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
       event({ type: "stateChanged", state: "connected" });
@@ -216,7 +203,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("uses the absolute initial directory returned by the local session", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
       event({ type: "stateChanged", state: "connected" });
@@ -238,8 +224,7 @@ describe("WorkspaceProvider multi-session routing", () => {
     expect(screen.getByTestId("terminal-restore-directory")).toHaveTextContent("/srv/reported");
   });
 
-  it("restores a hydrated local OSC 7 directory and flushes the latest path before window close", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
+  it("restores a hydrated local OSC 7 directory and updates its in-memory path", async () => {
     vi.mocked(loadWorkspaces).mockResolvedValue({
       schemaVersion: 10,
       activeWorkspaceId: "workspace-restored",
@@ -264,18 +249,10 @@ describe("WorkspaceProvider multi-session routing", () => {
     await user.click(screen.getByRole("button", { name: "local" }));
     await waitFor(() => expect(mocks.connectLocalSession).toHaveBeenCalledWith(100, 30, expect.any(Function), expect.any(Function), true, "/srv/restored"));
     await user.click(screen.getByRole("button", { name: "report-cwd" }));
-    await waitFor(() => expect(mocks.closeFlush).not.toBeNull());
-    vi.mocked(saveWorkspaces).mockClear();
-    await act(async () => { await mocks.closeFlush?.(); });
-
-    expect(saveWorkspaces).toHaveBeenCalledWith(expect.objectContaining({
-      schemaVersion: 10,
-      workspaces: [expect.objectContaining({ layout: expect.objectContaining({ restoreDirectory: "/srv/reported" }) })],
-    }));
+    await waitFor(() => expect(screen.getByTestId("terminal-restore-directory")).toHaveTextContent("/srv/reported"));
   });
 
   it("passes a hydrated SSH restore directory to the existing terminal connection input", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     vi.mocked(loadWorkspaces).mockResolvedValue({
       schemaVersion: 10,
       activeWorkspaceId: "workspace-remote",
@@ -350,7 +327,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("passes a connected local source OSC 7 directory to only the child PTY", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
       event({ type: "stateChanged", state: "connected" });
@@ -377,7 +353,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("restores the local launch directory and does not inherit OSC 7 when disabled", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
       event({ type: "stateChanged", state: "connected" });
@@ -423,7 +398,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("does not let an obsolete SSH request replace the selected local target", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
       event({ type: "stateChanged", state: "connected" });
@@ -445,7 +419,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("does not clear a new local session when closing the previous SSH session finishes late", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     let resolveClose: (() => void) | null = null;
     mocks.connectSession.mockImplementation(async (_input, event, terminal) => {
       mocks.connections.push({ event, terminal });
@@ -474,7 +447,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("ignores late SSH failures after switching to a local session", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.connectSession.mockImplementation(async (_input, event, terminal) => {
       mocks.connections.push({ event, terminal });
       event({ type: "stateChanged", state: "connected" });
@@ -504,7 +476,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("starts a fresh local shell and routes its first output after switching from SSH", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.writers[0].mockClear();
     mocks.connectSession.mockImplementation(async (_input, event, terminal) => {
       mocks.connections.push({ event, terminal });
@@ -531,7 +502,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("flushes xterm control responses emitted before the local session id returns", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     let resolveConnect: ((connection: { sessionId: string; cwd: string }) => void) | null = null;
     mocks.connectLocalSession.mockImplementation((_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
@@ -551,7 +521,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("does not drop xterm control responses emitted while buffered local input is flushing", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     let resolveConnect: ((connection: { sessionId: string; cwd: string }) => void) | null = null;
     let resolveFirstWrite: (() => void) | null = null;
     mocks.connectLocalSession.mockImplementation((_columns, _rows, event, terminal) => {
@@ -576,7 +545,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("keeps a replacement terminal writer registered when the previous view cleans up", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.writers.forEach((writer) => writer.mockClear());
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
@@ -615,7 +583,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("replays local terminal output produced before a writer is available", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.writers[0].mockClear();
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });
@@ -635,7 +602,6 @@ describe("WorkspaceProvider multi-session routing", () => {
   });
 
   it("discards buffered output when the terminal target changes", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.writers[0].mockClear();
     mocks.connectLocalSession.mockImplementation(async (_columns, _rows, event, terminal) => {
       mocks.localConnections.push({ event, terminal });

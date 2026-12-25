@@ -2,10 +2,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ setNativeWindowTheme: vi.fn(), refreshTerminalThemes: vi.fn(), getSettings: vi.fn() }));
-vi.mock("../../lib/tauri/window", () => ({ setNativeWindowTheme: mocks.setNativeWindowTheme }));
+const mocks = vi.hoisted(() => ({ refreshTerminalThemes: vi.fn(), getSettings: vi.fn() }));
 vi.mock("../../terminal/terminalTheme", () => ({ refreshTerminalThemes: mocks.refreshTerminalThemes }));
-vi.mock("../../lib/tauri/settings", () => ({ getSettings: mocks.getSettings }));
+vi.mock("@qterm/services/settings", () => ({ getSettings: mocks.getSettings }));
 
 import { currentTerminalFontSize } from "../../terminal/terminalFontSize";
 import { currentFileBrowserFontSize } from "../../files/fileBrowserFontSize";
@@ -15,7 +14,6 @@ import { AppThemeProvider, applyAppTheme, bootstrapAppTheme, useAppTheme } from 
 afterEach(() => {
   cleanup();
   document.documentElement.dataset.theme = "dark";
-  Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   vi.clearAllMocks();
 });
 
@@ -31,10 +29,9 @@ function ThemeProbe() {
 }
 
 describe("application theme owner", () => {
-  it("applies one preset to the root, native window, and all terminal consumers", () => {
+  it("applies one preset to the root and all terminal consumers", () => {
     applyAppTheme("cyberpunk");
     expect(document.documentElement).toHaveAttribute("data-theme", "cyberpunk");
-    expect(mocks.setNativeWindowTheme).toHaveBeenCalledWith("cyberpunk");
     expect(mocks.refreshTerminalThemes).toHaveBeenCalledOnce();
   });
 
@@ -53,7 +50,6 @@ describe("application theme owner", () => {
   });
 
   it("loads the saved preset and both font sizes before render and restores defaults on failure", async () => {
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     mocks.getSettings.mockResolvedValue({ appearance: { theme: "dark", terminalFontSize: 18, fileBrowserFontSize: 16, gitFontSize: 14 } });
     await expect(bootstrapAppTheme()).resolves.toBe("dark");
     expect(currentTerminalFontSize()).toBe(18);

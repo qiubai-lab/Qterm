@@ -1,18 +1,3 @@
-export type OnboardingMode = "desktop" | "demo";
-const memory = new Set<string>();
-const keyFor = (mode: OnboardingMode) => `qterm.onboarding.${mode}.shown`;
-
-export function hasSeenOnboarding(mode: OnboardingMode): boolean {
-  const key = keyFor(mode);
-  try { return localStorage.getItem(key) === "true" || memory.has(key); }
-  catch { return memory.has(key); }
-}
-export function markOnboardingSeen(mode: OnboardingMode) {
-  const key = keyFor(mode);
-  try { localStorage.setItem(key, "true"); }
-  catch { memory.add(key); }
-}
-
 export const guideSteps = [
   { id: "welcome", title: "欢迎使用 Qterm", text: "用几步认识工作区、终端和常用工具。可以随时跳过，之后再重新查看。", target: null },
   { id: "workspaces", title: "组织你的工作区", text: "顶部标签可切换工作区，加号可新建工作区。每个工作区可以容纳多个终端和工具面板。", target: "workspaces" },

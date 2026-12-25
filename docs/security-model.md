@@ -1,57 +1,39 @@
-# Security Model
+# 安全模型
 
 ## 远程 API 传输边界
 
 - 默认 Compose 使用 host 网络并传入 `QTERM_ALLOW_INSECURE_HTTP=true`，允许受信任内网 HTTP；HTTPS 部署应绑定回环地址并显式设置为 `false`。直接运行二进制时仍默认要求 HTTPS（回环 HTTP 除外）。此开关不关闭登录、主密码、精确 Origin 校验、客户端所有权凭证或会话所有权校验。
 - HTTP 不提供传输加密，登录密码、Cookie、文件和终端内容可被网络上的观察者读取或篡改。HTTPS Cookie 使用 Secure / `__Host-`；HTTP Cookie 保留 HttpOnly、SameSite=Strict，使用非 Secure 名称。
 - GPUI 每个服务器环境单独持有登录状态、Cookie、客户端 UUID 和所有权凭证，拒绝重定向。锁定、断开或接管会取消原访问范围内的请求。重连先恢复授权状态，再读取会话清单。已保存的服务器仅记录名称和来源，不保存密码或 Cookie。
-- 服务仅返回健康状态和 API。停用页面不会撤销已签发的凭证。代理清理和升级步骤见[部署说明](container-deployment.md#4-升级与回滚)。桌面端禁用旧浏览器面板，旧缓存的处理见[迁移说明](browser-storage.md)。
+- 服务仅返回健康状态和 API。停用页面不会撤销已签发的凭证。代理清理和升级步骤见[部署说明](container-deployment.md#4-升级与回滚)。旧浏览器缓存的处理见[迁移说明](../desktop-gpui/README.md#旧版数据)。官网演示只使用模拟数据。
 
 ## 凭据边界
 
-- 密码和私钥口令仅用于当前认证请求，不写入 profile、JSON、日志或 telemetry。
-- IPC command 收到口令后立即包装为 `SecretText`；该包装禁止明文 `Debug`/`Display`/`Serialize`，并在 drop 时 zeroize。
-- 私钥只能来自用户通过系统文件选择器明确选择的路径，或由 Rust SSH infrastructure 使用系统 CSPRNG 生成。Rust state 记录最近一次文件选择，私钥检查 command 拒绝不匹配的任意路径；取消选择会清除旧授权。应用不提供目录枚举、`~/.ssh` 扫描或 WebView 私钥粘贴接口。
-- 导入或生成的私钥正文只在 Rust SSH infrastructure 中处理；导入文件限制为 1 MiB，原始和序列化字节置于 drop 时清零的缓冲区。正文不返回前端；仅作为凭证库密文写入应用数据目录。
-
-## 私钥权限
-
-Unix 上，如果 group/other 拥有任意权限，检查结果返回 `insecurePrivateKeyPermissions` 警告但暂不阻断。原因是 POSIX mode 不能完整表达 ACL 和平台文件安全状态；第一版把决定明确交给用户。Windows 不套用 Unix mode 规则。
+- 连接配置保存认证偏好与凭证引用。一次性密码只用于当前认证。主动保存的密码、私钥和口令由凭证库管理，使用 Argon2id 派生密钥和 AES-256-GCM 加密。将恢复材料与数据目录分开保管。
+- 服务登录密码与凭证库主密码独立。请确认当前环境再导入凭证，远程环境的凭证由该服务管理。锁定凭证库、遮蔽工作区和断开会话是不同操作。
+- 私钥文件、恢复材料及配置备份均需限制操作系统访问权限。原始文件权限不会因导入凭证而自动收紧。保护主机账户和备份同样重要。
 
 ## SSH 认证
 
 - 密码失败、认证方式未启用、额外认证要求和连接中断映射为稳定且不含底层上下文的错误。
-- 支持导入 RSA 私钥，认证只使用 RSA-SHA2-512/256。两个 Rust 工作区均使用已修复 RUSTSEC-2023-0071 的 `rsa 0.10.0`。见 [RustSec 公告](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)。
+- RSA 私钥认证使用 RSA-SHA2-512/256，不降级到 SHA-1 签名。
 - 主机密钥必须在提交凭据前完成确认。SSH session adapter 只有在 `check_server_key` 返回可信后才调用认证函数。
 
 ## 主机密钥信任
 
-- 应用使用 app-data 下独立的 `known-hosts.json`，不读取或修改系统 `~/.ssh/known_hosts`。信任记录绑定端点与主机公钥。主机证书在密钥校验阶段被拒绝。
-- 未知主机密钥通过有序 session event 提供算法和 SHA-256 指纹；只有用户明确接受后才原子写入信任库并继续认证。
-- 已保存密钥与服务端密钥不一致时发送 old/new 指纹并立即阻断，不提供“自动替换并继续”路径。
+- 每个环境使用独立的 `device/known-hosts.json`，不读取或修改系统 `~/.ssh/known_hosts`。信任记录绑定端点与主机公钥。主机证书在密钥校验阶段被拒绝。
+- 遇到未知主机密钥时显示算法和 SHA-256 指纹；只有用户明确接受后才原子写入信任库并继续认证。
+- 已保存密钥与服务端密钥不一致时显示新旧指纹并立即阻断，不提供“自动替换并继续”路径。
 - 读取信任记录时重新解析公钥并计算 SHA-256 指纹；文件中的算法或指纹被篡改时视为损坏，绝不展示为可信。
-- 用户确认最长等待 60 秒，TCP/SSH 握手最长等待 15 秒；关闭会话会取消等待而不会被误报为用户拒绝。
 
 ## 终端与文件传输
 
-- 终端输入单次限制为 64 KiB，并通过有界内部控制队列写入已认证的 PTY；未连接会话不能写入或 resize。
-- 每个 Terminal Block 以稳定 `blockId` 绑定自己的 session id、事件回调和 xterm writer。终端字节直接写入对应 xterm，不经过可持久化的 Workspace 文档或共享 React 字符串状态。
-- 关闭包含活动连接的 Block 或 Workspace 时，前端从布局 leaf 计算受影响 session，并在用户确认后逐一调用幂等 close。
-- 上传和下载的本地路径只能来自当前系统文件选择操作，后端拒绝前端任意构造的本地路径。
-- 上传不会覆盖已有远端文件。传输先写 `.terminal-demo.part` 临时文件，完成后 rename；失败或取消会尝试清理临时文件。
-- 远程路径拒绝空值、NUL 和超过 4096 字节的输入。传输事件只发送字节进度和稳定错误，不回传本地路径或底层协议错误。
-- 关闭文件传输弹窗会取消仍在进行的传输，避免产生失去控制入口的后台任务。
+- 终端输出可以触发[通知](terminal-notifications.md)、目录更新和 [OSC 52 剪贴板写入](terminal-clipboard.md)。剪贴板协议不支持读取。粘贴前检查内容，系统通知正文也可能显示在锁屏上。
+- 文件、目录和截图粘贴到远程终端时可能上传到当前目标。发送前检查目标与文件内容。远程暂存文件仍受服务主机的权限和保留策略影响。
+- 文件传输遇到目标冲突时应核对路径，避免覆盖原文件。取消、断线或异常退出后，检查残留的临时文件。关闭远程面板与断开客户端对会话的影响见[服务说明](server-runtime.md)。
 
-## Workspace 持久化
+## 工作区持久化
 
-- `workspaces.json` 使用独立 `schemaVersion: 2` 和白名单 DTO，只保存 Workspace、二叉 split tree、ratio、active block 引用、block id 与可选 profile id。读取 v1 时，每个旧 Tab 会迁移为一个 Workspace，且读取过程不覆盖源文件。
-- repository 递归拒绝 `password`、`passphrase`、`privateKeyData`、`sessionId`、`terminalOutput` 和 `terminalBuffer` 字段；未知字段、未知 schema、超过 4 MiB 或无效引用的文档均不会覆盖源文件。
-- 写入使用同目录临时文件与原子替换。应用重启只恢复结构，所有 Terminal Block 均回到未连接状态。
-
-## 已知残余风险
-
-- WebView 输入值和 Tauri IPC 序列化过程中会短暂存在凭据副本；前端在 `session_connect` 返回会话 ID 后立即清空密码和口令 state。
-- `russh` 的密码 API 当前要求 owned `String`，其内部消息副本无法由本项目保证即时清零。
-- 解析后的第三方私钥对象由依赖库管理；本项目能保证原始读取缓冲区和口令清零，但不能证明依赖内部所有临时副本均即时清零。
-- 权限警告不是访问控制。用户仍需保护私钥文件及操作系统账户。
-- 下载完成后的本地临时文件 rename 在目标已存在时受平台文件系统语义影响；系统保存对话框是覆盖意图的边界。
+- `device/workspaces.json` 使用 `schemaVersion: 10`，保存布局、面板上下文和仓库历史等信息。兼容读取 v5 至 v9，在保存时升级。迁移先在独立副本中进行。
+- 仓库拒绝密码、私钥正文、会话 ID、终端输出和缓冲区等敏感字段。遇到未知版本、超过 4 MiB 的文档或无效引用时保留原文件。恢复布局不会自动启动端口监听。
+- 主机名、仓库路径和连接记录仍可能包含敏感信息。应用及第三方库在运行中可能短暂持有明文凭据，无法保证所有内存副本立即清零。请限制日志、内存转储及备份的访问权限。

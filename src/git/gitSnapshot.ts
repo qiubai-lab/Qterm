@@ -1,4 +1,4 @@
-import type { GitBranch, GitChange, GitCommit, GitHead, GitSnapshot, GitSubmodule } from "../lib/tauri/git";
+import type { GitBranch, GitChange, GitCommit, GitHead, GitSnapshot, GitSubmodule } from "@qterm/services/git";
 
 function sameStrings(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);

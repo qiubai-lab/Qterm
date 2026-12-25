@@ -1,3 +1,5 @@
+#[cfg(all(qterm_dev, target_os = "linux"))]
+pub(crate) mod dev_icon;
 mod pin;
 use crate::workbench::Workbench;
 use gpui::{prelude::*, *};
@@ -178,11 +180,11 @@ actions!(
 );
 pub fn setup(cx: &mut App) {
     cx.set_menus([
-        Menu::new("Qterm GPUI").items([
-            MenuItem::action("关于 Qterm GPUI", ShowAbout),
+        Menu::new(crate::APP_TITLE).items([
+            MenuItem::action(format!("关于 {}", crate::APP_TITLE), ShowAbout),
             MenuItem::action("设置…", Preferences),
             MenuItem::separator(),
-            MenuItem::action("退出 Qterm GPUI", QuitDesktop),
+            MenuItem::action(format!("退出 {}", crate::APP_TITLE), QuitDesktop),
         ]),
         Menu::new("工作区").items([
             MenuItem::action("新建工作区", NewWorkspace),

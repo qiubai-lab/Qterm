@@ -47,22 +47,26 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     local = Some(v.env.id);
                     v.servers(cx);
                     step = 8;
+                }
+                8 if v.dialogs.last().is_some_and(|d| d.env_menu.is_some()) => {
+                    v.connect_new_server(cx);
+                    step = 9;
+                }
+                9 if v.dialogs.last().is_some_and(|d| d.server_manager.is_some()) => {
+                    let form = v.dialogs.last_mut().unwrap();
+                    form.current_field().unwrap().insert(address);
+                    cx.notify();
+                    step = 13;
                     return Some("enter");
                 }
-                8 if v
+                13 if v
                     .dialogs
                     .last()
-                    .is_some_and(|d| d.title == "连接 Qterm Server") =>
+                    .is_some_and(|d| d.server_login_dialog.is_some()) =>
                 {
                     let prompt = v.dialogs.last_mut().unwrap();
-                    prompt.current_field().unwrap().insert(address);
-                    cx.notify();
-                    step = 9;
-                    return Some("tab");
-                }
-                9 if v.dialogs.last().is_some_and(|d| d.selected == 1) => {
-                    let prompt = v.dialogs.last_mut().unwrap();
-                    assert_eq!(prompt.title, "连接 Qterm Server");
+                    assert_eq!(prompt.fields[0].value(), *address);
+                    assert_eq!(prompt.selected, 1);
                     prompt.current_field().unwrap().insert(password);
                     cx.notify();
                     step = 1;

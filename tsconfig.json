@@ -16,7 +16,7 @@
 
     /* Linting */
     "strict": true,
-    "paths": { "@qterm/services/*": ["./src/lib/tauri/*"] },
+    "paths": { "@qterm/services/*": ["./src/demo/services/*"] },
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true

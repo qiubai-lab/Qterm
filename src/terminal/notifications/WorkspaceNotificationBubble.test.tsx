@@ -91,17 +91,6 @@ it("stays open alongside a hidden remote workbench and dismisses when the local 
   expect(dismiss).toHaveBeenCalledWith(1);
 });
 
-it("dismisses an open local bubble when the desktop switches to a remote environment", async () => {
-  render(<WorkspaceNotificationBubble {...props}/>);
-  try {
-    await act(async () => { document.documentElement.setAttribute("data-remote-foreground", ""); });
-    act(() => vi.advanceTimersByTime(140));
-    expect(dismiss).toHaveBeenCalledWith(1);
-  } finally {
-    document.documentElement.removeAttribute("data-remote-foreground");
-  }
-});
-
 it("waits for a mounted dialog to become visible before dismissing", async () => {
   function Workbench({ hidden }: { hidden: boolean }) {
     return <><section hidden={hidden}><div role="dialog"/></section><WorkspaceNotificationBubble {...props}/></>;

@@ -410,7 +410,7 @@ impl Workbench {
                 cx.listener(move |v, event: &MouseDownEvent, _, cx| {
                     v.activate_tab(&select, cx);
                     if event.click_count == 2 && v.env.id == select.env && !v.env.locked {
-                        v.rename_tab(select.id.clone(), cx);
+                        v.rename_tab(select.id.clone(), false, cx);
                     }
                 }),
             );
@@ -511,6 +511,7 @@ impl Workbench {
     fn tab_editor(&self, field: &Field, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let range = field.range();
+        let show_caret = self.cursor_blink_visible(cx);
         let weak = cx.weak_entity();
         // Clip each side toward its outer edge so long names keep the caret visible.
         let before_caret = div()
@@ -562,7 +563,11 @@ impl Workbench {
                             }
                         });
                     },
-                    move |b, _, w, _| w.paint_quad(fill(b, rgb(t.focus))),
+                    move |b, _, w, _| {
+                        if show_caret {
+                            w.paint_quad(fill(b, rgb(t.focus)));
+                        }
+                    },
                 )
                 .w(px(size::CARET_WIDTH))
                 .h(px(Type::BODY_SM.line))

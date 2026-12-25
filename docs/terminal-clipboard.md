@@ -12,14 +12,11 @@ text through the existing native clipboard service.
 - Clipboard queries (`?`), PRIMARY/selection and cut-buffer targets, malformed
   payloads, and oversized writes are ignored. Qterm never returns clipboard
   contents to the application through this protocol.
-- Writes are awaited in parser order. Native clipboard failures are contained
-  so later output and clipboard writes continue.
+- Clipboard delivery is limited to the current environment. A replay of saved output does not issue another write.
 
-When xterm has a selection, Qterm's copy shortcuts copy that selection. Without
-one, copy keys are passed through to the terminal application; ordinary Ctrl+C
-still reaches the shell. Paste behavior is unchanged. The context menu only
-recognizes xterm selections, not selections rendered by a TUI. On Windows/Linux,
-hold Shift while dragging to create an xterm selection in mouse-reporting mode.
+Use Ctrl+C on Windows/Linux or Command+C on macOS to copy a native terminal
+selection. Without a selection, Ctrl+C reaches the shell. A selection painted
+by a terminal application may require that application's own copy command.
 
 ## Manual verification
 
@@ -32,11 +29,11 @@ printf '\033]52;c;%s\a' "$(printf %s 'qterm-osc52-test' | base64 | tr -d '\n')"
 Paste into another application and verify `qterm-osc52-test`. This replaces the
 current clipboard. Then select output inside Codex and invoke its copy action
 (Ctrl+C or Enter as indicated by its selection footer); verify the copied text
-outside Qterm. Also check Shift-drag followed by Qterm's copy menu and ordinary
+outside Qterm. Also check native selection copy and ordinary
 shell Ctrl+C/paste. If a multiplexer is used, verify its OSC 52 passthrough
 configuration separately.
 
-Automated coverage uses a real xterm parser for split sequences, both
-terminators, Unicode, bounds, invalid requests, ordering, failure recovery, and
-addon disposal. Native clipboard delivery and the remote application's emitted
-sequences still need the above desktop verification.
+Run `make check-server` for the shared terminal engine's parsing, size limits,
+and replay tests. Run `make check-gpui` for native clipboard routing tests.
+The xterm.js tests cover the browser demo. Verify actual clipboard delivery
+on each desktop platform.

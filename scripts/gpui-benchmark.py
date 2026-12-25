@@ -54,11 +54,6 @@ def run(binary, scene, thread_activity=False):
     try:
         with tempfile.TemporaryDirectory(prefix="qterm-bench-") as work:
             env = dict(os.environ, QTERM_SMOKE_SCENE=scene, TEMP=work, TMP=work, TMPDIR=work)
-            if binary.stem.lower() == "qterm-legacy-bench":
-                if scene == "stress":
-                    raise ValueError("The historical harness supports idle and performance")
-                env.update(QTERM_BENCH_TEMP=work, HOME=work, USERPROFILE=work,
-                           WEBVIEW2_USER_DATA_FOLDER=str(Path(work) / "webview"))
             start = time.perf_counter()
             with subprocess.Popen([str(binary), "--smoke"], cwd=work, env=env, stdout=subprocess.PIPE,
                                   text=True, encoding="utf-8", errors="replace") as child:
@@ -103,8 +98,6 @@ def run(binary, scene, thread_activity=False):
                     raise
                 finally:
                     watchdog.cancel()
-                # WebView auxiliary processes can retain files in the isolated
-                # profile briefly after the historical window exits.
                 _, live = psutil.wait_procs(list(observed), timeout=5)
                 if live:
                     # Preserve PID + birth time when diagnosing a timeout.

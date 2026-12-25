@@ -1,4 +1,3 @@
-import { supportsNativeTools } from "../lib/runtime/environment";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "../components/Icon";
@@ -29,7 +28,7 @@ function fitHeaderMenu(anchor: DOMRect, width: number, height: number): HeaderMe
 }
 
 export function TerminalHeaderActions({ actions: requestedActions, closeDisabled, onClose }: { actions: TerminalHeaderAction[]; closeDisabled: boolean; onClose: () => void }) {
-  const actions = requestedActions.map(action => action.nativeOnly && !supportsNativeTools ? { ...action, disabled: true, title: "此功能请在桌面版体验" } : action);
+  const actions = requestedActions.map(action => action.nativeOnly ? { ...action, disabled: true, title: "此功能请在桌面版体验" } : action);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuPosition, setMenuPosition] = useState<HeaderMenuPosition | null>(null);

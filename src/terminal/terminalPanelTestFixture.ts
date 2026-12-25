@@ -45,17 +45,17 @@ const mocks = vi.hoisted(() => ({
   runtimes: {} as Record<string, { status: string; sessionId?: string | null }>,
 }));
 
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+vi.mock("@qterm/services/textClipboard", () => ({
   readText: mocks.readClipboardText,
   writeText: mocks.writeClipboardText,
 }));
 
-vi.mock("../lib/tauri/sessions", () => ({
+vi.mock("@qterm/services/sessions", () => ({
   startTerminalClipboardStaging: mocks.startTerminalClipboardStaging,
   cancelTerminalClipboardStaging: mocks.cancelTerminalClipboardStaging,
 }));
 
-vi.mock("../lib/tauri/localSessions", () => ({
+vi.mock("@qterm/services/localSessions", () => ({
   prepareLocalTerminalClipboardPaste: mocks.prepareLocalTerminalClipboardPaste,
 }));
 

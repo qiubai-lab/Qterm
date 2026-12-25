@@ -1,6 +1,6 @@
-//! Tauri-faithful Connection Manager state: collapsible groups, drag-to-group, context menus,
+//! Connection Manager state: collapsible groups, drag-to-group, context menus,
 //! and 3-tab profile editor (Connection, Authentication, Jump).
-use crate::{dialogs::Field, theme::Theme, workbench::Workbench};
+use crate::{dialogs::Field, theme::Theme, ui::transition, workbench::Workbench};
 use gpui::{prelude::*, *};
 use qterm_core::{
     application::profile_service::{ProfileInput, build_profile},
@@ -72,7 +72,8 @@ pub struct ConnectionEditor {
     pub editing_id: Option<String>,
     pub tab: EditorTab,
     pub tab_dir: f32,
-    pub pages: crate::ui::transition::Switch<EditorTab>,
+    pub pages: transition::Switch<EditorTab>,
+    pub(super) profile_entry: Option<(f32, transition::Transition)>,
     pub fields: [Field; 4], // 0: name, 1: host, 2: port, 3: username
     pub active_field: Option<usize>,
     pub filter: Field,
@@ -103,6 +104,7 @@ impl ConnectionEditor {
             tab: EditorTab::Basic,
             tab_dir: 0.0,
             pages: Default::default(),
+            profile_entry: None,
             fields: blank_fields(),
             active_field: Some(0),
             filter: Field::new("查找连接", String::new(), false),
@@ -118,6 +120,7 @@ impl ConnectionEditor {
         };
         if let Some(profile) = initial {
             editor.load_profile(profile);
+            editor.profile_entry = None;
         }
         editor
     }
@@ -125,11 +128,37 @@ impl ConnectionEditor {
     pub fn open_new(directory: Rc<Directory>) -> Self {
         let mut editor = Self::open(directory, None);
         editor.reset_new(None);
+        editor.profile_entry = None;
         editor
     }
 
+    fn switch_profile(&mut self, next: Option<&str>) {
+        if self.editing_id.as_deref() == next {
+            return;
+        }
+        // The sidebar groups profiles before displaying them. The new-profile
+        // action comes first, then ungrouped rows, then each named group.
+        let order = |id: &str| {
+            let index = self
+                .directory
+                .profiles
+                .iter()
+                .position(|p| p.id().as_str() == id)?;
+            let group = self.directory.profiles[index].group_id().and_then(|id| {
+                self.directory
+                    .groups
+                    .iter()
+                    .position(|g| g.id == id.as_str())
+            });
+            Some((group, index))
+        };
+        let upwards = next.and_then(order) < self.editing_id.as_deref().and_then(order);
+        self.profile_entry = Some((if upwards { -1. } else { 1. }, Default::default()));
+        self.editing_id = next.map(str::to_owned);
+    }
+
     pub fn load_profile(&mut self, p: &ConnectionProfile) {
-        self.editing_id = Some(p.id().as_str().to_owned());
+        self.switch_profile(Some(p.id().as_str()));
         self.fields = [
             Field::new("名称", p.name().to_owned(), false).required(),
             Field::new("主机", p.host().to_owned(), false).required(),
@@ -154,7 +183,7 @@ impl ConnectionEditor {
     }
 
     pub fn reset_new(&mut self, group_id: Option<String>) {
-        self.editing_id = None;
+        self.switch_profile(None);
         self.tab = EditorTab::Basic;
         self.fields = blank_fields();
         self.active_field = Some(0);
@@ -454,12 +483,58 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::{ConnectionEditor, EditorTab};
-    use qterm_core::domain::profile::AuthPreference as Auth;
-    use qterm_runtime::account::profiles::Directory;
+    use crate::ui::transition;
+    use qterm_core::domain::profile::{
+        AuthPreference as Auth, ConnectionProfile, ProfileGroupId, ProfileId,
+    };
+    use qterm_runtime::account::profiles::{Directory, Group};
     use std::rc::Rc;
 
     #[test]
-    fn blank_connection_editor_matches_tauri_defaults() {
+    fn profile_motion_follows_sidebar_order_and_only_restarts_on_change() {
+        let profile = |id: &str| {
+            ConnectionProfile::new(
+                ProfileId::parse(id).unwrap(),
+                id,
+                "example.test",
+                22,
+                "dev",
+                Auth::SshAgent,
+                None,
+            )
+            .unwrap()
+        };
+        let grouped = profile("grouped").with_group_id(Some(ProfileGroupId::parse("lab").unwrap()));
+        let first = profile("first");
+        let second = profile("second");
+        let dir = Rc::new(Directory {
+            profiles: vec![grouped.clone(), first.clone(), second.clone()],
+            groups: vec![Group {
+                id: "lab".into(),
+                name: "实验室".into(),
+            }],
+            credentials: None,
+        });
+        let mut editor = ConnectionEditor::open(dir, None);
+        assert!(editor.profile_entry.is_none());
+        editor.load_profile(&first);
+        let (dir, entry) = editor.profile_entry.as_ref().unwrap();
+        assert_eq!(*dir, -1.);
+        assert!(entry.frame(true, transition::PAGE, false).unwrap().moving);
+        assert!(!entry.frame(true, transition::PAGE, true).unwrap().moving);
+        editor.load_profile(&first);
+        assert!(!editor.profile_entry.as_ref().unwrap().1.hidden());
+        editor.load_profile(&second);
+        assert_eq!(editor.profile_entry.as_ref().unwrap().0, 1.);
+        editor.load_profile(&grouped);
+        assert_eq!(editor.profile_entry.as_ref().unwrap().0, 1.);
+        editor.reset_new(None);
+        assert_eq!(editor.profile_entry.as_ref().unwrap().0, -1.);
+        assert!(editor.editing_id.is_none());
+    }
+
+    #[test]
+    fn blank_connection_editor_uses_default_authentication() {
         let dir = Rc::new(Directory {
             profiles: Vec::new(),
             groups: Vec::new(),

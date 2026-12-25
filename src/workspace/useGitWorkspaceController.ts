@@ -1,5 +1,3 @@
-import { isServer } from "../lib/runtime/environment";
-import { releaseRetainedBlock } from "@qterm/services/runtimeSessions";
 import { useCallback, type Dispatch } from "react";
 
 import { connectGitSession } from "@qterm/services/git";
@@ -68,7 +66,6 @@ export function useGitWorkspaceController(state: WorkspaceRuntimeState, dispatch
     const epoch = nextEpoch(blockId);
     connectionFailureHandlers.current.delete(`git:${blockId}`);
     if (runtime?.sessionId) await closeSession(runtime.sessionId).catch(() => undefined);
-    else if (isServer) await releaseRetainedBlock(blockId);
     if (isCurrentEpoch(blockId, epoch)) updateGitRuntime(blockId, (current) => ({ ...defaultGitRuntime, stale: current.stale || Boolean(runtime?.sessionId) }));
   }, [connectionFailureHandlers, gitRuntimesRef, isCurrentEpoch, nextEpoch, updateGitRuntime]);
   const disconnectGitBlock = useCallback(async (blockId: string) => closeCurrentGitSession(blockId), [closeCurrentGitSession]);
@@ -95,8 +92,8 @@ export function useGitWorkspaceController(state: WorkspaceRuntimeState, dispatch
     dispatch({ type: "setGitTarget", workspaceId, blockId, target });
     updateGitRuntime(blockId, () => ({ ...defaultGitRuntime, stale: false }));
   }, [closeCurrentGitSession, connectionTargetIntents, dispatch, gitRuntimesRef, updateGitRuntime]);
-  const { connect: connectGitBlock, restore: restoreGitBlock } = useRemoteServiceConnection(state, {
-    kind: "git", runtimes: gitRuntimesRef, update: updateGitRuntime,
+  const { connect: connectGitBlock } = useRemoteServiceConnection(state, {
+    kind: "git", update: updateGitRuntime,
     initial: initialRemoteRuntime, onEvent: onGitSessionEvent, close: closeCurrentGitSession, open: connectGitSession,
   });
   const acceptGitHostKey = useCallback(async (blockId: string) => {
@@ -110,5 +107,5 @@ export function useGitWorkspaceController(state: WorkspaceRuntimeState, dispatch
     updateGitRuntime(blockId, (runtime) => ({ ...runtime, hostKeyPrompt: null }));
   }, [gitRuntimes, updateGitRuntime]);
 
-  return { restoreGitBlock, selectGitTarget, stageGitRemoteTarget, cancelStagedGitTarget, connectGitBlock, disconnectGitBlock, acceptGitHostKey, rejectGitHostKey, closeCurrentGitSession };
+  return { selectGitTarget, stageGitRemoteTarget, cancelStagedGitTarget, connectGitBlock, disconnectGitBlock, acceptGitHostKey, rejectGitHostKey, closeCurrentGitSession };
 }

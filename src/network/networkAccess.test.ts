@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { NetworkRule } from "../lib/tauri/network";
+import type { NetworkRule } from "@qterm/services/network";
 import { deriveNetworkAccess } from "./networkAccess";
 
 const profileHost = "server.example.com";

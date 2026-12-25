@@ -3,20 +3,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { FileBrowserPane } from "../files/FileBrowserPane";
 import { GitPane } from "../git/GitPane";
 import { NetworkPane } from "../network/NetworkPane";
-import { isDemo } from "../lib/runtime/environment";
 import { getDemoProject, resetDemoProjects } from "./demoProject";
 import { resetDemoNetwork } from "./services/network";
 import { listNetworkRules } from "./services/network";
 import { DEMO_HOME, demoProfiles } from "./fixtures";
 
-const native = vi.hoisted(() => ({ invoke: vi.fn(() => { throw new Error("Native IPC must not run in demo"); }) }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke, Channel: class {} }));
 // Editor DOM geometry is browser-owned; real CodeMirror is exercised in browser QA.
 vi.mock("../files/CodeEditor", () => ({ CodeEditor: ({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (value: string) => void }) => <textarea aria-label="共享编辑器" value={value} readOnly={readOnly} onChange={event => onChange(event.target.value)}/> }));
 const runtime = { sessionId: null, kind: "local" as const, status: "connected" as const, hostKeyPrompt: null, notice: "", connectionProgress: null };
-afterEach(() => { cleanup(); resetDemoProjects(); resetDemoNetwork(); expect(native.invoke).not.toHaveBeenCalled(); native.invoke.mockClear(); });
+afterEach(() => { cleanup(); resetDemoProjects(); resetDemoNetwork(); });
 
-it.runIf(isDemo)("uses the product document view, search, dirty guard and save confirmation", async () => {
+it("uses the product document view, search, dirty guard and save confirmation", async () => {
   const pane = render(<FileBrowserPane initialPath={DEMO_HOME} runtime={runtime} onPathChange={vi.fn()}/>);
   fireEvent.keyDown(await screen.findByRole("listitem", { name: "README.md" }), { key: "Enter" });
   expect(await screen.findByRole("heading", { name: "Qterm demo" })).toBeInTheDocument();
@@ -43,7 +40,7 @@ it.runIf(isDemo)("uses the product document view, search, dirty guard and save c
   await waitFor(() => expect(getDemoProject(null).changes()).toEqual([]));
 });
 
-it.runIf(isDemo)("uses the product Network creation dialog with simulated services", async () => {
+it("uses the product Network creation dialog with simulated services", async () => {
   const start = vi.fn(); const stop = vi.fn();
   const pane = render(<NetworkPane profileId={demoProfiles[0].id} onStart={start} onStop={stop}/>);
   expect(screen.queryByText(/模拟环境：启停/)).not.toBeInTheDocument();

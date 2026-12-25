@@ -1,4 +1,4 @@
-import type { GitChange, GitCommit, GitCommitFile } from "../lib/tauri/git";
+import type { GitChange, GitCommit, GitCommitFile } from "@qterm/services/git";
 
 export type GitChangeScope = "staged" | "unstaged";
 

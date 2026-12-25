@@ -1,4 +1,4 @@
-//! Tauri-faithful Terminal protocol badge tooltip (`src/terminal/notifications/TerminalProtocolTag.tsx`).
+//! Terminal protocol badge tooltip.
 use crate::theme::{Theme, mono};
 use gpui::{prelude::*, *};
 

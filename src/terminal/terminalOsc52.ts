@@ -1,6 +1,6 @@
 import type { IDisposable, ITerminalAddon, Terminal } from "@xterm/xterm";
 
-// Bound allocation and native IPC independently of xterm's OSC parser limit.
+// Bound clipboard writes independently of xterm's OSC parser limit.
 export const MAX_OSC52_BYTES = 1024 * 1024;
 const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_OSC52_BYTES / 3);
 

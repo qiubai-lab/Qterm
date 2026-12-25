@@ -99,9 +99,23 @@ pub(super) async fn exercise(
     );
     view.update(cx, |v, cx| v.new_workspace(cx))?;
     tui::until(view, cx, "新工作区", |_| true).await?;
-    view.update(cx, |v, cx| {
-        v.rename_tab(v.env.doc.active_workspace_id.clone(), cx)
+    let original = view.update(cx, |v, cx| {
+        v.rename_tab(v.env.doc.active_workspace_id.clone(), false, cx);
+        model::current(&v.env.doc).name.clone()
     })?;
+    handle.update(cx, |_, w, cx| {
+        view.update(cx, |v, cx| v.replace_text_in_range(None, "开发", w, cx))
+    })??;
+    key("enter", cx)?;
+    ensure!(
+        view.update(cx, |v, _| model::current(&v.env.doc).name
+            == format!("{original}开发"))?,
+        "inline rename did not append to the original name"
+    );
+    view.update(cx, |v, cx| {
+        v.tab_menu(v.env.doc.active_workspace_id.clone(), cx)
+    })?;
+    key("enter", cx)?;
     let caret_x = |cx: &mut AsyncApp| {
         view.update(cx, |v, _| v.tab_ui.caret().map(|b| f32::from(b.center().x)))?
             .context("missing tab rename caret")

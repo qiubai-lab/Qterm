@@ -1,4 +1,3 @@
-import { supportsLocalSessions, isServer } from "../lib/runtime/environment";
 import { acquireTerminalView, scheduleTerminalViewDisposal, type TerminalView } from "./terminalView";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -9,7 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { DialogFrame } from "../components/dialogs/DialogFrame";
 import { ExactTextInput } from "../components/ExactTextInput";
 import { Icon } from "../components/Icon";
-import { currentDesktopPlatform } from "../lib/tauri/window";
+import { currentDesktopPlatform } from "../lib/platform";
 import { prepareLocalTerminalClipboardPaste } from "@qterm/services/localSessions";
 import {
   cancelTerminalClipboardStaging,
@@ -118,14 +117,14 @@ export function TerminalPanel({ blockId, sessionKey, visible, local, osc7Enabled
     if (!view) return;
     await view.inputScheduler.runExclusive(async (capture) => {
       closeContextMenu(false);
-      if (local && !isServer) {
+      if (local) {
         const sessionId = connectedSessionIdRef.current;
         const pasteRequestId = ++pasteRequestIdRef.current;
         setStagingSessionId(sessionId);
         setStagingClosing(false);
         setStagingStatus({ operation: "local", phase: "preparing" });
         try {
-          const result = await prepareLocalTerminalClipboardPaste();
+          const result = clipboard ? { kind: "text" as const, text: clipboard.text } : await prepareLocalTerminalClipboardPaste();
           if (pasteRequestIdRef.current !== pasteRequestId || viewRef.current !== view || connectedSessionIdRef.current !== sessionId) return;
           if (result.kind === "empty") {
             setStagingStatus(IDLE_TERMINAL_STAGING_STATUS);
@@ -188,7 +187,7 @@ export function TerminalPanel({ blockId, sessionKey, visible, local, osc7Enabled
         }
       };
       try {
-        const result = await startTerminalClipboardStaging(sessionId, updateFromEvent, ...(isServer ? [clipboard] : []));
+        const result = await startTerminalClipboardStaging(sessionId, updateFromEvent, clipboard);
         if (viewRef.current !== view || connectedSessionIdRef.current !== sessionId) {
           return;
         }
@@ -358,7 +357,7 @@ export function TerminalPanel({ blockId, sessionKey, visible, local, osc7Enabled
   }, [searchMounted, searchOpen]);
 
   useEffect(() => {
-    if (!supportsLocalSessions || !hydrated || !local || !terminalSettingsReady) return;
+    if (!hydrated || !local || !terminalSettingsReady) return;
     const view = viewRef.current;
     if (view) void startLocalRef.current(blockId, view.terminal.cols, view.terminal.rows, osc7EnabledRef.current);
   }, [blockId, hydrated, local, terminalSettingsReady]);

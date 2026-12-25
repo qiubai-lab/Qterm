@@ -12,7 +12,7 @@ test("only GPUI produces desktop bundles", async () => {
     for (const job of Object.values((await workflow(file)).jobs)) {
       for (const step of job.steps ?? []) {
         assert.notEqual(step["working-directory"], "src-tauri");
-        assert.doesNotMatch(step.run ?? "", /tauri build|src-tauri\/Cargo|pnpm (?:package:desktop|check|build)(?:\s|$)/);
+        assert.doesNotMatch(step.run ?? "", /tauri build|src-tauri\/Cargo|pnpm (?:package:desktop|tauri)(?:\s|$)/);
       }
     }
   }
@@ -42,4 +42,16 @@ test("manual container builds default to verification and only main can publish"
     uses?.startsWith("docker/login-action@") || run?.includes("docker push"))) {
     assert.equal(step.if, "env.PUBLISH == 'true'");
   }
+});
+
+test("the site can be built without desktop packages or a second frontend build", async () => {
+  const manifest = JSON.parse(await readFile("package.json", "utf8"));
+  for (const dep of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })) {
+    assert.ok(!dep.startsWith("@tauri-apps/"), dep);
+  }
+  const { jobs: { build } } = await workflow("site.yml");
+  const commands = build.steps.map(step => step.run);
+  assert.ok(commands.includes("pnpm build:site"));
+  assert.ok(commands.indexOf("pnpm check:site") > commands.indexOf("pnpm build:site"));
+  assert.ok(!commands.includes("pnpm build"));
 });

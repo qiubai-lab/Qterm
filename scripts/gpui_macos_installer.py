@@ -23,18 +23,24 @@ def require(condition, message):
 
 
 def inspect(bundle):
-    require(not bundle.is_symlink() and bundle.is_dir(), "expected a preview .app directory")
+    require(not bundle.is_symlink() and bundle.is_dir(), f"Refusing a symlink or non-app at {bundle}")
     require(all(not item.is_symlink() for item in bundle.rglob("*")), "unexpected bundle symlink")
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    require(isinstance(info, dict) and info.get("CFBundleIdentifier") == APP_ID,
+            f"Refusing a different app identity at {bundle}")
     version = info["CFBundleShortVersionString"]
-    require(info["CFBundleIdentifier"] == APP_ID, "different app identity")
     require(info["CFBundleExecutable"] == BINARY.name, "unexpected executable")
-    require(info["CFBundleVersion"] == version and re.fullmatch(r"\d+\.\d+\.\d+", version),
+    require(isinstance(version, str) and info["CFBundleVersion"] == version
+            and re.fullmatch(r"\d+\.\d+\.\d+", version),
             "inconsistent version")
     require(info["CFBundlePackageType"] == "APPL" and info["NSHighResolutionCapable"],
             "expected a high-resolution application")
     require(info["CFBundleIconFile"] == "Qterm.icns"
             and (bundle / "Contents/Resources/Qterm.icns").is_file(), "missing app icon")
+    if "CFBundleIconName" in info:
+        catalog = bundle / "Contents/Resources/Assets.car"
+        require(info["CFBundleIconName"] == "Qterm" and catalog.is_file() and catalog.stat().st_size,
+                "missing or invalid macOS icon catalog")
     require((bundle / BINARY).is_file(), "missing app binary")
     return version
 
@@ -56,14 +62,14 @@ def native_check(app, env, verify_window):
     if verify_window:
         subprocess.run([binary, "--smoke"], env=dict(env, QTERM_SMOKE_SCENE="closing"),
                        cwd=env["HOME"], check=True, timeout=90)
-    print(f"Verified installed preview {version} ({arch})", flush=True)
+    print(f"Verified Qterm GPUI {version} ({arch})", flush=True)
 
 
 def move_copy(source, destination):
     # The portable fixture can meet a short-lived sharing lock on Windows.
     # Never replace an existing destination or retry an actual macOS error.
     for attempt in range(6):
-        require(not destination.exists(), "unexpected occupied destination")
+        require(not os.path.lexists(destination), f"Destination already exists: {destination}")
         try:
             source.rename(destination)
             return

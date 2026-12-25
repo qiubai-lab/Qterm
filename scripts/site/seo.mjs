@@ -45,7 +45,7 @@ export function metadata(page, html, config) {
     const data = {
       "@context": "https://schema.org", "@type": "SoftwareApplication",
       name: "Qterm", url, applicationCategory: "DeveloperApplication",
-      operatingSystem: "macOS, Windows, Linux", isAccessibleForFree: true,
+      operatingSystem: "macOS (Apple Silicon), Windows x64, Linux (source build)", isAccessibleForFree: true,
       license: "https://github.com/qiubai-lab/Qterm/blob/main/LICENSE",
       downloadUrl: new URL(page.lang === "en" ? "en/download/" : "download/", config.url).href,
       sameAs: "https://github.com/qiubai-lab/Qterm",

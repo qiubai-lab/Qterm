@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent, MouseEvent, RefObject } from "react"
 import { createPortal } from "react-dom";
 
 import { Icon, type IconName } from "../components/Icon";
-import type { GitChange } from "../lib/tauri/git";
+import type { GitChange } from "@qterm/services/git";
 import {
   GIT_CHANGE_ROW_HEIGHT,
   GIT_CHANGE_VIRTUAL_THRESHOLD,

@@ -1,4 +1,4 @@
-import type { AppTheme } from "../../lib/tauri/settings";
+import type { AppTheme } from "@qterm/services/settings";
 
 export const DEFAULT_APP_THEME: AppTheme = "cyberpunk";
 

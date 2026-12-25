@@ -207,7 +207,7 @@ impl Render for Workbench {
         let mut root = div()
             .id("workbench")
             .role(Role::Application)
-            .aria_label("Qterm GPUI")
+            .aria_label(crate::APP_TITLE)
             .relative()
             .flex()
             .flex_col()

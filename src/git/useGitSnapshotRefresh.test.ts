@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 import { useGitSnapshotRefresh } from "./useGitSnapshotRefresh";
 const source = vi.hoisted(() => ({ subscribe: vi.fn() }));
 vi.mock("@qterm/services/gitObservation", () => ({ supportsGitObservation: true, subscribeGitObservation: source.subscribe }));

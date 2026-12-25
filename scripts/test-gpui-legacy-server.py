@@ -2,8 +2,7 @@
 """Replay the S1 compatibility matrix against a private historical xterm worker.
 
 Run with the current GPUI Rust toolchain and installed workspace dev dependencies.
-On Windows, --tauri also runs the instrumented historical client. The exported
-sources and worker live only in a temporary directory. No static site is built.
+The exported sources and worker live only in a temporary directory. No static site is built.
 """
 import argparse
 import base64
@@ -69,7 +68,7 @@ def worker(root):
     return root / "dist-server/screen.mjs"
 
 
-def run(root, tauri):
+def run(root):
     export(root)
     module = worker(root)
     subprocess.run(["cargo", "build", "--locked", "-p", "qterm-server",
@@ -79,9 +78,6 @@ def run(root, tauri):
     env = {k: v for k, v in os.environ.items() if not k.startswith("QTERM_")}
     env.update(QTERM_TEST_BINARY=str(executable), QTERM_SCREEN_WORKER=str(module),
                QTERM_NODE=shutil.which("node"), QTERM_ASSETS_DIR=str(root / "empty"))
-    if tauri:
-        subprocess.run([sys.executable, "scripts/test-legacy-remote.py", "--exe", tauri],
-                       cwd=ROOT, env=env, check=True)
     for workspace, package, suite in [
         ("crates", "qterm-client", "live"),
         ("desktop-gpui", "qterm-runtime", "remote"),
@@ -95,8 +91,7 @@ def run(root, tauri):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tauri", type=Path, help="qterm-legacy-bench.exe from build-legacy-benchmark.py")
-    args = parser.parse_args()
+    parser.parse_args()
     TARGET.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=TARGET) as temp:
-        run(Path(temp), args.tauri.resolve() if args.tauri else None)
+        run(Path(temp))

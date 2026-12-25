@@ -5,7 +5,7 @@ import { TerminalPanel } from "./TerminalPanel";
 
 describe("TerminalPanel clipboard interaction", () => {
   beforeEach(() => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.terminals.length = 0;
     mocks.registerWriter.mockClear();
     mocks.writeBlock.mockClear();
@@ -34,7 +34,7 @@ describe("TerminalPanel clipboard interaction", () => {
     view.unmount();
   });
 
-  it("rebinds native edit events across session changes and removes them on unmount", async () => {
+  it("rebinds browser paste events across session changes and removes them on unmount", async () => {
     vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Macintosh" });
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "text", text: "new paste" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="old" local={false} visible/>);
@@ -48,15 +48,29 @@ describe("TerminalPanel clipboard interaction", () => {
     expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledOnce();
     expect(current.paste).toHaveBeenCalledWith("new paste");
     expect(old.paste).not.toHaveBeenCalled();
-    const select = new CustomEvent("qterm-terminal-select-all", { bubbles: true, cancelable: true });
-    expect(current.element!.dispatchEvent(select)).toBe(false);
-    expect(current.selectAll).toHaveBeenCalledOnce();
     view.unmount();
     await act(async () => { fireEvent.paste(current.element!); });
     expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledOnce();
   });
 
-  it("does not stage native pastes for disconnected terminals or terminal search inputs", async () => {
+  it("takes text from browser paste when clipboard reads are unavailable", async () => {
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "text", text: "demo" });
+    const view = render(<TerminalPanel blockId="block-keys" sessionKey="browser-paste" local={false} visible/>);
+    const terminal = mocks.terminals[0];
+    const key = new KeyboardEvent("keydown", { key: "v", ctrlKey: true, cancelable: true });
+    expect(terminal.keyHandler?.(key)).toBe(false);
+    expect(key.defaultPrevented).toBe(false);
+    await act(async () => {
+      fireEvent.paste(terminal.element!, { clipboardData: { files: [], getData: () => "demo" } });
+    });
+    expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledOnce();
+    expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledWith("ssh-keys", expect.any(Function), { files: [], text: "demo" });
+    expect(terminal.paste).toHaveBeenCalledWith("demo");
+    view.unmount();
+  });
+
+  it("does not stage browser pastes for disconnected terminals or terminal search inputs", async () => {
     mocks.runtimes = {};
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="disconnected" local={false} visible/>);
     const terminal = mocks.terminals[0];
@@ -64,7 +78,6 @@ describe("TerminalPanel clipboard interaction", () => {
     act(() => { terminal.keyHandler?.(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, shiftKey: true })); });
     const input = screen.getByRole("searchbox", { name: "搜索内容" });
     expect(fireEvent.paste(input)).toBe(true);
-    expect(input.dispatchEvent(new CustomEvent("qterm-terminal-select-all", { bubbles: true, cancelable: true }))).toBe(true);
     expect(mocks.startTerminalClipboardStaging).not.toHaveBeenCalled();
     expect(terminal.selectAll).not.toHaveBeenCalled();
     view.unmount();
@@ -166,7 +179,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("uses Windows desktop clipboard shortcuts without swallowing Ctrl+C when there is no selection", async () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "text", text: "from outside" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:local" local={false} visible/>);
     const terminal = mocks.terminals[0];
@@ -186,8 +199,8 @@ describe("TerminalPanel clipboard interaction", () => {
     view.unmount();
   });
 
-  it.each(["keyboard", "native"])("keeps a control key pressed during clipboard IPC behind the pasted text (%s)", async (entry) => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+  it.each(["keyboard", "native"])("keeps a control key pressed during clipboard reads behind the pasted text (%s)", async (entry) => {
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     let resolveClipboard: ((value: { kind: "text"; text: string }) => void) | null = null;
     mocks.startTerminalClipboardStaging.mockReturnValue(new Promise((resolve) => { resolveClipboard = resolve; }));
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:paste-order" local={false} visible/>);
@@ -211,7 +224,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it.each(["keyboard", "native"])("uploads clipboard files with progress and pastes every remote path before later input (%s)", async (entry) => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "ssh-1" } };
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "transfer", taskId: "task-1" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:image-paste" local={false} visible/>);
@@ -221,7 +234,7 @@ describe("TerminalPanel clipboard interaction", () => {
     if (entry === "native") expect(fireEvent.paste(terminal.element!)).toBe(false);
     else expect(terminal.keyHandler?.(new KeyboardEvent("keydown", { key: "v", ctrlKey: true }))).toBe(false);
     await act(async () => Promise.resolve());
-    expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledWith("ssh-1", expect.any(Function));
+    expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledWith("ssh-1", expect.any(Function), undefined);
     expect(mocks.startTerminalClipboardStaging).toHaveBeenCalledOnce();
     const onEvent = mocks.startTerminalClipboardStaging.mock.calls[0]?.[1] as (event: unknown) => void;
     act(() => {
@@ -254,7 +267,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("stops the active staging task and keeps the cancelled state visible", async () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "ssh-1" } };
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "transfer", taskId: "task-stop" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:cancel" local={false} visible/>);
@@ -276,7 +289,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("uses the native clipboard precedence result for remote text", async () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "ssh-1" } };
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "text", text: "prompt text" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:text-first" local={false} visible/>);
@@ -291,7 +304,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it.each(["keyboard", "native"])("pastes native clipboard files locally without exposing upload controls (%s)", async (entry) => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "local-1" } };
     mocks.prepareLocalTerminalClipboardPaste.mockResolvedValue({
       kind: "paths",
@@ -317,7 +330,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("keeps local clipboard preparation ahead of later terminal input", async () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "local-1" } };
     let resolveClipboard: ((value: { kind: "paths"; text: string; displayName: string; itemCount: number }) => void) | null = null;
     mocks.prepareLocalTerminalClipboardPaste.mockReturnValue(new Promise((resolve) => { resolveClipboard = resolve; }));
@@ -340,7 +353,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it.each(["keyboard", "native"])("preserves local text confirmation and reports native clipboard failures (%s)", async (entry) => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "local-1" } };
     mocks.prepareLocalTerminalClipboardPaste.mockResolvedValueOnce({ kind: "text", text: "first line\nsecond line" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:local-text" local visible/>);
@@ -363,7 +376,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("reports staging failure without sending terminal input", async () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "ssh-1" } };
     mocks.startTerminalClipboardStaging.mockRejectedValue({ message: "远程服务器未提供可用的 SFTP 子系统" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:image-error" local={false} visible/>);
@@ -379,7 +392,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("drops late remote paths after the terminal session changes", async () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     mocks.runtimes = { "block-keys": { status: "connected", sessionId: "ssh-1" } };
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "transfer", taskId: "task-old" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:ssh-1" local={false} visible/>);
@@ -403,7 +416,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("preserves plain Ctrl+V for Linux terminal programs while supporting Ctrl+Shift+V", async () => {
-    vi.stubGlobal("navigator", { platform: "Linux x86_64", userAgent: "Linux" });
+    vi.stubGlobal("navigator", { platform: "Linux x86_64", userAgent: "Linux", clipboard: { readText: mocks.readClipboardText } });
     mocks.startTerminalClipboardStaging.mockResolvedValue({ kind: "text", text: "clipboard" });
     const view = render(<TerminalPanel blockId="block-keys" sessionKey="block-keys:local" local={false} visible/>);
     const terminal = mocks.terminals[0];
@@ -416,7 +429,7 @@ describe("TerminalPanel clipboard interaction", () => {
   });
 
   it("searches terminal output in both directions and restores focus on Escape", () => {
-    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows" });
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows", clipboard: { readText: mocks.readClipboardText } });
     const view = render(<TerminalPanel blockId="block-search" sessionKey="block-search:local" local={false} visible/>);
     const terminal = mocks.terminals[0];
     const search = mocks.searches[mocks.searches.length - 1];

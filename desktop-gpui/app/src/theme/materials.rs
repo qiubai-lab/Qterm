@@ -1,4 +1,4 @@
-//! Native GPUI gradients, shadows, and translucent surfaces mirroring Tauri CSS materials.
+//! Native GPUI gradients, shadows, and translucent surfaces.
 use super::Theme;
 use gpui::{Background, BoxShadow, Hsla, Rgba, linear_color_stop, linear_gradient, px, rgb, rgba};
 use qterm_core::domain::settings::AppTheme;

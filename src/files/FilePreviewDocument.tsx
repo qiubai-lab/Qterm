@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState, useSyncExternalStore, type ComponentP
 
 import { StatusBadge } from "../components/Button";
 import { Icon } from "../components/Icon";
-import type { FileEntry } from "../lib/tauri/files";
+import type { FileEntry } from "@qterm/services/files";
 import type { PreviewKind } from "./fileBrowserModel";
 import { currentFileBrowserFontSize, DEFAULT_FILE_BROWSER_FONT_SIZE, subscribeFileBrowserFontSize } from "./fileBrowserFontSize";
 import { FileSearchBar } from "./FileSearchBar";

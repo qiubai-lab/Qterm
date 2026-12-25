@@ -50,7 +50,7 @@ impl Target {
     }
 }
 
-/// One desktop configuration root, independent of the current build profile.
+/// One leased configuration root, shared by all local desktop services.
 pub struct Desktop {
     pub root: PathBuf,
     pub(crate) locator: Option<PathBuf>,
@@ -72,12 +72,6 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    pub fn default_root() -> io::Result<PathBuf> {
-        dirs::home_dir()
-            .map(|p| p.join(".qterm-gpui"))
-            .ok_or_else(|| io::Error::other("找不到用户目录"))
-    }
-
     pub fn open(root: PathBuf, handle: Handle) -> io::Result<Arc<Self>> {
         Self::open_at(root, handle, None)
     }

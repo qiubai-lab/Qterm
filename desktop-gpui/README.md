@@ -4,13 +4,13 @@
 
 ## 启动
 
-先对照包外的 `.sha256` 校验下载内容。预览版仅供测试，保留现有正式版。默认构建的 Windows 程序和安装包未签名，macOS 使用本地临时签名，未经公证。对于单独签名的候选包，还应核对发布者身份。请只运行来源可信的包。
+[发布页](https://github.com/qiubai-lab/Qterm/releases)提供以 `Qterm-GPUI-` 开头的 macOS Apple Silicon ZIP、Windows x64 ZIP 和 MSI。Intel Mac 和 Linux 需自行构建。先对照包外的 `.sha256` 校验下载内容。默认构建的 Windows 程序和安装包未签名，macOS 使用本地临时签名，未经公证。对于单独签名的候选包，还应核对发布者身份。请只运行来源可信的包。
 
 | 平台 | 操作 |
 | --- | --- |
 | Windows x64 | ZIP 解压到独立目录后运行 `qterm-desktop.exe`。也可使用 MSI 为当前用户安装，从开始菜单打开 **Qterm GPUI Preview**。程序位于 `%LOCALAPPDATA%\Qterm GPUI Preview`。需要 ConPTY、Direct3D 和系统字体。 |
-| macOS ARM64 / Intel | 选择与设备匹配的包。将 `Qterm GPUI.app` 复制到用户的应用程序目录，保留旧版 `Qterm.app`。系统策略拒绝启动时请使用原版。 |
-| Linux x64 | 在 X11 或 Wayland 桌面中解包，运行 `./qterm-desktop`。需要可用的 GPU 驱动、系统字体和 xkbcommon。连接服务时需要系统 CA 证书包（Debian 上为 `ca-certificates`）。建议安装 Noto CJK。可将程序放进 PATH，将 `dev.qterm.gpui.desktop` 放入 `~/.local/share/applications/`，将同名 PNG 放入 `~/.local/share/icons/hicolor/512x512/apps/`。 |
+| macOS Apple Silicon | 解压 ZIP。将 `Qterm GPUI.app` 复制到用户的应用程序目录，保留旧版 `Qterm.app`。系统策略拒绝启动时，先核对下载来源、校验值和签名。 |
+| Linux x64（自行构建） | 在 X11 或 Wayland 桌面中解包，运行 `./qterm-desktop`。需要可用的 GPU 驱动、系统字体和 xkbcommon。连接服务时需要系统 CA 证书包（Debian 上为 `ca-certificates`）。建议安装 Noto CJK。可将程序放进 PATH，将 `dev.qterm.gpui.desktop` 放入 `~/.local/share/applications/`，将同名 PNG 放入 `~/.local/share/icons/hicolor/512x512/apps/`。 |
 
 高对比度可以从「设置」菜单临时开启，也可带 `--high-contrast` 启动。此选项仅改变当前窗口的显示，不会覆盖原有主题或服务器设置。Windows 还会在启动和重新激活窗口时读取系统高对比度与动画偏好。系统开启高对比度后优先使用系统配色。
 
@@ -23,8 +23,8 @@
 1. 顶部每个标签对应一个工作区，最多十个。拖动面板标题移动面板，双击分隔条恢复等分。终端标题栏可选择连接、查找、分屏、打开菜单和关闭。
 2. 用右栏「连接」添加 SSH 配置，选择认证方式和跳板。逐跳核对主机指纹。已知指纹变化会阻止连接，先通过独立渠道确认主机变更。
 3. 「凭证」管理当前环境的密码、密钥和主密码。初始化时单独保存恢复文件。锁定凭证库与遮蔽整个工作区是两个操作，遮蔽需先初始化主密码。
-4. 在终端所在目录打开「文件」或「Git」。点击路径可直接输入目录，按列头排序，按住 Shift 连选或使用 Ctrl / ⌘ 多选。Markdown 支持标题、列表、表格和代码块预览，超出预览限制时显示源码。文本编辑器支持 UTF-8、查找与版本冲突处理，文件上限 2 MiB。图片预览显示 PNG、JPEG、WebP、GIF 的静态画面，原文件上限 25 MiB，尺寸和解码内存另有限制。编辑体验与旧版 CodeMirror 仍有差异。
-5. 在「网络」里选择 SSH 目标并手动启动转发。恢复布局不会自动启动监听。已移除内嵌浏览器。旧工作区保留可关闭的占位，未清除历史文件。终端中的 HTTP(S) 链接经确认后交给系统浏览器。
+4. 在终端所在目录打开「文件」或「Git」。点击路径可直接输入目录，按列头排序，按住 Shift 连选或使用 Ctrl / ⌘ 多选。Markdown 支持标题、列表、表格和代码块预览，超出预览限制时显示源码。文本编辑器支持 UTF-8、查找与版本冲突处理，文件上限 2 MiB。图片预览显示 PNG、JPEG、WebP、GIF 的静态画面，原文件上限 25 MiB，尺寸和解码内存另有限制。
+5. 在「网络」里选择 SSH 目标并手动启动转发。恢复布局不会自动启动监听。终端中的 HTTP(S) 链接经确认后交给系统浏览器。
 
 | 操作 | Windows / Linux | macOS |
 | --- | --- | --- |
@@ -48,28 +48,40 @@
 
 窗口置顶支持 macOS、Windows 和 X11。Wayland 下请使用桌面环境的窗口菜单。
 
-「设置 → 终端通知」分别控制未读与系统通知、系统通知正文。设置对本设备上的所有环境生效。新配置默认隐藏正文，显示正文可能在系统锁屏上暴露终端内容。
+「系统设置 → 高级 → 终端通知」分别控制未读与系统通知、系统通知正文。设置对本设备上的所有环境生效。新配置默认隐藏正文，显示正文可能在系统锁屏上暴露终端内容。
 
 没有选区时 Ctrl+C 交给终端。Esc 先退出当前对话框、查找或粘贴操作。终端输入会在正在准备的粘贴之后按顺序发送。
 
 ## 远程服务
 
-在「服务 → 连接 Qterm Server」中输入与 `QTERM_PUBLIC_ORIGIN` 一致的协议、主机和端口，不附加 API 路径。例如 `https://terminal.example.com`。公网使用 HTTPS。登录密码与凭证库主密码分别验证。服务已有使用者时，明确接管将撤销原客户端访问权。
+在「服务环境 → 连接服务器…」中输入与 `QTERM_PUBLIC_ORIGIN` 一致的协议、主机和端口，不附加 API 路径。选择「连接」保存来源，然后在登录框输入服务登录密码。例如 `https://terminal.example.com`。公网使用 HTTPS。登录密码与凭证库主密码分别验证。服务已有使用者时，明确接管将撤销原客户端访问权。
 
-每台服务器有自己的工作区、文件系统、主机信任和凭证库。「本地」在服务器环境下指服务主机或容器。右侧「服务」可切回本机、查看保留会话或访问记录。显式关闭远程面板会请求终止服务端会话。断开客户端通常保留服务端会话，服务器重启会结束内存会话。断开前保存文件，等待工作区及草稿同步完成。草稿同步不会改写原文件。
+每台服务器有自己的工作区、文件系统、主机信任和凭证库。「本地」在服务器环境下指服务主机或容器。顶部「服务环境」可切回本机或查看访问记录。显式关闭远程面板会请求终止服务端会话。断开客户端通常保留服务端会话，服务器重启会结束内存会话。断开前保存文件，等待工作区及草稿同步完成。草稿同步不会改写原文件。
 
 ## 配置、升级与回退
 
-默认配置目录是用户主目录下的 `.qterm-gpui`，位置文件为 `.qterm-location.gpui.json`。首次启动不会自动接管旧版数据。`--config-dir <绝对路径>` 选择独立目录，不修改默认位置。不要让旧版和预览版同时写同一目录。早期正式版没有目录互斥保护。
+预览安装包和 `cargo run --release` 使用 `~/.qterm-gpui`，自定义路径保存在 `~/.qterm-location.gpui.json`。首次启动不会自动接管旧版数据。
 
-- 迁移前退出旧版并备份。使用「设置 → 配置目录、备份与合并」创建独立备份、合并其他配置，或选择下次启动目录。切换位置不会搬移文件。请保护备份中的凭证与连接信息。
+`make dev`、`mise run dev` 和默认的 `cargo run` 启动 Qterm Dev，窗口带 `DEV` 标记。开发版使用 `~/.qterm-gpui-dev`，自定义路径保存在 `~/.qterm-location.gpui.dev.json`。之前的开发数据保留在原目录，首次启动新开发版时不会自动导入。
+
+`--config-dir <绝对路径>` 选择独立目录，不修改默认位置。`--smoke` 始终使用临时目录。不要让多个版本同时写同一目录。早期正式版没有目录互斥保护。
+
+- 迁移前退出旧版并备份。在「系统设置 → 通用」中使用「创建备份」或「合并配置」，也可以选择下次启动目录。切换位置不会搬移文件。请保护备份中的凭证与连接信息。
 - 保留旧程序和独立数据。升级时先保存编辑、结束需要关闭的会话、退出程序，再解压新包或运行新版 MSI。相同版本号的候选 MSI 可以覆盖安装。用 `--config-dir` 指向备份的副本，核对主机指纹、工作区和凭证，再决定是否切换。
 - 回退时退出预览版，使用旧程序及原目录。MSI 阻止直接降级，请先卸载新版预览，再安装较早的预览版。若在副本中产生新修改，先另存并核对。不要直接用旧备份覆盖正在使用的凭证库。本地活动 PTY 不跨进程迁移。
 - MSI 可在 Windows 的「已安装的应用」中卸载 **Qterm GPUI Preview**。便携版仅移除预览程序和手动添加的启动项。配置和备份保留，按需单独处理。
 
+### 旧版数据
+
+- 旧 Tauri 工作区中的 `type: "web"` 面板保留为可关闭的占位。关闭只会修改布局。GPUI 不加载网页、代理和旧标签，也不会删除原目录下的 `cache/web-profiles/`、`cache/web-tabs/`。这些目录可能含登录信息。配置备份排除缓存，需要回退时请保留停机时的原始副本。
+- 旧浏览器存储中的服务记录不会导入。请在「服务环境」中重新添加来源并登录。远程服务上的配置和会话独立保留。
+- 若程序提示旧版凭证库不支持迁移，请先确认仍能在原版中访问凭证，并保留独立备份。清除后需要重新初始化凭证库并重新录入凭证。
+
 ## 从源码运行
 
-进入源码的 `desktop-gpui` 目录。使用这里的 `rust-toolchain.toml`，执行 `cargo run --locked -p qterm-desktop`。可加 `-- --smoke`。打包需要 Python 3.10 以上，从仓库根运行 `python scripts/package-gpui.py --verify-window`。Windows 如需安装包可加 `--msi`，需要 WiX 3。候选包默认输出到 `desktop-gpui/target/candidates`，不会自动安装或发布。
+在 macOS 上，退出 Qterm GPUI 后，从仓库根目录执行 `make install-local` 即可构建并安装或更新 `/Applications/Qterm GPUI.app`。它与 `Qterm.app` 并存，默认使用 `~/.qterm-gpui`。安装选项和回退说明见[开发指引](../docs/DEVELOPMENT.md#在-macos-上从源码安装)。
+
+进入源码的 `desktop-gpui` 目录。使用这里的 `rust-toolchain.toml`，执行 `cargo run --locked -p qterm-desktop`。可加 `-- --smoke`。打包使用 Python 3.10 以上（macOS 也支持 3.9），从仓库根运行 `python scripts/package-gpui.py --verify-window`。Windows 如需安装包可加 `--msi`，需要 WiX 3。候选包默认输出到 `desktop-gpui/target/candidates`，不会自动安装或发布。
 
 可将环境变量 `QTERM_SMOKE_SCENE` 设为 `tui` 再运行 `--smoke`。Windows 用系统目录中的 Microsoft Edit 打开临时文件，验证输入、缩放、保存、退出和返回命令行。Unix 需要 tmux 和 vim.tiny。测试完成后清除此环境变量。
 

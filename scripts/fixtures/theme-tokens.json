@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Canonical semantic theme tokens shared by Tauri CSS themes and GPUI native Theme.",
+  "description": "Canonical semantic theme tokens shared by browser demo CSS themes and GPUI native Theme.",
   "themes": {
     "dark": {
       "chrome": "#151619",

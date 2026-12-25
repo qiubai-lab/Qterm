@@ -1,4 +1,4 @@
-//! Tauri-faithful Network management pane (`src/network/NetworkPane.tsx` + `network.css`).
+//! Network management pane.
 use super::{Kind, Row, Workbench, endpoint};
 use crate::{
     theme::mono,

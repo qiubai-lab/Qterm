@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useTerminalImageAction } from "./useTerminalImageAction";
 
 const mocks = vi.hoisted(() => ({ copy: vi.fn(), save: vi.fn() }));
-vi.mock("../../lib/tauri/clipboard", () => ({ copyImageUrlToClipboard: mocks.copy }));
-vi.mock("../../lib/tauri/terminalImage", () => ({ saveTerminalImage: mocks.save }));
+vi.mock("@qterm/services/clipboard", () => ({ copyImageUrlToClipboard: mocks.copy }));
+vi.mock("@qterm/services/terminalImage", () => ({ saveTerminalImage: mocks.save }));
 const image = { blob: new Blob(), url: "blob:test", width: 100, height: 100, dispose: vi.fn() };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 import type { GitRepositoryTreeNode } from "./gitRepositoryContext";
 
 const MAX_CONCURRENT_SUBMODULE_SNAPSHOTS = 3;

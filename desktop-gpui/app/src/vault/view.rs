@@ -1,4 +1,4 @@
-//! Tauri-faithful Credential Manager shell (`CredentialDialog.tsx` + `credentialDialog.css`):
+//! Credential Manager shell:
 //! wide header, 210px sidebar with spring selection pill, stage host, and empty/locked gates.
 use super::editor::{CredentialManager, CredentialView, VaultMode};
 use crate::{
@@ -286,6 +286,11 @@ impl Workbench {
             );
         }
 
+        let selected_ink = if t.high_contrast {
+            t.selection_foreground
+        } else {
+            t.selection_marker
+        };
         for (i, item) in mgr.items.iter().enumerate() {
             let selected = mgr.selected_index() == Some(i);
             let is_pass = matches!(item.kind, Kind::Password);
@@ -320,22 +325,14 @@ impl Workbench {
                                 t.accent_bg
                             }))
                             .border_1()
-                            .border_color(rgb(if selected {
-                                t.selection_marker
-                            } else {
-                                t.border
-                            }))
+                            .border_color(rgb(if selected { selected_ink } else { t.border }))
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(icon(
                                 if is_pass { "key" } else { "file" },
                                 13.,
-                                if selected {
-                                    t.selection_marker
-                                } else {
-                                    t.accent
-                                },
+                                if selected { selected_ink } else { t.accent },
                             )),
                     )
                     .child(
@@ -350,11 +347,7 @@ impl Workbench {
                                     .text_size(px(10.))
                                     .line_height(px(12.))
                                     .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(if selected {
-                                        t.selection_marker
-                                    } else {
-                                        t.text
-                                    }))
+                                    .text_color(rgb(if selected { selected_ink } else { t.text }))
                                     .truncate()
                                     .child(item.name.clone()),
                             )
@@ -362,7 +355,11 @@ impl Workbench {
                                 div()
                                     .text_size(px(9.))
                                     .line_height(px(10.))
-                                    .text_color(rgb(t.dim))
+                                    .text_color(rgb(if selected && t.high_contrast {
+                                        selected_ink
+                                    } else {
+                                        t.dim
+                                    }))
                                     .truncate()
                                     .child(kind_sub),
                             ),
@@ -526,11 +523,8 @@ impl Workbench {
                     .justify_center()
                     .gap(px(5.))
                     .mt(px(3.));
-                for tag in [
-                    "密码与私钥统一管理",
-                    "可供多个连接复用",
-                    "适合随 ~/.qterm 迁移",
-                ] {
+                for tag in ["密码与私钥统一管理", "可供多个连接复用", "可随配置目录迁移"]
+                {
                     pills = pills.child(
                         div()
                             .px(px(8.))

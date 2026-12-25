@@ -1,4 +1,4 @@
-//! Tauri-faithful compact vault dialogs: MasterPassword, ChangeMasterPassword,
+//! compact vault dialogs: MasterPassword, ChangeMasterPassword,
 //! RecoveryMasterPassword, DeleteCredential, and ClearVault.
 use crate::{
     dialogs::{Dialog, Field},

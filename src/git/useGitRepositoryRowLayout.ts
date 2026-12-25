@@ -57,7 +57,7 @@ function measureRow(row: HTMLElement) {
   return { path: row.dataset.repositoryPath!, width: widthOf(row), required };
 }
 
-/** Presentation-only sizing; repository selection, snapshots and IPC remain untouched. */
+/** Calculate the space available for repository controls. */
 export function useGitRepositoryRowLayout(nodes: readonly GitRepositoryTreeNode[]) {
   const treeRef = useRef<HTMLDivElement>(null);
   const [densities, setDensities] = useState<Record<string, GitRepositoryDensity>>({});

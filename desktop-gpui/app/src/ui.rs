@@ -2,6 +2,8 @@
 //! Every control fixes its height from `crate::design::size` and keeps a
 //! constant 1 px border so hover, focus and selection never shift layout.
 #![allow(dead_code)]
+mod read_only_text;
+pub(crate) use read_only_text::{ReadOnlyText, read_only_frame};
 pub mod transition;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},

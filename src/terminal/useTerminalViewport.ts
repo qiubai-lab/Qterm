@@ -17,7 +17,6 @@ export function useTerminalViewport(view: RefObject<TerminalView | null>, contai
     }
     function measure() {
       frame = undefined;
-      if (view.current?.serverScreen?.isRestoring()) return;
       const force = connectedId !== null && synchronized.current !== connectedId;
       if (view.current?.layout.restore(force)) synchronized.current = connectedId;
       else if (++attempts < 12) schedule();

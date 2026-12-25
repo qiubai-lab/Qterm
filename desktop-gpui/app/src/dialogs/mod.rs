@@ -594,6 +594,29 @@ impl Workbench {
                 return true;
             }
             let renaming = cm.rename_field.is_some();
+            if let Some(text) = cm.current_public_key()
+                && (!renaming || text.focused())
+            {
+                let handled = match key {
+                    "a" if m.platform || m.control => {
+                        text.select_all();
+                        true
+                    }
+                    "c" if m.platform || m.control => {
+                        self.copy_public_key(true, cx);
+                        return true;
+                    }
+                    "escape" if text.focused() => {
+                        text.blur();
+                        true
+                    }
+                    _ => false,
+                };
+                if handled {
+                    cx.notify();
+                    return true;
+                }
+            }
             let view = cm.view;
             match key {
                 "escape" if renaming => {

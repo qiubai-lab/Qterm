@@ -49,7 +49,7 @@ impl Workbench {
 
     pub fn about(&mut self, cx: &mut Context<Self>) {
         let version = env!("CARGO_PKG_VERSION");
-        let dialog = Dialog::new(format!("关于 Qterm GPUI  v{version}"))
+        let dialog = Dialog::new(format!("关于 {}  v{version}", crate::APP_TITLE))
             .about_mode()
             .footer()
             .action("refresh", "重新引导", |v, _, _, cx| v.guide(cx))

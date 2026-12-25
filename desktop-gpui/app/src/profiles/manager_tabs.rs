@@ -1,4 +1,4 @@
-//! Tauri-faithful Connection Manager Basic & Authentication tab panels.
+//! Connection Manager Basic & Authentication tab panels.
 use super::manager::ConnectionEditor;
 use crate::{
     ui::{ButtonTone, action_button, icon},

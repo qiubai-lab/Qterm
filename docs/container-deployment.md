@@ -355,4 +355,4 @@ docker compose up -d --no-build --wait --wait-timeout 90
 | 更新后仍是旧版本 | 先 `pull` 再 `up`，确认没有加载 `compose.build.yaml` 或遗留 `COMPOSE_FILE` 环境变量 |
 | 主目录写入报权限错误 | 当前账户的 HOME 是否可写；切换服务 UID 后需同步调整宿主机 `./data` 相关目录的所有权 |
 
-跨机器访问可按上文选择内网 HTTP 或域名 HTTPS；Compose 默认允许 HTTP，公网访问应采用 HTTPS。HTTPS、WebSocket 代理和转发端口配置见 [Server 远程 API](server-runtime.md#容器启动)；GHCR 自动/手动发布与 CI 闸门见 [发布流程](release.md#api-容器镜像发布)。
+跨机器访问可按上文选择内网 HTTP 或域名 HTTPS；Compose 默认允许 HTTP，公网访问应采用 HTTPS。HTTPS、WebSocket 代理和转发端口配置见 [Server 远程 API](server-runtime.md#容器启动)；GHCR 自动/手动发布与 CI 闸门见 [发布流程](release.md#发布-api-镜像)。

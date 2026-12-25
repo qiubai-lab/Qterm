@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { FileEntry } from "../lib/tauri/files";
+import type { FileEntry } from "@qterm/services/files";
 import { currentFileBrowserFontSize, fileBrowserRowHeight, subscribeFileBrowserFontSize } from "./fileBrowserFontSize";
 import { FILE_LIST_PADDING, FILE_VIRTUAL_FALLBACK_ROWS, FILE_VIRTUAL_OVERSCAN, fileListAnchor, fileVirtualRange } from "./fileBrowserModel";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 import { deriveGitPrimaryAction } from "./gitPrimaryAction";
 
 const cleanSnapshot: GitSnapshot = {

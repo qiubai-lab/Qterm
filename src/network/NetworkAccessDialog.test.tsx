@@ -8,13 +8,13 @@ const mocks = vi.hoisted(() => ({
   launchBrowser: vi.fn(),
 }));
 
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeText }));
-vi.mock("../lib/tauri/browserProxy", () => ({
+vi.mock("@qterm/services/textClipboard", () => ({ writeText: mocks.writeText }));
+vi.mock("@qterm/services/browserProxy", () => ({
   listProxyBrowsers: mocks.listBrowsers,
   launchProxyBrowser: mocks.launchBrowser,
 }));
 
-import type { NetworkRule } from "../lib/tauri/network";
+import type { NetworkRule } from "@qterm/services/network";
 import { NetworkAccessDialog } from "./NetworkAccessDialog";
 
 const localRule: NetworkRule = {

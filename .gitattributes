@@ -1,2 +1,7 @@
 # Match rustfmt.toml even on Windows checkouts with core.autocrlf enabled.
 *.rs text eol=lf
+
+# Keep the macOS icon inputs and compiled resources byte-identical on checkout.
+desktop-gpui/app/assets/icons/macos.icon.json text eol=lf
+desktop-gpui/app/assets/icons/macos/*.car binary
+desktop-gpui/app/assets/icons/macos/*.icns binary

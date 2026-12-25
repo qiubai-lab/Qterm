@@ -1,4 +1,4 @@
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 
 export type GitPrimaryActionKind =
   | "stageAll"

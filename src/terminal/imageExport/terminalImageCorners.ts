@@ -14,7 +14,7 @@ export function applyTerminalImageCorners(context: CanvasRenderingContext2D, wid
     mask.arc(size, size, size, 0, Math.PI * 2);
     mask.fill();
     // Rasterize one corner and mirror the same pixels. Independent roundRect
-    // corners can have visibly different antialiasing coverage in the WebView.
+    // corners can have visibly different antialiasing coverage in the browser.
     for (const [x, y, scaleX, scaleY] of [[0, 0, 1, 1], [width, 0, -1, 1], [0, height, 1, -1], [width, height, -1, -1]]) {
       context.save();
       context.globalCompositeOperation = "destination-out";

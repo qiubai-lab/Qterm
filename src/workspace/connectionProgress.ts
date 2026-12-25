@@ -1,4 +1,4 @@
-import type { SessionEvent, SessionRouteStage } from "../lib/tauri/sessions";
+import type { SessionEvent, SessionRouteStage } from "@qterm/services/sessions";
 
 export type ConnectionRouteNodeState = "pending" | "active" | "complete" | "failed";
 

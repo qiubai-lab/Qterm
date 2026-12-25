@@ -19,7 +19,4 @@ SSH OSC 7 与免历史 Bash 保留各自的目录跟踪和启动方式。
 [tmux 官方剪贴板说明](https://github.com/tmux/tmux/wiki/Clipboard)。
 不要仅凭直接 SSH 成功推断 tmux 配置已经正确。
 
-自动化测试使用真实 xterm 检查直接 OSC 52、BEL 结束的 tmux 转义包装、分段
-输入、中文及错误恢复。这不是对所有 tmux DCS 透传、嵌套层数或 ST 包装的
-全面保证；Qterm 未增加通用 DCS 解包或执行功能。原生剪贴板和远程 tmux
-仍需在实际桌面会话检查。
+原生终端协议解析由 `crates/qterm-terminal` 的集成测试覆盖。浏览器演示使用独立的 xterm.js 测试。原生剪贴板和远程 tmux 透传仍需在实际桌面会话中分别验证。

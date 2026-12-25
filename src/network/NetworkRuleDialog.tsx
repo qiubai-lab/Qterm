@@ -4,7 +4,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { Button } from "../components/Button";
 import { DialogActionStatus, DialogFrame } from "../components/dialogs/DialogFrame";
 import { ExactTextInput } from "../components/ExactTextInput";
-import type { NetworkRule, NetworkRuleInput } from "../lib/tauri/network";
+import type { NetworkRule, NetworkRuleInput } from "@qterm/services/network";
 import { networkRuleTypeLabel, type NetworkRuleType } from "./networkRuleTypes";
 
 export function NetworkRuleDialog({ profileId, rule, initialType, busy, message, onBack, onClose, onSave }: { profileId: string; rule: NetworkRule | null; initialType: NetworkRuleType; busy: boolean; message: string; onBack?: () => void; onClose: () => void; onSave: (input: NetworkRuleInput) => void }) {

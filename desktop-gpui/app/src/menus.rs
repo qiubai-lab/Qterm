@@ -23,7 +23,7 @@ impl Workbench {
             .title(name.clone())
             .width(220.)
             .item("edit", "重命名工作区", move |v, _, cx| {
-                v.rename_tab(rename, cx);
+                v.rename_tab(rename, true, cx);
             });
         if self.env.doc.workspaces.len() > 1 {
             let current = id.clone();

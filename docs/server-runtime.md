@@ -4,9 +4,9 @@ Qterm Server 是单用户 Rust 服务。`GET /healthz` 返回 `ok`，其余业�
 
 ## 从 Desktop 连接
 
-在 [GPUI 桌面](../desktop-gpui/README.md) 选择「服务 → 连接 Qterm Server」，输入与 `QTERM_PUBLIC_ORIGIN` 匹配的协议、主机和端口，如 `https://terminal.example.com`。旧桌面的远程服务入口仍可连接。不要附加 `/api/v1` 或子路径。访问根路径看见 404 属于预期行为，部署探针请改用 `/healthz`。
+在 [GPUI 桌面](../desktop-gpui/README.md) 选择「服务环境 → 连接服务器…」，输入与 `QTERM_PUBLIC_ORIGIN` 匹配的协议、主机和端口，如 `https://terminal.example.com`。不要附加 `/api/v1` 或子路径。访问根路径看见 404 属于预期行为，部署探针请改用 `/healthz`。
 
-GPUI 直接连接每个服务，分别持有客户端 ID、访问凭据、内存 Cookie 和取消范围。服务地址不能带用户信息、查询参数或片段。客户端拒绝重定向。旧桌面的内置传输适配器继续使用同一协议。`GET /api/v1/auth` 中的 `runtime: "web-server"` 和 `protocolVersion: 1` 是兼容标识，保留原值。
+GPUI 直接连接每个服务，分别持有客户端 ID、访问凭据、内存 Cookie 和取消范围。服务地址不能带用户信息、查询参数或片段。客户端拒绝重定向。`GET /api/v1/auth` 中的 `runtime: "web-server"` 和 `protocolVersion: 1` 是兼容标识，保留原值。
 
 **环境边界** 在服务器环境中，「本地终端」和「本地文件」属于服务账户。原生部署指服务器主机，Docker 部署指容器。服务器发起的 SSH 也使用该环境的连接配置、凭证和主机信任。切换环境不会把操作转给本机同名连接。
 
@@ -37,7 +37,7 @@ docker compose up -d --no-build --wait --wait-timeout 90
 1. 在桌面客户端使用部署时设置的服务密码登录。已经有客户端在线时可以取消或明确接管。取消不会中断原客户端。
 2. 已初始化凭证库的服务会要求输入主密码。首次设置时通过「凭证」保存独立恢复文件并确认，再设置主密码。服务登录密码与凭证库主密码独立。
 3. 用「连接」管理配置、分组和跳板。核对每一跳的指纹。连接服务器本机终端、SSH 或文件面板前先确认当前服务地址。
-4. 在「服务」里切换环境、查看保留会话或断开。主动关闭远程面板会请求结束所属会话。网络中断、锁定、注销与接管会撤销访问，保留允许续接的会话和已同步草稿。仅在同一个服务进程存活期间可续接。
+4. 在「服务环境」里切换环境、查看访问记录或断开。主动关闭远程面板会请求结束所属会话。网络中断、锁定、注销与接管会撤销访问，保留允许续接的会话和已同步草稿。仅在同一个服务进程存活期间可续接。
 
 ## 终端锁与数据暂停
 
@@ -56,7 +56,7 @@ docker compose up -d --no-build --wait --wait-timeout 90
 
 ## 访问记录
 
-在桌面的「服务 → 访问记录」按时间、事件或结果筛选，翻页并查看详情。仅已认证且未锁定的当前所有者可以查询。
+在桌面的「服务环境 → 访问记录」按时间、事件或结果筛选，翻页并查看详情。仅已认证且未锁定的当前所有者可以查询。
 
 服务端记录登录成功/失败、等待接管确认、恢复访问、接管、退出、客户端连接/断开/权限撤销、凭证库初始化/解锁/锁定/主密码修改/恢复重置/清除、工作台锁定/解锁以及被拒绝的 API 访问。自动锁定只在实际锁定发生时记录；登录、恢复、接管、连接断开、退出或工作台锁定引起的连带凭证库锁定包含在对应操作中，不重复生成锁定记录。普通数据请求、心跳与终端内容不记录。结果描述操作是否成功，例如「登录认证成功、等待确认接管」尚不代表已获工作台访问权限。
 
@@ -110,7 +110,7 @@ QTERM_DATA_DIR="$PWD/.server-data" \
 
 ## 本地开发与检查
 
-从仓库根运行 `make dev-server`，默认监听 `127.0.0.1:8080`。在另一终端运行 `make dev-gpui`，通过「服务」连接 `http://127.0.0.1:8080`。停止服务前保存工作，退出会丢失内存会话。检查入口如下。
+从仓库根运行 `make dev-server`，默认监听 `127.0.0.1:8080`。在另一终端运行 `make dev-gpui`，通过「服务环境」连接 `http://127.0.0.1:8080`。停止服务前保存工作，退出会丢失内存会话。检查入口如下。
 
 ```sh
 curl -fsS http://127.0.0.1:8080/healthz
@@ -121,4 +121,4 @@ python3 scripts/test-server-screen-recovery.py
 cargo test --manifest-path crates/Cargo.toml --locked -p qterm-client --test live -- --ignored --test-threads=1
 ```
 
-Python 验收使用 3.11 以上和 `websockets==13.1`。Windows 验收另需 `psutil==7.0.0`，用于检查测试子进程退出。画面进程故障测试支持 Linux 和 Windows，仅操作刚创建的回环实例。OpenSSH 和容器全套验收见 [服务工作流](../.github/workflows/server.yml)。保留的 `pnpm test:remote` 与 `pnpm test:protocol` 属于旧桌面和 xterm 兼容对照，不是服务的编译或运行依赖。
+Python 验收使用 3.11 以上和 `websockets==13.1`。Windows 验收另需 `psutil==7.0.0`，用于检查测试子进程退出。画面进程故障测试支持 Linux 和 Windows，仅操作刚创建的回环实例。OpenSSH 和容器全套验收见 [服务工作流](../.github/workflows/server.yml)。`pnpm test:protocol` 可额外对照 xterm 样例并验证画面进程。服务编译和运行无需 Node.js。

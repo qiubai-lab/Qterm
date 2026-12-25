@@ -5,8 +5,8 @@ import type { TerminalImageRequest } from "./useTerminalImageExport";
 
 const mocks = vi.hoisted(() => ({ render: vi.fn(), copy: vi.fn(), save: vi.fn() }));
 vi.mock("./renderTerminalImage", () => ({ renderTerminalImage: mocks.render }));
-vi.mock("../../lib/tauri/clipboard", () => ({ copyImageUrlToClipboard: mocks.copy }));
-vi.mock("../../lib/tauri/terminalImage", () => ({ saveTerminalImage: mocks.save }));
+vi.mock("@qterm/services/clipboard", () => ({ copyImageUrlToClipboard: mocks.copy }));
+vi.mock("@qterm/services/terminalImage", () => ({ saveTerminalImage: mocks.save }));
 import { TerminalImageExportDialog } from "./TerminalImageExportDialog";
 
 const request: TerminalImageRequest = {

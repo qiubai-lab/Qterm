@@ -1,4 +1,4 @@
-"""Capture paired synthetic Windows workbench states. Requires psutil, Pillow and AsyncSSH.
+"""Capture synthetic Windows workbench states. Requires psutil, Pillow and AsyncSSH.
 
 Only trusted test executables and temporary data. PrintWindow targets a single
 fixture-owned HWND and never reads the screen, clipboard or global input.
@@ -10,14 +10,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
-import psutil
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +22,6 @@ spec = importlib.util.spec_from_file_location("portable", ROOT / "scripts/test-g
 portable = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(portable)
 THEMES = ("cyberpunk", "dark", "light")
-SCENES = ("single", "split", "search", "connecting", "verify", "lock")
 EXTRA = {
     "cyberpunk": ["files", "ime", "drag"],
     "dark": ["code", "conflict", "git", "narrow", "tabs"],
@@ -75,50 +71,6 @@ def capture(pid, path):
         user.ReleaseDC(hwnd, source)
 
 
-def legacy(work, binary, output, fixture, env):
-    if binary.name != "qterm-legacy-bench.exe":
-        raise ValueError("requires the instrumented historical executable")
-    pending = {(s, t) for s in SCENES for t in THEMES}
-    with socket.socket() as stalled:
-        stalled.bind(("127.0.0.1", 0))
-        stalled.listen()
-        env.update(QTERM_SMOKE_SCENE="gallery", QTERM_BENCH_TEMP=str(work), HOME=str(work),
-                   USERPROFILE=str(work), WEBVIEW2_USER_DATA_FOLDER=str(work / "webview"))
-        with subprocess.Popen([binary, "--smoke"], cwd=work, env=env, stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace") as app:
-            observed = set()
-            process = psutil.Process(app.pid)
-            watchdog = threading.Timer(150, app.kill)
-            watchdog.start()
-            try:
-                payload = dict(fixture, stall=stalled.getsockname()[1])
-                app.stdin.write(json.dumps(payload) + "\n")
-                app.stdin.close()
-                for line in app.stdout:
-                    if not line.startswith("QTERM_METRIC "):
-                        continue
-                    event = json.loads(line.removeprefix("QTERM_METRIC "))
-                    if event["event"] == "failed":
-                        raise RuntimeError(event["description"])
-                    if event["event"] == "capture":
-                        scene, theme = event["name"], event["theme"]
-                        observed.update(process.children(recursive=True))
-                        pending.remove((scene, theme))
-                        capture(app.pid, output / f"legacy-{scene}-{theme}.png")
-                if app.wait() or pending:
-                    raise RuntimeError(f"missing historical captures {pending}")
-            finally:
-                watchdog.cancel()
-                if app.poll() is None:
-                    app.kill()
-                app.wait(timeout=10)
-                # Tauri's WebView2 helper processes retain their temporary
-                # database handles briefly after the hosting window exits.
-                _, living = psutil.wait_procs(list(observed), timeout=10)
-                if any(child.is_running() for child in living):
-                    raise RuntimeError("legacy child survived the window")
-
-
 def native(work, binary, output, fixture, env):
     for theme in THEMES:
         scenes = ["single", "split", "search", "lock", "ssh", *EXTRA[theme]]
@@ -160,12 +112,11 @@ def native(work, binary, output, fixture, env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--legacy", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if os.name != "nt" or not (args.native or args.legacy):
-        parser.error("requires Windows and --native and/or --legacy")
+    if os.name != "nt" or not args.native:
+        parser.error("requires Windows and --native")
     ct.windll.user32.SetProcessDPIAware()
     output = args.output.resolve()
     output.mkdir(exist_ok=True, parents=True)
@@ -175,11 +126,9 @@ def main():
     ) as service:
         try:
             fixture = json.loads(service.stdout.readline())
-            for run, exe in [(legacy, args.legacy), (native, args.native)]:
-                if exe:
-                    with tempfile.TemporaryDirectory(dir=home) as work:
-                        run(Path(work), exe.resolve(), output, fixture,
-                            dict(os.environ, TEMP=work, TMP=work, TMPDIR=work, PROMPT="Qterm$G"))
+            with tempfile.TemporaryDirectory(dir=home) as work:
+                native(Path(work), args.native.resolve(), output, fixture,
+                       dict(os.environ, TEMP=work, TMP=work, TMPDIR=work, PROMPT="Qterm$G"))
         finally:
             service.stdin.close()
             try:

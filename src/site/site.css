@@ -95,9 +95,8 @@ h3 { font-size:19px; font-weight:600; letter-spacing:-.02em; }
 .site-footer { min-height:85px; border-top:1px solid var(--subtle); color:var(--muted); font-size:12px; }
 .site-install { scroll-margin-top:24px; }
 .site-install:focus { outline:none; }
-.install-grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:20px; }
+.install-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
 .install-card { min-width:0; padding:28px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
-.install-macos { grid-row:span 2; }
 .install-card-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
 .install-card h3 { margin:0; }
 .install-card h4 { margin:24px 0 10px; font-size:12px; font-weight:600; }
@@ -122,7 +121,7 @@ h3 { font-size:19px; font-weight:600; letter-spacing:-.02em; }
   .workflow-tabs button { padding:16px 6px; font-size:0; }.workflow-tabs button span { margin-left:0; font-size:12px; }.workflow-tabs button::after { left:8px; right:8px; }
   .workflow-copy { padding:24px 18px; min-height:185px; }.workflow-panel>a { margin:0 6px 6px; }
   .export-card { padding:6px; }
-  .install-grid { grid-template-columns:minmax(0,1fr); }.install-macos { grid-row:auto; }.install-card { padding:20px; }
+  .install-grid { grid-template-columns:minmax(0,1fr); }.install-card { padding:20px; }
   .site-footer { flex-wrap:wrap; gap:10px; padding:20px 0; }
 }
 @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { animation:none!important; transition:none!important; }.reveal-pending { opacity:1; transform:none; } }

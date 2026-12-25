@@ -13,8 +13,9 @@ it("retains the newest target and runtime when older SSH cleanup finishes last",
   mocks.close.mockImplementation(() => new Promise<void>(resolve => finishes.push(resolve)));
   const dispatch = vi.fn();
   const document = createWorkspaceDocument();
+  const setNotice = vi.fn();
   const hook = renderHook(() => {
-    const state = useWorkspaceRuntimeState(document, vi.fn());
+    const state = useWorkspaceRuntimeState(document, setNotice);
     return { state, controller: useNetworkWorkspaceController(state, dispatch) };
   });
   act(() => hook.result.current.state.updateNetworkRuntime("web", () => ({ ...defaultNetworkRuntime, status: "connected", sessionId: "old" })));

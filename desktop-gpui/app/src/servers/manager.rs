@@ -1,4 +1,4 @@
-//! Tauri-faithful ServerManager state (`src/remoteRuntime/ServerManager.tsx`).
+//! ServerManager state.
 use crate::dialogs::Field;
 use gpui::ScrollHandle;
 use qterm_runtime::servers::Entry;

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { syntaxTree } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
-import type { GitChange, GitChangeDiff, GitCommit, GitCommitFile } from "../lib/tauri/git";
+import type { GitChange, GitChangeDiff, GitCommit, GitCommitFile } from "@qterm/services/git";
 import { GitChangePreview } from "./GitChangePreview";
 
 const changes: GitChange[] = [

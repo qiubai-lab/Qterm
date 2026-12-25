@@ -1,9 +1,8 @@
-import { isServer, isRemoteDesktop } from "../lib/runtime/environment";
 import { type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useThemedTooltip } from "../components/useThemedTooltip";
 import { shortcutLabel } from "../app/shortcuts";
-import type { DesktopPlatform } from "../lib/tauri/window";
+import type { DesktopPlatform } from "../lib/platform";
 
 interface TerminalMenuActions {
   copy: () => void | Promise<void>;
@@ -35,7 +34,7 @@ export function TerminalContextMenu({ state, menuRef, platform, canPaste, action
       items[event.key === "Home" ? 0 : items.length - 1]?.focus();
     } else if (event.key === "Tab") close();
   }
-  const nativePasteOnly = isServer && !isRemoteDesktop && !navigator.clipboard?.read && !navigator.clipboard?.readText;
+  const nativePasteOnly = !navigator.clipboard?.readText;
   const pasteHint = window.isSecureContext === false
     ? "当前处于非可信上下文，无法通过菜单粘贴。请使用 Ctrl+V（Mac 为 ⌘V）。"
     : "当前浏览器未开放剪贴板读取，无法通过菜单粘贴。请使用 Ctrl+V（Mac 为 ⌘V）。";

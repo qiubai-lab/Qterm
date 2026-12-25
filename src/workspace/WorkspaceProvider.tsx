@@ -3,9 +3,9 @@ import type { TerminalOutputObserver } from "../terminal/notifications/notificat
 import { WorkspaceBlockContext, useWorkspaceBlockValue } from "./workspaceBlockContext";
 import { createContext, use, useMemo, useReducer, type Dispatch, type ReactNode } from "react";
 
-import type { LocalTerminalCapabilities } from "../lib/tauri/localSessions";
+import type { LocalTerminalCapabilities } from "@qterm/services/localSessions";
 import type { ConnectionProfile, ProfileGroup } from "@qterm/services/profiles";
-import type { SessionAuth, TerminalSizeInput } from "../lib/tauri/sessions";
+import type { SessionAuth, TerminalSizeInput } from "@qterm/services/sessions";
 import { createWorkspaceDocument, type GitTarget, type SplitDirection, type Workspace, type WorkspaceDocument } from "./model";
 import { workspaceReducer, type WorkspaceAction } from "./reducer";
 import { useWorkspacePersistence } from "./useWorkspacePersistence";
@@ -15,13 +15,8 @@ import type { FileRuntime, GitRuntime, NetworkRuntime, TerminalRuntime } from ".
 
 export type { FileRuntime, GitRuntime, HostKeyPrompt, NetworkRuntime, TerminalRuntime } from "./workspaceRuntime";
 
-import type { RetainedSession } from "@qterm/services/runtimeSessions";
 
 export interface WorkspaceContextValue {
-  restoreTerminalBlock: (session: RetainedSession) => Promise<void>;
-  restoreGitBlock: (session: RetainedSession) => Promise<void>;
-  restoreNetworkBlock: (session: RetainedSession) => Promise<void>;
-  restoreFileBlock: (session: RetainedSession) => Promise<void>;
   hydrated: boolean;
   document: WorkspaceDocument;
   dispatch: Dispatch<WorkspaceAction>;
@@ -82,7 +77,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [document, dispatch] = useReducer(workspaceReducer, undefined, createWorkspaceDocument);
-  const persistence = useWorkspacePersistence(document, dispatch);
+  const persistence = useWorkspacePersistence(dispatch);
   const runtimeState = useWorkspaceRuntimeState(document, persistence.setStorageNotice);
   const runtime = useWorkspaceRuntimeController(runtimeState, document, dispatch);
   const value = useMemo<WorkspaceContextValue>(() => ({

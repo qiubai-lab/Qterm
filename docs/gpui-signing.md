@@ -4,7 +4,7 @@
 
 默认命令和 GPUI 工作流都不使用发行凭据，也不会提交 Apple 公证。手动运行只上传候选包，匹配版本的 `v*` 标签推送会发布相同签名策略的 GitHub Release。需要真实身份的步骤只由获授权的发布人员在可信工作树和对应的发行机上执行。不要把生产凭据放入 PR 测试。
 
-从仓库根目录运行。默认预览输出在 `desktop-gpui/target/candidates/`，指定发行签名参数时输出在 `desktop-gpui/target/signed-candidates/`。也可用 `--output` 选用全新的目录。签名与校验均在临时目录进行，失败时中止本次交付。已有目录可能仍保留上次成功的产物，检查进程退出码和本次校验值。
+以下命令均从仓库根目录运行。自动发布覆盖 Apple Silicon 和 Windows x64。Intel Mac 和 Linux 的步骤用于本地构建。默认预览输出在 `desktop-gpui/target/candidates/`，指定发行签名参数时输出在 `desktop-gpui/target/signed-candidates/`。也可用 `--output` 选用全新的目录。签名与校验均在临时目录进行，失败时中止本次交付。已有目录可能仍保留上次成功的产物，检查进程退出码和本次校验值。
 
 ## Windows x64
 

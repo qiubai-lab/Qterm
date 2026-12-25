@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostIdentity } from "./HostIdentity";
 
 const mocks = vi.hoisted(() => ({ writeText: vi.fn() }));
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeText }));
+vi.mock("@qterm/services/textClipboard", () => ({ writeText: mocks.writeText }));
 
 const profile = { name: "Production", username: "deploy", host: "prod.example", port: 2222 };
 

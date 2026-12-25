@@ -1,9 +1,7 @@
-import { hasWorkspaceRuntime } from "../../lib/runtime/environment";
 /* eslint-disable react-refresh/only-export-components -- provider and hook form one app boundary. */
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 import { getSettings, type AppTheme } from "@qterm/services/settings";
-import { setNativeWindowTheme } from "../../lib/tauri/window";
 import { applySavedFontSizes } from "./appearanceFonts";
 import { refreshTerminalThemes } from "../../terminal/terminalTheme";
 import { resolveAppTheme } from "./themePreset";
@@ -25,13 +23,10 @@ export function currentDocumentTheme(): AppTheme {
 export function applyAppTheme(theme: AppTheme): void {
   document.documentElement.dataset.theme = theme;
   refreshTerminalThemes();
-  void setNativeWindowTheme(theme)?.catch(() => undefined);
 }
 
 export async function bootstrapAppTheme(): Promise<AppTheme> {
-  const appearance = hasWorkspaceRuntime()
-    ? await getSettings().then(snapshot => snapshot.appearance).catch(() => undefined)
-    : undefined;
+  const appearance = await getSettings().then(snapshot => snapshot.appearance).catch(() => undefined);
   const theme = resolveAppTheme(appearance?.theme);
   applySavedFontSizes(appearance);
   applyAppTheme(theme);

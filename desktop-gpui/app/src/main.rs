@@ -26,18 +26,28 @@ mod workbench;
 mod workspace;
 
 use gpui::{prelude::*, *};
-use qterm_runtime::Desktop;
+use qterm_runtime::{Desktop, configuration::DesktopProfile};
 use std::path::PathBuf;
 use workbench::Workbench;
 
-const APP_ID: &str = "dev.qterm.gpui";
-const APP_NAME: &str = "Qterm GPUI Preview";
+const APP_ID: &str = env!("QTERM_APP_ID");
+const APP_NAME: &str = env!("QTERM_APP_NAME");
+const APP_TITLE: &str = if cfg!(qterm_dev) {
+    APP_NAME
+} else {
+    "Qterm GPUI"
+};
+const PROFILE: DesktopProfile = if cfg!(qterm_dev) {
+    DesktopProfile::DEVELOPMENT
+} else {
+    DesktopProfile::PREVIEW
+};
 
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            let message = format!("无法启动 Qterm GPUI\n{e}");
+            let message = format!("无法启动 {APP_TITLE}\n{e}");
             eprintln!("{message}");
             #[cfg(all(windows, not(debug_assertions)))]
             if !std::env::args_os().any(|s| s == "--smoke") {
@@ -63,7 +73,7 @@ fn run() -> anyhow::Result<()> {
                 ))
             }
             Some("--version") => {
-                println!("Qterm GPUI {}", env!("CARGO_PKG_VERSION"));
+                println!("{APP_TITLE} {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             _ => {
@@ -73,12 +83,14 @@ fn run() -> anyhow::Result<()> {
             }
         }
     }
+    #[cfg(all(qterm_dev, target_os = "macos"))]
+    platform::dev_bundle::launch()?;
     #[cfg(target_os = "linux")]
     anyhow::ensure!(
         ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
             .iter()
             .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty())),
-        "未发现 X11 或 Wayland 桌面，请在图形会话中启动 Qterm GPUI。无显示器的主机可使用 qterm-server。"
+        "未发现 X11 或 Wayland 桌面，请在图形会话中启动 {APP_TITLE}。无显示器的主机可使用 qterm-server。"
     );
     let temp = smoke.then(tempfile::tempdir).transpose()?;
     let path = temp.as_ref().map(|p| p.path().to_owned()).or(root);
@@ -88,7 +100,7 @@ fn run() -> anyhow::Result<()> {
         .build()?;
     let host = match path {
         Some(path) => Desktop::open(path, runtime.handle().clone())?,
-        None => Desktop::from_locator(runtime.handle().clone())?,
+        None => PROFILE.open(runtime.handle().clone())?,
     };
     let local = host.local.clone();
     let error = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
@@ -118,7 +130,7 @@ fn run() -> anyhow::Result<()> {
                 window_bounds: Some(bounds),
                 window_min_size: Some(size(px(520.), px(410.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Qterm GPUI".into()),
+                    title: Some(APP_TITLE.into()),
                     appears_transparent: cfg!(any(windows, target_os = "macos")),
                     traffic_light_position: Some(point(
                         px(design::size::MAC_TRAFFIC_LIGHT_LEFT),
@@ -131,6 +143,8 @@ fn run() -> anyhow::Result<()> {
             };
             let opening = cx.open_window(options, move |window, cx| {
                 cx.new(|cx| {
+                    #[cfg(all(qterm_dev, target_os = "linux"))]
+                    platform::window::dev_icon::install(window);
                     let view = Workbench::new(host, smoke, high_contrast, window, cx);
                     if smoke {
                         smoke::run(window.window_handle(), cx);
@@ -151,7 +165,7 @@ fn run() -> anyhow::Result<()> {
         if started.get() {
             std::panic::resume_unwind(cause);
         }
-        anyhow::bail!("图形环境初始化失败，请检查显卡驱动和图形会话。原有配置仍可由旧版打开。");
+        anyhow::bail!("图形环境初始化失败，请检查显卡驱动并在图形桌面中重试。");
     }
     // Let in-flight connections finish before shutting down the executor.
     // Retained remote sessions are independent of this local PTY manager.

@@ -7,7 +7,7 @@ import { EditorView } from "@codemirror/view";
 import type { EditorLanguage } from "../../editor/editorLanguage";
 import { useEditorLanguage } from "../../editor/useEditorLanguage";
 import { CodeEditor } from "../../files/CodeEditor";
-import type { GitConflictVersion } from "../../lib/tauri/git";
+import type { GitConflictVersion } from "@qterm/services/git";
 import { currentGitFontSize, subscribeGitFontSize } from "../gitFontSize";
 import { gitDiffFont } from "./gitDiffFont";
 

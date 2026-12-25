@@ -1,10 +1,8 @@
-import type * as Desktop from "../../lib/tauri/notifications";
-
 let enabled = false;
 let showBody = false;
-export const getNotificationSettings: typeof Desktop.getNotificationSettings = async () => enabled;
-export const updateNotificationSettings: typeof Desktop.updateNotificationSettings = async value => { enabled = value; };
-export const getNotificationBodySettings: typeof Desktop.getNotificationBodySettings = async () => showBody;
-export const updateNotificationBodySettings: typeof Desktop.updateNotificationBodySettings = async value => { showBody = value; };
+export const getNotificationSettings = async () => enabled;
+export const updateNotificationSettings = async (value: boolean) => { enabled = value; };
+export const getNotificationBodySettings = async () => showBody;
+export const updateNotificationBodySettings = async (value: boolean) => { showBody = value; };
 /** Demo notifications remain in the workbench; never request system permission. */
-export const sendTerminalNotification: typeof Desktop.sendTerminalNotification = async () => undefined;
+export const sendTerminalNotification: (source: string, body: string) => Promise<void> = async () => undefined;

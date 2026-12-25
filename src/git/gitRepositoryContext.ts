@@ -1,4 +1,4 @@
-import type { GitSnapshot, GitSubmodule, GitSubmoduleIssue } from "../lib/tauri/git";
+import type { GitSnapshot, GitSubmodule, GitSubmoduleIssue } from "@qterm/services/git";
 
 export interface GitRepositoryTreeNode {
   id: string;

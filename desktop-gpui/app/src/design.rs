@@ -67,6 +67,10 @@ pub mod size {
 
     pub const ROW: f32 = 26.;
     pub const ROW_DETAIL: f32 = 38.;
+    pub const CONNECTION_GROUP: f32 = 27.;
+    pub const CONNECTION_GROUP_GAP: f32 = 5.;
+    pub const CONNECTION_ROW: f32 = 31.;
+    pub const CONNECTION_EMPTY: f32 = 20.;
     pub const MENU_ROW: f32 = 24.;
     pub const MENU_ROW_DETAIL: f32 = 34.;
     pub const MENU_HEADER: f32 = 24.;
@@ -78,6 +82,8 @@ pub mod size {
     pub const GUIDE_HEIGHT: f32 = 182.;
     pub const DIALOG_HEADER: f32 = 52.;
     pub const DIALOG_FOOTER: f32 = 48.;
+    /// Three readable lines, vertical padding and the constant one-pixel border.
+    pub const READ_ONLY_TEXT_MIN: f32 = super::Type::BODY_SM.line * 3. + 2. * super::space::MD + 2.;
     /// Reserved single line for validation or status text under forms.
     pub const FEEDBACK_LINE: f32 = 16.;
     pub const TOOLTIP_MAX_WIDTH: f32 = 320.;

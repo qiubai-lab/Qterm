@@ -2,9 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TransferEvent } from "../lib/tauri/transfers";
+import type { TransferEvent } from "@qterm/services/transfers";
 
-const { listLocalDirectory, listLocalRoots, listRemoteDirectory, readTextFile, readBinaryFile, writeTextFile, writeClipboardText, copyImageUrlToClipboard, copyFile, createEntry, renameEntry, deleteEntry, selectDownloadDirectory, selectDownloadPath, selectUploadFiles, selectUploadFolder, downloadDirectory, downloadFile, uploadDroppedEntries, uploadSelectedEntries, cancelTransfer, dragDrop } = vi.hoisted(() => ({
+const { listLocalDirectory, listLocalRoots, listRemoteDirectory, readTextFile, readBinaryFile, writeTextFile, writeClipboardText, copyImageUrlToClipboard, copyFile, createEntry, renameEntry, deleteEntry, selectDownloadDirectory, selectDownloadPath, selectUploadFiles, selectUploadFolder, downloadDirectory, downloadFile, uploadSelectedEntries, cancelTransfer } = vi.hoisted(() => ({
   listLocalDirectory: vi.fn(),
   listLocalRoots: vi.fn(),
   listRemoteDirectory: vi.fn(),
@@ -23,17 +23,14 @@ const { listLocalDirectory, listLocalRoots, listRemoteDirectory, readTextFile, r
   selectUploadFolder: vi.fn(),
   downloadDirectory: vi.fn(),
   downloadFile: vi.fn(),
-  uploadDroppedEntries: vi.fn(),
   uploadSelectedEntries: vi.fn(),
   cancelTransfer: vi.fn(),
-  dragDrop: { handler: null as null | ((event: { payload: Record<string, unknown> }) => void) },
 }));
 
-vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: vi.fn(async (handler) => { dragDrop.handler = handler; return () => { dragDrop.handler = null; }; }) }) }));
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: writeClipboardText }));
-vi.mock("../lib/tauri/clipboard", () => ({ copyImageUrlToClipboard }));
-vi.mock("../lib/tauri/files", () => ({ listLocalDirectory, listLocalRoots, listRemoteDirectory, readTextFile, readBinaryFile, writeTextFile, copyFile, createEntry, renameEntry, deleteEntry }));
-vi.mock("../lib/tauri/transfers", () => ({ selectDownloadDirectory, selectDownloadPath, selectUploadFiles, selectUploadFolder, downloadDirectory, downloadFile, uploadDroppedEntries, uploadSelectedEntries, cancelTransfer }));
+vi.mock("@qterm/services/textClipboard", () => ({ writeText: writeClipboardText }));
+vi.mock("@qterm/services/clipboard", () => ({ copyImageUrlToClipboard }));
+vi.mock("@qterm/services/files", () => ({ listLocalDirectory, listLocalRoots, listRemoteDirectory, readTextFile, readBinaryFile, writeTextFile, copyFile, createEntry, renameEntry, deleteEntry }));
+vi.mock("@qterm/services/transfers", () => ({ selectDownloadDirectory, selectDownloadPath, selectUploadFiles, selectUploadFolder, downloadDirectory, downloadFile, uploadSelectedEntries, cancelTransfer }));
 vi.mock("./CodeEditor", () => ({ CodeEditor: ({ value, readOnly, onChange, onSave }: { value: string; readOnly?: boolean; onChange: (value: string) => void; onSave: () => void }) => <textarea aria-label={readOnly ? "文件只读预览" : "文件编辑器"} readOnly={readOnly} value={value} onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => { if (!readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); onSave(); } }}/>}));
 vi.mock("./MarkdownPreview", () => ({ MarkdownPreview: ({ content }: { content: string }) => <h1>{content.replace(/^#\s*/, "")}</h1> }));
 
@@ -50,8 +47,7 @@ describe("FileBrowserPane", () => {
     listLocalRoots.mockReset();
     listRemoteDirectory.mockReset();
     readTextFile.mockReset(); readBinaryFile.mockReset(); writeTextFile.mockReset(); writeClipboardText.mockReset(); copyImageUrlToClipboard.mockReset(); copyFile.mockReset(); createEntry.mockReset(); renameEntry.mockReset(); deleteEntry.mockReset();
-    selectDownloadDirectory.mockReset(); selectDownloadPath.mockReset(); selectUploadFiles.mockReset(); selectUploadFolder.mockReset(); downloadDirectory.mockReset(); downloadFile.mockReset(); uploadDroppedEntries.mockReset(); uploadSelectedEntries.mockReset(); cancelTransfer.mockReset();
-    dragDrop.handler = null;
+    selectDownloadDirectory.mockReset(); selectDownloadPath.mockReset(); selectUploadFiles.mockReset(); selectUploadFolder.mockReset(); downloadDirectory.mockReset(); downloadFile.mockReset(); uploadSelectedEntries.mockReset(); cancelTransfer.mockReset();
   });
 
   it("lists a local directory and opens child folders", async () => {
@@ -948,30 +944,6 @@ describe("FileBrowserPane", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "删除文件夹？" })).getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(deleteEntry).toHaveBeenCalledWith(null, entry.path));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "删除文件夹？" })).not.toBeInTheDocument());
-  });
-
-  it.each(["dialog", "inactive workspace"])("uploads to the current path and ignores drops blocked by %s", async (blocker) => {
-    const runtime = { ...localRuntime, kind: "sftp" as const, sessionId: "session-1" };
-    listRemoteDirectory.mockResolvedValue({ path: "/srv", entries: [] });
-    uploadDroppedEntries.mockResolvedValue("transfer-drop");
-    const view = render(<FileBrowserPane initialPath="/srv" runtime={runtime} onPathChange={vi.fn()}/>);
-    await waitFor(() => expect(dragDrop.handler).toBeTypeOf("function"));
-    const content = view.container.querySelector(".file-browser-content")!;
-    vi.spyOn(content, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 500, bottom: 400, width: 500, height: 400, x: 0, y: 0, toJSON: () => ({}) });
-
-    act(() => dragDrop.handler?.({ payload: { type: "enter", paths: ["C:/drop/a.txt"], position: { x: 100, y: 100 } } }));
-    const overlay = view.container.querySelector<HTMLElement>(".file-upload-drop-overlay")!;
-    expect(within(overlay).getByText("上传到当前目录")).toBeInTheDocument();
-    expect(within(overlay).getByText("/srv")).toBeInTheDocument();
-    act(() => dragDrop.handler?.({ payload: { type: "drop", paths: ["C:/drop/a.txt"], position: { x: 100, y: 100 } } }));
-    await waitFor(() => expect(uploadDroppedEntries).toHaveBeenCalledWith("session-1", ["C:/drop/a.txt"], "/srv", expect.any(Function)));
-    expect(view.container.querySelector(".file-upload-drop-overlay")).not.toBeInTheDocument();
-
-    uploadDroppedEntries.mockClear();
-    view.container.classList.toggle("dialog-scrim", blocker === "dialog");
-    view.container.setAttribute("aria-hidden", String(blocker === "inactive workspace"));
-    act(() => dragDrop.handler?.({ payload: { type: "drop", paths: ["C:/drop/key"], position: { x: 100, y: 100 } } }));
-    expect(uploadDroppedEntries).not.toHaveBeenCalled();
   });
 
   it("shows an upload action only for remote files and exposes both native picker choices", async () => {

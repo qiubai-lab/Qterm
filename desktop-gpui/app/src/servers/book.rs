@@ -1,4 +1,4 @@
-//! Saved Qterm Server management actions backing the Tauri-faithful `ServerManager` dialog.
+//! Saved Qterm Server management actions backing the `ServerManager` dialog.
 use super::manager::ServerManager;
 use crate::{dialogs::Dialog, workbench::Workbench};
 use gpui::Context;

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GitChange, GitConflictDetail, GitSnapshot } from "../lib/tauri/git";
+import type { GitChange, GitConflictDetail, GitSnapshot } from "@qterm/services/git";
 import { GitConflictResolver } from "./GitConflictResolver";
 
 const resultEditorFocus = vi.hoisted(() => vi.fn());

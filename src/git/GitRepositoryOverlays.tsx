@@ -7,7 +7,7 @@ import { Icon } from "../components/Icon";
 import { RequiredFieldLabel } from "../components/RequiredFieldLabel";
 import { OverlayScrollArea } from "../components/scrollbars/OverlayScrollArea";
 import { DialogActionStatus, DialogFrame } from "../components/dialogs/DialogFrame";
-import type { GitBranch, GitCommit, GitSnapshot } from "../lib/tauri/git";
+import type { GitBranch, GitCommit, GitSnapshot } from "@qterm/services/git";
 import { GitRemoteConfigurationHint } from "./GitRemoteConfigurationHint";
 import { gitSubmoduleUnavailableReason, type GitRepositoryTreeNode } from "./gitRepositoryContext";
 import {

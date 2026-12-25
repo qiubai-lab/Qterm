@@ -1,4 +1,4 @@
-import type { GitSnapshot, GitChangeDiff, GitConflictVersion, RemoteGitAction } from "../lib/tauri/git";
+import type { GitSnapshot, GitChangeDiff, GitConflictVersion, RemoteGitAction } from "@qterm/services/git";
 import { getDemoProject, type DemoTarget } from "./demoProject";
 import { DEMO_HOME } from "./fixtures";
 

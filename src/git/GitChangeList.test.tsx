@@ -2,7 +2,7 @@ import { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GitChange } from "../lib/tauri/git";
+import type { GitChange } from "@qterm/services/git";
 import { GitChangeList } from "./GitChangeList";
 import { GIT_CHANGE_ROW_HEIGHT, GIT_CHANGE_VIRTUAL_THRESHOLD } from "./gitChangeListModel";
 import { commitGitFontSize } from "./gitFontSize";

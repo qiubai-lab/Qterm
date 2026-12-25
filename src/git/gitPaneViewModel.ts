@@ -1,4 +1,4 @@
-import type { GitChange } from "../lib/tauri/git";
+import type { GitChange } from "@qterm/services/git";
 import { gitRepositoryHistoryEntryKey } from "../workspace/gitRepositoryHistory";
 import type { GitTarget } from "../workspace/model";
 import type { GitCommitContextMenu, GitRepositoryOverlay, GitRepositoryOverlayKind, GitRepositorySubmenu } from "./gitPaneTypes";

@@ -6,9 +6,5 @@
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true
   },
-  "include": [
-    "vite.config.ts",
-    "vite.site.config.ts",
-    "vitest.remote.config.ts"
-  ]
+  "include": ["vite.site.config.ts"]
 }

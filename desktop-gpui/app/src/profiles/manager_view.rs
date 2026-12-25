@@ -1,9 +1,10 @@
-//! Tauri-faithful Connection Manager shell: DialogFrame wide header, 210px sidebar,
+//! Connection Manager shell: DialogFrame wide header, 210px sidebar,
 //! GPUI spring-animated 3-tab bar with dot indicators, and status-slot footer.
 use super::manager::{ConnectionEditor, EditorTab};
 use crate::{
+    design::space,
     dialogs::Dialog,
-    ui::{ButtonTone, action_button, icon, tool},
+    ui::{ButtonTone, action_button, icon, tool, transition},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -311,7 +312,7 @@ impl Workbench {
             .border_color(rgb(t.border))
             .child(tab_track);
 
-        let animated_body = ed.pages.pages(
+        let mut animated_body = ed.pages.pages(
             ed.tab,
             point(ed.tab_dir, 0.),
             cx.reduce_motion(),
@@ -325,6 +326,16 @@ impl Workbench {
                 body.into_any_element()
             },
         );
+        // Keep a single live form. A departing profile must never retain a
+        // second set of focusable fields or publish a stale IME caret.
+        if let Some((direction, entry)) = &ed.profile_entry
+            && let Some(mut frame) = entry.frame(true, transition::PAGE, cx.reduce_motion())
+            && frame.moving
+        {
+            let offset = direction * space::MD * (1. - frame.opacity);
+            frame.opacity = 0.4 + 0.6 * frame.opacity;
+            animated_body = frame.apply(animated_body.top(px(offset)));
+        }
         let scroll = div()
             .id("conn-editor-scroll")
             .flex_1()

@@ -2,7 +2,7 @@ import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
 import { Icon } from "../components/Icon";
 import { isElementOverflowing, useThemedTooltip } from "../components/useThemedTooltip";
-import type { FileEntry } from "../lib/tauri/files";
+import type { FileEntry } from "@qterm/services/files";
 import { FILE_LIST_PADDING, FILE_VIRTUALIZATION_THRESHOLD, formatPermissions, formatSize, type SortKey, type SortState, type VirtualRange } from "./fileBrowserModel";
 
 export function FileSortHeader({ label, sortKey, sort, className, onChange }: { label: string; sortKey: SortKey; sort: SortState; className?: string; onChange: (key: SortKey) => void }) {

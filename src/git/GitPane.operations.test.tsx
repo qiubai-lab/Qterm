@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { GitSnapshot } from "../lib/tauri/git";
+import type { GitSnapshot } from "@qterm/services/git";
 import { api, deferred, setupGitPaneTests, snapshot } from "./GitPane.testHarness";
 import { GitPane } from "./GitPane";
 

@@ -6,12 +6,12 @@ import { GitRepositoryPickerDialog } from "./GitRepositoryPickerDialog";
 
 const api = vi.hoisted(() => ({ list: vi.fn(), listLocal: vi.fn(), listRoots: vi.fn() }));
 
-vi.mock("../lib/tauri/git", () => ({
+vi.mock("@qterm/services/git", () => ({
   listRemoteGitDirectory: api.list,
   gitError: (error: unknown) => error as { code: string; message: string },
 }));
 
-vi.mock("../lib/tauri/files", () => ({
+vi.mock("@qterm/services/files", () => ({
   listLocalDirectory: api.listLocal,
   listLocalRoots: api.listRoots,
 }));

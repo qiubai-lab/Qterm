@@ -17,6 +17,49 @@ fn input(name: &str) -> ProfileInput {
         jump_profile_ids: Vec::new(),
     }
 }
+
+#[tokio::test]
+async fn development_and_preview_have_independent_data_locks_and_locations() {
+    let home = tempfile::tempdir().unwrap();
+    let start = |profile: DesktopProfile| profile.open_in(home.path(), Handle::current());
+    let dev = || start(DesktopProfile::DEVELOPMENT);
+    let preview = || start(DesktopProfile::PREVIEW);
+    let installed = preview().unwrap();
+    installed.profiles.create(input("Installed")).unwrap();
+    let development = dev().unwrap();
+    let root = dunce::canonicalize(home.path()).unwrap();
+    assert_eq!(installed.root, root.join(".qterm-gpui"));
+    assert_eq!(development.root, root.join(".qterm-gpui-dev"));
+    assert!(development.profiles.list().unwrap().is_empty());
+    development.profiles.create(input("Dev")).unwrap();
+    assert!(dev().is_err());
+    assert!(preview().is_err());
+    assert!(development.change_location(&installed.root).is_err());
+
+    let other = home.path().join("other");
+    fs::create_dir(&other).unwrap();
+    development.change_location(&other).unwrap();
+    let dev_locator = home.path().join(".qterm-location.gpui.dev.json");
+    let preview_locator = home.path().join(".qterm-location.gpui.json");
+    assert!(dev_locator.is_file());
+    assert!(!preview_locator.exists());
+    assert_eq!(installed.next_directory().unwrap(), installed.root);
+    drop(development);
+    drop(installed);
+    let installed = preview().unwrap();
+    let profiles = installed.profiles.list().unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].name(), "Installed");
+    drop(installed);
+
+    // A broken preview locator must neither affect dev nor trigger a fallback.
+    fs::write(&preview_locator, b"broken").unwrap();
+    let development = dev().unwrap();
+    assert_eq!(development.root, dunce::canonicalize(other).unwrap());
+    assert!(preview().is_err());
+    assert_eq!(fs::read(preview_locator).unwrap(), b"broken");
+}
+
 #[tokio::test]
 async fn locator_is_independent_and_switches_only_after_restart() {
     let root = tempfile::tempdir().unwrap();
