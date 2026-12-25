@@ -27,7 +27,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, ChildStdout, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -81,8 +81,24 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
-        drop(self.process.stdin.take());
+        // Don't rely on EOF from every inherited handle. A blocking wait in
+        // Drop would also prevent the async test timeout from taking effect.
+        if let Some(mut stdin) = self.process.stdin.take() {
+            let _ = writeln!(stdin, "stop");
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            match self.process.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.process.kill();
         let _ = self.process.wait();
+        if !std::thread::panicking() {
+            panic!("SSH fixture did not stop within 10 seconds");
+        }
     }
 }
 async fn settle(session: &Session, trust: bool, expected: usize) {

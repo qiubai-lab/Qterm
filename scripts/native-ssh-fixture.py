@@ -96,6 +96,9 @@ if __name__ == "__main__":
         (root / "readme.txt").write_text("loopback", encoding="utf-8")
         # Selector sockets avoid spurious Proactor callback errors when
         # the SSH client deliberately rejects a host key and closes the TCP stream.
-        if sys.platform == "win32" and sys.version_info < (3, 12):
-            asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-        asyncio.run(serve(root))
+        if sys.platform == "win32" and sys.version_info >= (3, 12):
+            asyncio.run(serve(root), loop_factory=asyncio.SelectorEventLoop)
+        else:
+            if sys.platform == "win32":
+                asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+            asyncio.run(serve(root))

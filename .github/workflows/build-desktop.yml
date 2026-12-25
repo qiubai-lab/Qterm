@@ -123,6 +123,7 @@ jobs:
           cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1
       - name: Test remote sessions
         if: env.FULL_CHECKS == 'true'
+        timeout-minutes: 15
         run: |
           python -m pip install asyncssh==2.25.0 psutil==7.0.0 websockets==13.1
           if [[ "$RUNNER_OS" == Windows ]]; then python scripts/test-server-screen-recovery.py; fi
