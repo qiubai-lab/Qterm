@@ -22,8 +22,12 @@ on:
     paths: *desktop_paths
   workflow_dispatch:
     inputs:
+      full_checks:
+        description: Also run Rust checks, API integration and migration tests
+        type: boolean
+        default: false
       desktop_smoke:
-        description: Run window checks on graphics-capable runners
+        description: Run full checks plus native window tests on graphics-capable runners
         type: boolean
         default: false
 
@@ -31,8 +35,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_type == 'branch' && github.event_name == 'push' }}
+  group: desktop-${{ github.event_name }}-${{ github.ref }}-${{ inputs.full_checks || inputs.desktop_smoke }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 
 jobs:
   audit:
@@ -78,12 +82,13 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUST_TEST_THREADS: "2"
+      FULL_CHECKS: ${{ github.event_name != 'workflow_dispatch' || inputs.full_checks || inputs.desktop_smoke }}
       PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.platform == 'windows-x64' && github.event_name == 'workflow_dispatch' && '0' || '1' }}
+          fetch-depth: ${{ runner.os == 'Windows' && (inputs.full_checks || inputs.desktop_smoke) && '0' || '1' }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -104,21 +109,27 @@ jobs:
             crates
           key: gpui-${{ matrix.platform }}
       - name: Format, lint and test GPUI
+        if: env.FULL_CHECKS == 'true'
         working-directory: desktop-gpui
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
           cargo test --locked --workspace --all-targets --all-features
-      - name: Test native API client and remote sessions
+      - name: Build test server and verify native API client
+        if: env.FULL_CHECKS == 'true'
+        working-directory: crates
+        run: |
+          cargo build --locked -p qterm-server
+          cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1
+      - name: Test remote sessions
+        if: env.FULL_CHECKS == 'true'
         run: |
           python -m pip install asyncssh==2.25.0 psutil==7.0.0 websockets==13.1
-          (cd crates && cargo build --locked -p qterm-server &&
-            cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1)
           if [[ "$RUNNER_OS" == Windows ]]; then python scripts/test-server-screen-recovery.py; fi
           cd desktop-gpui
           cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
       - name: Verify legacy configuration migration
-        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        if: github.event_name == 'workflow_dispatch' && env.FULL_CHECKS == 'true' && runner.os == 'Windows'
         run: python scripts/test-gpui-migration.py
       - name: Check Windows clipboard and save dialog
         if: inputs.desktop_smoke && runner.os == 'Windows'

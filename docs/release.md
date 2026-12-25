@@ -22,8 +22,8 @@ gh run list --branch "$branch" --event workflow_dispatch --limit 5
 gh run watch RUN_ID --exit-status
 ```
 
-- 桌面手动运行会执行检查、打包、解包校验和安装测试。在运行页的 Artifacts 下载 `qterm-gpui-<平台>-<提交 SHA>`，保留 14 天。手动运行不会创建 Release，即使选中标签也一样。
-- 需要真实窗口验证时，在有图形会话的机器上开启 `desktop_smoke`。Windows 还会检查剪贴板、保存对话框和可用时的 Microsoft Edit。常规手动运行也会在 Windows 用历史版本验证配置迁移。
+- 桌面手动运行默认执行依赖审计、打包、解包校验和安装测试，跳过调试构建和服务端集成测试。在运行页的 Artifacts 下载 `qterm-gpui-<平台>-<提交 SHA>`，保留 14 天。手动运行不会创建 Release，即使选中标签也一样。
+- 勾选 `full_checks` 会加跑完整 Rust 检查、API 和远程会话测试，以及 Windows 旧配置迁移。命令行可加 `-f full_checks=true`。在有图形会话的机器上开启 `desktop_smoke` 会执行完整检查并验证真实窗口，Windows 还会检查剪贴板、保存对话框和可用时的 Microsoft Edit。
 - 服务端手动运行会构建并验收镜像，默认不推送。在非 `main` 分支上，即使勾选 `publish_image`，也会跳过 GHCR 登录与推送。
 
 ## 自动触发范围

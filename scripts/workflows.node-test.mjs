@@ -17,9 +17,11 @@ test("only GPUI produces desktop bundles", async () => {
     }
   }
   const { jobs: { build, release } } = await workflow("build-desktop.yml");
+  assert.match(build.env.FULL_CHECKS, /github.event_name != 'workflow_dispatch' \|\| inputs.full_checks/);
   assert.deepEqual(build.strategy.matrix.include.map(({ platform }) => platform).sort(),
     ["macos-arm64", "windows-x64"]);
   const pack = build.steps.find(({ run }) => run?.includes("scripts/package-gpui.py"));
+  assert.equal(pack.if, "env.PACKAGE == 'true'");
   assert.match(pack.run, /--msi/);
   const upload = build.steps.find(({ uses }) => uses?.startsWith("actions\/upload-artifact@"));
   assert.match(upload.with.path, /desktop-gpui\/target\/candidates\/Qterm-GPUI-/);
