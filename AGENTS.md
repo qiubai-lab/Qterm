@@ -1,29 +1,51 @@
 # Repository Guidelines
 
+## Desktop Direction
+
+**GPUI is the default for desktop development. The legacy Tauri client will be retired soon.** Start desktop features, UI fixes, and regression tests in `desktop-gpui/`. Reserve Tauri changes for explicit legacy requests, compatibility, and migration work.
+
 ## Project Structure & Module Organization
 
-The React/TypeScript frontend lives in `src/`. Feature code is grouped by domain: `workspace/` manages layouts and workspace state, `terminal/` owns terminal UI, `components/` contains shared views and dialogs, and `lib/tauri/` wraps backend IPC. Keep frontend tests beside the code they cover as `*.test.ts` or `*.test.tsx`; shared test setup is in `src/test/`.
-
-The Tauri/Rust backend is under `src-tauri/src/`. Preserve its layering: `domain/` holds business rules, `application/` orchestrates use cases, `ports/` defines interfaces, `infrastructure/` implements SSH and persistence, and `commands/` exposes Tauri APIs. Project specifications are in `docs/qb-spec/`.
+- `desktop-gpui/app/src/` owns the native UI. Start with `main.rs` and `platform/` for window behavior, `chrome.rs` for the title bar, `workspace/` for layouts and tabs, and `terminal/` for terminal rendering and input.
+- `desktop-gpui/runtime/src/` manages sessions, transport, files, Git, accounts, and configuration. `desktop-gpui/clipboard/` and `desktop-gpui/xim/` contain platform adapters.
+- `crates/` is a separate Cargo workspace. In `qterm-core/`, keep business rules in `domain/`, use cases in `application/`, interfaces in `ports/`, and SSH and persistence adapters in `infrastructure/`. The other crates provide the terminal engine, shared protocol, API client, and server.
+- `site/` contains the website. `src/` contains the React/TypeScript UI shared by the browser demo and legacy client. `src-tauri/src/` contains the legacy desktop integration.
 
 ## Build, Test, and Development Commands
 
-- `pnpm install --frozen-lockfile` installs the pinned Node dependencies (Node 22, pnpm 11.0.8).
-- `pnpm tauri dev` runs the complete desktop app; `pnpm dev` runs only the browser UI without working Tauri IPC.
-- `pnpm check` runs ESLint, Vitest, TypeScript checking, and the Vite production build.
-- `pnpm test:watch` runs frontend tests interactively.
-- From `src-tauri/`, run `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-targets --all-features`.
-- `pnpm tauri build` creates a release bundle. Run it only for releases or changes affecting native dependencies, Tauri configuration, or packaging. Pushing a `v*` tag builds desktop bundles for macOS/Windows/Linux and publishes them to a GitHub Release via `.github/workflows/build-desktop.yml`; see `docs/release.md` for the full release procedure.
+From the repository root, run `mise run dev-gpui` to start the native client or `mise run dev-gpui -- --smoke` for a window smoke test. See [Development](docs/DEVELOPMENT.md) and the [GPUI README](desktop-gpui/README.md) for setup and platform requirements.
+
+With Make and a POSIX shell, use `make dev-gpui`, `make check-gpui`, and `make package-gpui ARGS=--verify-window`. The unqualified `make dev`, `make check`, and `make package` targets still use the legacy workflow.
+
+Run direct Cargo commands **from `desktop-gpui/`**, including in Windows PowerShell. This lets rustup select the desktop toolchain pinned in `desktop-gpui/rust-toolchain.toml`. The root and `crates/` use a different Rust version. Native builds and tests require no Node.js dependencies.
+
+| Task | Command |
+| --- | --- |
+| Run the desktop client | `cargo run --locked -p qterm-desktop` |
+| Build the desktop executable | `cargo build --locked -p qterm-desktop` |
+| Run a window smoke test with a temporary profile | `cargo run --locked -p qterm-desktop -- --smoke` |
+| Run desktop UI unit tests | `cargo test --locked -p qterm-desktop --bin qterm-desktop` |
+| Check formatting | `cargo fmt --all -- --check` |
+| Lint the desktop workspace | `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` |
+| Test the desktop workspace | `cargo test --locked --workspace --all-targets --all-features` |
+
+For packaging, run `python scripts/package-gpui.py --verify-window` from the repository root. Add `--msi` on Windows for an installer with WiX 3. The [GPUI workflow](.github/workflows/gpui.yml) produces candidate artifacts on manual dispatch without publishing a release.
 
 ## Coding Style & Naming Conventions
 
-Follow `.editorconfig`: UTF-8, LF endings, final newline, two-space indentation; Rust uses four spaces. ESLint enforces recommended TypeScript and React Hooks rules, while `rustfmt` formats Rust. Use `PascalCase` for React components and TypeScript types, `camelCase` for functions and variables, and `snake_case` for Rust modules and functions. Keep Tauri transport code thin; business rules belong in the domain or application layers.
+Follow `.editorconfig` with UTF-8, LF endings, a final newline, and two-space indentation except for four spaces in Rust. Use `rustfmt`, `PascalCase` for Rust types, and `snake_case` for modules and functions. Keep GPUI rendering and interaction in the app, runtime orchestration in the runtime crate, and reusable business rules in the shared crates.
+
+For React and TypeScript, follow the existing ESLint and Hooks rules. Use `PascalCase` for components and types and `camelCase` for functions and variables.
 
 ## Testing Guidelines
 
-Frontend tests use Vitest, jsdom, and Testing Library. Name tests after the module (`reducer.test.ts`) and test observable behavior, including failure and edge cases. Rust tests should live near their module; environment-dependent OpenSSH scenarios may remain `#[ignore]` and must document how to run them. Add regression coverage for changes to authentication, host-key handling, persistence, layouts, or transfers.
+Keep Rust unit tests beside their modules and integration tests in the relevant crate's `tests/` directory. Cover observable behavior, failure paths, and edge cases. Add regression coverage for authentication, host-key handling, persistence, layouts, and transfers. Document how to run environment-dependent `#[ignore]` tests.
 
-Match verification effort to risk. During development, run focused tests, lint, or type checking; use `pnpm check` before integration. Routine code and documentation edits do not require a desktop package build.
+Run focused checks during development. Before integrating GPUI changes, run `make check-gpui` or the formatting, lint, and workspace test commands above. For window and input changes, also run `--smoke` on a graphical desktop. Use `--config-dir <absolute-path>` with a disposable profile for manual testing. Never let GPUI and Tauri write to the same profile concurrently.
+
+For shared Rust changes, also run `make check-server` from the root or the equivalent Cargo checks from `crates/`. Routine code and documentation edits do not require a desktop package build.
+
+For React changes, use `pnpm install --frozen-lockfile` and `pnpm check` from the root. Keep Vitest tests alongside the code as `*.test.ts` or `*.test.tsx`. Shared jsdom and Testing Library setup lives in `src/test/`.
 
 ## Commit & Pull Request Guidelines
 
