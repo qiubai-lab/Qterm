@@ -204,10 +204,30 @@ impl Render for Workbench {
             );
         }
         let stage = if self.env.locked {
+            self.focus_ring.cancel();
+            self.stage_motion.cancel();
             self.lock_overlay(cx)
         } else {
+            let now = std::time::Instant::now();
+            crate::workspace::stage::StageMotion::sync_from_workbench(
+                self,
+                cx.reduce_motion(),
+                now,
+            );
+            self.focus_ring.sync(
+                self.env.id,
+                &self.env.doc.active_workspace_id,
+                self.env.active(),
+                cx.reduce_motion()
+                    || self.divider.is_some()
+                    || cx.has_active_drag()
+                    || self.stage_motion.is_animating(),
+                now,
+            );
             let node = model::current(&self.env.doc).layout.clone();
             let layout = self.layout(&node, window, cx);
+            let layout = self.focus_ring.wrap(layout, self.env.active(), t, cx);
+            let layout = self.stage_motion.wrap(layout, cx);
             div()
                 .flex_1()
                 .min_w_0()
@@ -289,7 +309,7 @@ impl Render for Workbench {
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
-                    let caret = view.read(cx).caret;
+                    let caret = view.read(cx).tab_ui.caret().or(view.read(cx).caret);
                     window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
                     if refresh_input
                         || (caret.is_some()

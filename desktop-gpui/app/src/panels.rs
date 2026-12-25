@@ -24,6 +24,7 @@ pub struct ToolState {
     pub error: Option<String>,
     pub files: files::Files,
     pub git: git::Git,
+    pub network_editor: network::Editor,
     pub network: Option<qterm_runtime::tools::network::Rules>,
 }
 
@@ -33,6 +34,7 @@ impl Environment {
             t.running = None;
             t.git.pause();
             t.network = None;
+            t.network_editor = Default::default();
             t.initialized = false;
             t.files.paused();
         }
@@ -56,7 +58,7 @@ impl Environment {
     }
 }
 
-fn binding(node: &LayoutNode) -> (Option<String>, Option<String>) {
+pub(crate) fn binding(node: &LayoutNode) -> (Option<String>, Option<String>) {
     match node {
         LayoutNode::Terminal {
             profile_id,
@@ -105,13 +107,36 @@ impl Workbench {
             self.servers(cx);
             return;
         }
-        let (profile_id, cwd) = binding(model::block(&self.env.doc));
+        let anchor = model::block(&self.env.doc);
+        let (profile_id, cwd) = match anchor {
+            LayoutNode::Terminal { profile_id, .. } => {
+                (profile_id.clone(), self.current_directory())
+            }
+            LayoutNode::Git { .. } if name != "git" => (None, None),
+            _ => binding(anchor),
+        };
+        self.open_tool_at(name, profile_id, cwd, cx);
+    }
+
+    pub(crate) fn open_tool_at(
+        &mut self,
+        name: &str,
+        profile_id: Option<String>,
+        cwd: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let block_id = model::id("block");
         let node = match name {
             "files" => LayoutNode::Files {
                 block_id,
-                profile_id,
-                path: cwd.unwrap_or_else(|| "~".into()),
+                profile_id: profile_id.clone(),
+                path: cwd.unwrap_or_else(|| {
+                    if profile_id.is_some() {
+                        ".".into()
+                    } else {
+                        "~".into()
+                    }
+                }),
             },
             "git" => LayoutNode::Git {
                 block_id,
@@ -130,7 +155,38 @@ impl Workbench {
             },
             _ => return,
         };
-        self.change(Action::Split(node, SplitDirection::Horizontal), cx);
+        self.split_with_auth(node, SplitDirection::Horizontal, cx);
+    }
+
+    pub(crate) fn split_with_auth(
+        &mut self,
+        node: LayoutNode,
+        direction: SplitDirection,
+        cx: &mut Context<Self>,
+    ) {
+        let (profile, directory) = binding(&node);
+        let terminal = matches!(node, LayoutNode::Terminal { .. });
+        let id = model::key(&node).to_owned();
+        self.with_auth(profile, cx, move |v, profile, auth, cx| {
+            v.change(Action::Split(node, direction), cx);
+            if v.env.active() != id || auth.is_none() {
+                return;
+            }
+            if terminal {
+                if let Some(profile_id) = profile {
+                    v.reconnect(
+                        Target::Ssh {
+                            profile_id,
+                            auth,
+                            directory,
+                        },
+                        cx,
+                    );
+                }
+            } else {
+                v.start_tool(&id, auth, cx);
+            }
+        });
     }
 
     fn start_tool(&mut self, id: &str, auth: Option<AuthRequest>, cx: &mut Context<Self>) {
@@ -244,13 +300,14 @@ impl Workbench {
             label.to_owned()
         };
         let choose = id.to_owned();
+        let choose_title = choose.clone();
         let close = id.to_owned();
         let refresh = id.to_owned();
         let focus = id.to_owned();
         let head = div()
             .flex()
             .items_center()
-            .h(px(29.))
+            .h(px(crate::design::HEADER_HEIGHT))
             .flex_shrink_0()
             .gap_2()
             .pl_2()
@@ -280,6 +337,10 @@ impl Workbench {
                         FontWeight::NORMAL
                     })
                     .text_color(rgb(if active { t.selection_marker } else { t.muted }))
+                    .cursor_pointer()
+                    .on_click(
+                        cx.listener(move |v, _, _, cx| v.tool_target(choose_title.clone(), cx)),
+                    )
                     .on_drag(self.drag(id, &title, false), |item, _, _, cx| {
                         cx.new(|_| item.clone())
                     })
@@ -303,9 +364,11 @@ impl Workbench {
                         .on_click(cx.listener(move |v, _, _, cx| v.refresh_tool(&refresh, cx))),
                 )
             })
-            .child(tool(format!("{id}-close"), "close", "", t, false).on_click(
-                cx.listener(move |v, _, _, cx| v.change(Action::Close(close.clone()), cx)),
-            ));
+            .child(
+                tool(format!("{id}-close"), "close", "", t, false)
+                    .on_click(cx.listener(move |v, _, _, cx| v.request_panel_close(&close, cx))),
+            );
+        let static_ring = active && !self.focus_ring.is_animating();
         let mut body = div()
             .id(SharedString::from(format!("panel-{id}")))
             .size_full()
@@ -314,14 +377,14 @@ impl Workbench {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .rounded(px(9.))
+            .rounded(px(crate::design::BLOCK_RADIUS))
             .border_1()
-            .border_color(rgb(if active {
+            .border_color(rgb(if static_ring {
                 t.block_border_active
             } else {
                 t.block_border
             }))
-            .when(active, |d| d.shadow(t.block_active_shadow()))
+            .when(static_ring, |d| d.shadow(t.block_active_shadow()))
             .bg(rgb(t.surface))
             .on_mouse_down(
                 MouseButton::Left,

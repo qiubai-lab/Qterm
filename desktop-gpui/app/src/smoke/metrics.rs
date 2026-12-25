@@ -275,7 +275,10 @@ async fn stress(view: &View, cx: &mut AsyncApp) -> Result<()> {
             }
             ensure!(ended, "shell failed to exit");
         }
-        view.update(cx, |v, cx| v.close_panel(cx))?;
+        // This benchmark measures termination after the test has authorized closing its own PTY.
+        view.update(cx, |v, cx| {
+            v.change(Action::Close(v.env.active().to_owned()), cx)
+        })?;
         ensure!(
             view.update(cx, |v, _| v.env.panes.len() == 1
                 && v.terminal().is_some_and(|s| s.generation == original))?,

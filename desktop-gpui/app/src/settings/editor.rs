@@ -1,0 +1,406 @@
+//! Pure state machine and validation rules for the redesigned Settings dialog.
+use super::Preferences;
+use crate::dialogs::Field;
+use gpui::ScrollHandle;
+use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySettings};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SettingsTab {
+    Appearance,
+    Security,
+    Advanced,
+    Notifications,
+    General,
+    About,
+}
+
+impl SettingsTab {
+    pub fn list(local: bool) -> Vec<Self> {
+        let mut tabs = vec![
+            Self::Appearance,
+            Self::Security,
+            Self::Advanced,
+            Self::Notifications,
+        ];
+        if local {
+            tabs.push(Self::General);
+        }
+        tabs.push(Self::About);
+        tabs
+    }
+
+    pub fn from_index(index: usize, local: bool) -> Self {
+        let tabs = Self::list(local);
+        tabs.get(index).copied().unwrap_or(Self::Appearance)
+    }
+
+    pub fn meta(self) -> (&'static str, &'static str, &'static str, &'static str) {
+        match self {
+            Self::Appearance => (
+                "eye",
+                "外观",
+                "外观与排版",
+                "选择工作台主题并微调各面板字号，主题与步进调整即时生效。",
+            ),
+            Self::Security => (
+                "lock",
+                "安全",
+                "设备安全与自动锁定",
+                "配置凭证库解锁有效期与工作区空闲自动锁定策略（60–86400 秒，留空关闭）。",
+            ),
+            Self::Advanced => (
+                "terminal",
+                "高级",
+                "终端协议与 Shell 集成",
+                "以下开关对后续新建的本地与 SSH 会话生效。",
+            ),
+            Self::Notifications => (
+                "bell",
+                "终端通知",
+                "终端通知与隐私",
+                "本设备全局生效，控制 BEL、OSC 9 与 OSC 777 的未读标记与系统提醒。",
+            ),
+            Self::General => (
+                "files",
+                "通用",
+                "配置目录与备份",
+                "GPUI 桌面端与旧版配置根默认隔离，支持独立备份与非破坏性配置合并。",
+            ),
+            Self::About => (
+                "help",
+                "关于",
+                "更新与关于",
+                "查看当前运行环境、协议兼容性与启动更新检测偏好。",
+            ),
+        }
+    }
+
+    pub fn group_label(self) -> &'static str {
+        match self {
+            Self::Appearance | Self::Security | Self::Advanced | Self::Notifications => "偏好设置",
+            Self::General | Self::About => "应用",
+        }
+    }
+}
+
+pub struct FontRowSpec {
+    pub label: &'static str,
+    pub range: &'static str,
+    pub max: u8,
+    pub default: u8,
+}
+
+pub const FONT_ROWS: [FontRowSpec; 3] = [
+    FontRowSpec {
+        label: "终端字号",
+        range: "10–32 px",
+        max: 32,
+        default: 13,
+    },
+    FontRowSpec {
+        label: "文件浏览器字号",
+        range: "10–20 px",
+        max: 20,
+        default: 11,
+    },
+    FontRowSpec {
+        label: "Git 面板字号",
+        range: "10–20 px",
+        max: 20,
+        default: 11,
+    },
+];
+
+pub const CREDENTIAL_PRESETS: [(&str, &str); 7] = [
+    ("关闭", ""),
+    ("5分", "300"),
+    ("15分", "900"),
+    ("30分", "1800"),
+    ("1小时", "3600"),
+    ("4小时", "14400"),
+    ("24小时", "86400"),
+];
+
+pub const TERMINAL_LOCK_PRESETS: [(&str, &str); 6] = [
+    ("关闭", ""),
+    ("5分", "300"),
+    ("15分", "900"),
+    ("30分", "1800"),
+    ("1小时", "3600"),
+    ("2小时", "7200"),
+];
+
+pub struct SettingsEditor {
+    pub local: bool,
+    pub tab: SettingsTab,
+    pub font_tab: usize,
+    pub prev_direction: f32,
+    pub transition_seq: u64,
+    pub theme: AppTheme,
+    /// Fields: 0..3 = terminal/files/git font sizes, 3..5 = credential/terminal lock seconds.
+    pub fields: Vec<Field>,
+    pub active_field: Option<usize>,
+    pub feedback: Option<(String, bool)>,
+    pub detail_scroll: ScrollHandle,
+}
+
+impl SettingsEditor {
+    pub fn new(prefs: Preferences, local: bool, tab: SettingsTab) -> Self {
+        let a = prefs.appearance;
+        let s = prefs.security;
+        let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
+        let fields = vec![
+            Field::new("终端字号", a.terminal_font_size.pixels().to_string(), false),
+            Field::new(
+                "文件浏览器字号",
+                a.file_browser_font_size.pixels().to_string(),
+                false,
+            ),
+            Field::new("Git 面板字号", a.git_font_size.pixels().to_string(), false),
+            Field::new(
+                "凭证库自动锁定（秒）",
+                fmt_opt(s.credential_auto_lock_after_seconds),
+                false,
+            ),
+            Field::new(
+                "工作区空闲锁定（秒）",
+                fmt_opt(s.terminal_auto_lock_after_seconds),
+                false,
+            ),
+        ];
+        Self {
+            local,
+            tab,
+            font_tab: 0,
+            prev_direction: 0.0,
+            transition_seq: 0,
+            theme: a.theme,
+            fields,
+            active_field: None,
+            feedback: None,
+            detail_scroll: Default::default(),
+        }
+    }
+
+    pub fn tabs(&self) -> Vec<SettingsTab> {
+        SettingsTab::list(self.local)
+    }
+
+    pub fn tab_index(&self) -> usize {
+        self.tabs().iter().position(|t| *t == self.tab).unwrap_or(0)
+    }
+
+    pub fn select_tab(&mut self, next: SettingsTab) {
+        if self.tab == next {
+            return;
+        }
+        let tabs = self.tabs();
+        let old_idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
+        let new_idx = tabs.iter().position(|t| *t == next).unwrap_or(0);
+        self.prev_direction = if new_idx >= old_idx { 1.0 } else { -1.0 };
+        self.transition_seq = self.transition_seq.wrapping_add(1);
+        self.tab = next;
+        self.active_field = None;
+        self.feedback = None;
+        self.detail_scroll.set_offset(Default::default());
+    }
+
+    pub fn step_tab(&mut self, delta: isize) {
+        let tabs = self.tabs();
+        let len = tabs.len() as isize;
+        let cur = self.tab_index() as isize;
+        let next = tabs[(cur + delta).rem_euclid(len) as usize];
+        self.select_tab(next);
+    }
+
+    pub fn select_font_tab(&mut self, index: usize) {
+        let next = index.min(FONT_ROWS.len().saturating_sub(1));
+        if self.font_tab != next {
+            self.font_tab = next;
+            self.active_field = None;
+            self.feedback = None;
+        }
+    }
+
+    pub fn tab_field_range(&self) -> std::ops::Range<usize> {
+        match self.tab {
+            SettingsTab::Appearance => self.font_tab..self.font_tab + 1,
+            SettingsTab::Security => 3..5,
+            _ => 0..0,
+        }
+    }
+
+    pub fn cycle_field(&mut self, reverse: bool) {
+        let range = self.tab_field_range();
+        if range.is_empty() {
+            self.active_field = None;
+            return;
+        }
+        let len = range.len();
+        let next_offset = match self.active_field {
+            Some(i) if range.contains(&i) => {
+                let offset = i - range.start;
+                if reverse {
+                    (offset + len - 1) % len
+                } else {
+                    (offset + 1) % len
+                }
+            }
+            _ => {
+                if reverse {
+                    len - 1
+                } else {
+                    0
+                }
+            }
+        };
+        self.active_field = Some(range.start + next_offset);
+    }
+
+    pub fn current_field_mut(&mut self) -> Option<&mut Field> {
+        let idx = self.active_field?;
+        if !self.tab_field_range().contains(&idx) {
+            return None;
+        }
+        self.fields.get_mut(idx)
+    }
+
+    pub fn set_field_value(&mut self, index: usize, value: &str) {
+        if let Some(field) = self.fields.get_mut(index) {
+            field.take();
+            field.insert(value);
+        }
+    }
+
+    pub fn step_font(&mut self, row: usize, delta: i16) -> Option<u8> {
+        let spec = FONT_ROWS.get(row)?;
+        let cur = self
+            .fields
+            .get(row)?
+            .value()
+            .trim()
+            .parse::<i16>()
+            .unwrap_or(i16::from(spec.default));
+        let next = (cur + delta).clamp(10, i16::from(spec.max)) as u8;
+        self.set_field_value(row, &next.to_string());
+        Some(next)
+    }
+
+    pub fn reset_font(&mut self, row: usize) -> Option<u8> {
+        let spec = FONT_ROWS.get(row)?;
+        self.set_field_value(row, &spec.default.to_string());
+        Some(spec.default)
+    }
+
+    pub fn sync_saved(&mut self, prefs: Preferences) {
+        let a = prefs.appearance;
+        let s = prefs.security;
+        let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
+        self.theme = a.theme;
+        self.set_field_value(0, &a.terminal_font_size.pixels().to_string());
+        self.set_field_value(1, &a.file_browser_font_size.pixels().to_string());
+        self.set_field_value(2, &a.git_font_size.pixels().to_string());
+        self.set_field_value(3, &fmt_opt(s.credential_auto_lock_after_seconds));
+        self.set_field_value(4, &fmt_opt(s.terminal_auto_lock_after_seconds));
+    }
+
+    pub fn set_feedback(&mut self, message: impl Into<String>, is_error: bool) {
+        self.feedback = Some((message.into(), is_error));
+    }
+
+    pub fn clear_feedback(&mut self) {
+        self.feedback = None;
+    }
+
+    pub fn security_dirty(&self, saved: SecuritySettings) -> bool {
+        let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
+        self.fields[3].value().trim() != fmt_opt(saved.credential_auto_lock_after_seconds)
+            || self.fields[4].value().trim() != fmt_opt(saved.terminal_auto_lock_after_seconds)
+    }
+
+    pub fn parse_appearance(&self) -> Result<AppearanceSettings, (usize, &'static str)> {
+        let parse_px = |i: usize| self.fields[i].value().trim().parse::<u8>().unwrap_or(0);
+        let terminal_font_size = parse_px(0)
+            .try_into()
+            .map_err(|_| (0, "终端字号需在 10–32 px 之间"))?;
+        let file_browser_font_size = parse_px(1)
+            .try_into()
+            .map_err(|_| (1, "文件浏览器字号需在 10–20 px 之间"))?;
+        let git_font_size = parse_px(2)
+            .try_into()
+            .map_err(|_| (2, "Git 面板字号需在 10–20 px 之间"))?;
+        Ok(AppearanceSettings {
+            theme: self.theme,
+            terminal_font_size,
+            file_browser_font_size,
+            git_font_size,
+        })
+    }
+
+    pub fn parse_security(&self) -> Result<SecuritySettings, (usize, &'static str)> {
+        let cred = parse_duration(self.fields[3].value())
+            .map_err(|_| (3, "请输入 60–86400 的整数或留空关闭"))?;
+        let term = parse_duration(self.fields[4].value())
+            .map_err(|_| (4, "请输入 60–86400 的整数或留空关闭"))?;
+        SecuritySettings::new(cred, term).map_err(|_| (3, "自动锁定时间需在 60–86400 秒之间"))
+    }
+}
+
+fn parse_duration(text: &str) -> Result<Option<u32>, ()> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    text.parse::<u32>().map(Some).map_err(|_| ())
+}
+
+pub fn format_lock_badge(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return "已关闭".to_owned();
+    }
+    match trimmed.parse::<u32>() {
+        Ok(secs) if secs >= 3600 && secs.is_multiple_of(3600) => format!("{} 小时", secs / 3600),
+        Ok(secs) if secs >= 60 && secs.is_multiple_of(60) => format!("{} 分钟", secs / 60),
+        Ok(secs) => format!("{secs} 秒"),
+        Err(_) => "待修正".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_font_clamps_to_panel_limits_and_parses_appearance() {
+        let mut ed = SettingsEditor::new(Preferences::default(), true, SettingsTab::Appearance);
+        assert_eq!(ed.step_font(0, 1), Some(14));
+        assert_eq!(ed.step_font(0, 100), Some(32));
+        assert_eq!(ed.step_font(1, -50), Some(10));
+        assert_eq!(ed.reset_font(0), Some(13));
+        assert!(ed.parse_appearance().is_ok());
+
+        ed.set_field_value(2, "25");
+        assert_eq!(ed.parse_appearance().unwrap_err().0, 2);
+    }
+
+    #[test]
+    fn tab_navigation_and_security_validation_respect_bounds() {
+        let mut ed = SettingsEditor::new(Preferences::default(), false, SettingsTab::Appearance);
+        assert!(!ed.tabs().contains(&SettingsTab::General));
+        ed.step_tab(1);
+        assert_eq!(ed.tab, SettingsTab::Security);
+        assert_eq!(ed.prev_direction, 1.0);
+
+        ed.set_field_value(3, "30");
+        assert!(ed.parse_security().is_err());
+
+        ed.set_field_value(3, "900");
+        ed.set_field_value(4, "");
+        let parsed = ed.parse_security().unwrap();
+        assert_eq!(parsed.credential_auto_lock_after_seconds, Some(900));
+        assert_eq!(parsed.terminal_auto_lock_after_seconds, None);
+        assert_eq!(format_lock_badge("900"), "15 分钟");
+        assert_eq!(format_lock_badge(""), "已关闭");
+    }
+}

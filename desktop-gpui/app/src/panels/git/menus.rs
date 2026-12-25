@@ -1,20 +1,280 @@
 use super::*;
+use crate::popover::Popover;
+use qterm_protocol::git::GitCommitDto;
 use qterm_protocol::git::{GitBranchDto, GitBranchKindDto};
 
 impl Workbench {
-    fn confirm_git(&mut self, id: String, title: &str, action: Action, cx: &mut Context<Self>) {
+    pub(super) fn repository_history(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(node) = model::lookup(&self.env.doc, &id) else {
+            return;
+        };
+        let (profile, current) = binding(node);
+        let mut menu = Popover::new(self.last_pointer)
+            .title("最近打开的仓库")
+            .width(340.);
+        for item in &self.env.doc.recent_git_repositories {
+            let path = match item {
+                Recent::Local { path } if profile.is_none() => path,
+                Recent::Remote { profile_id, path } if Some(profile_id) == profile.as_ref() => path,
+                _ => continue,
+            };
+            let label = path
+                .rsplit(['/', '\\'])
+                .find(|s| !s.is_empty())
+                .unwrap_or(path);
+            let icon = if current.as_ref() == Some(path) {
+                "check"
+            } else {
+                "git"
+            };
+            let key = id.clone();
+            let value = path.clone();
+            menu = menu.detail_item(icon, label, path.clone(), move |v, _, cx| {
+                v.git_operation(&key, Action::Snapshot { path: value }, cx)
+            });
+        }
+        if let Some(s) = self
+            .env
+            .tools
+            .get(&id)
+            .and_then(|t| t.git.snapshot.as_ref())
+        {
+            for sub in &s.submodules {
+                if !sub.initialized || sub.issue.is_some() {
+                    continue;
+                }
+                let key = id.clone();
+                let path = format!("{}/{}", s.repository_path.trim_end_matches('/'), sub.path);
+                menu = menu.detail_item(
+                    "submodule",
+                    sub.name.clone(),
+                    path.clone(),
+                    move |v, _, cx| v.git_operation(&key, Action::Snapshot { path }, cx),
+                );
+            }
+        }
+        menu = menu
+            .item("files", "打开其他仓库…", move |v, _, cx| {
+                v.repository_menu(id, cx)
+            })
+            .divider();
+        self.open_popover(menu, cx);
+    }
+
+    pub(super) fn git_primary(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(s) = self
+            .env
+            .tools
+            .get(&id)
+            .and_then(|t| t.git.snapshot.as_ref())
+        else {
+            return;
+        };
+        let repository = s.repository_path.clone();
+        match Primary::derive(s) {
+            Primary::Idle(_) => {}
+            Primary::Commit => self.commit_menu(id, cx),
+            Primary::Merge => {
+                self.confirm_git(id, "继续合并？", Action::ContinueMerge { repository }, cx)
+            }
+            Primary::Stage => {
+                self.confirm_git(id, "暂存全部更改？", Action::StageAll { repository }, cx)
+            }
+            Primary::Push => self.confirm_git(
+                id,
+                "推送当前分支？",
+                Action::Push {
+                    repository,
+                    remote: None,
+                },
+                cx,
+            ),
+            Primary::Pull => {
+                self.confirm_git(id, "快进拉取当前分支？", Action::Pull { repository }, cx)
+            }
+            Primary::Publish => {
+                let mut menu = Popover::new(self.last_pointer).title("发布分支并设置上游");
+                for remote in s.remotes.clone() {
+                    let key = id.clone();
+                    let repo = repository.clone();
+                    menu = menu.item("upload", remote.clone(), move |v, _, cx| {
+                        v.confirm_git(
+                            key,
+                            &format!("发布到 {remote}？"),
+                            Action::Push {
+                                repository: repo,
+                                remote: Some(remote),
+                            },
+                            cx,
+                        )
+                    });
+                }
+                self.open_popover(menu, cx)
+            }
+        }
+    }
+
+    pub(super) fn change_menu(&mut self, id: String, index: usize, cx: &mut Context<Self>) {
+        let Some(tool) = self.env.tools.get_mut(&id) else {
+            return;
+        };
+        let Some(s) = &tool.git.snapshot else { return };
+        let Some(c) = s.changes.get(index) else {
+            return;
+        };
+        if !tool.git.changes.selected.contains(&index) {
+            tool.git.changes.select(&s.changes, index, false, false);
+        }
+        let selected = &tool.git.changes.selected;
+        let rows: Vec<_> = s
+            .changes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| selected.contains(i))
+            .map(|(_, c)| c)
+            .collect();
+        let paths: Vec<_> = rows.iter().map(|c| c.path.clone()).collect();
+        let title = if paths.len() == 1 {
+            c.path.clone()
+        } else {
+            format!("已选 {} 项", paths.len())
+        };
+        let mut menu = Popover::new(self.last_pointer).title(title);
+        if paths.len() == 1 {
+            let key = id.clone();
+            let file = c.path.clone();
+            let (staged, conflict) = (c.staged, c.conflict);
+            menu = menu.item("file", "查看差异", move |v, _, cx| {
+                v.git_diff(&key, file, staged, conflict, None, cx)
+            });
+        }
+        if c.conflict {
+            let key = id.clone();
+            let file = c.path.clone();
+            menu = menu.item("mergeConflict", "解决冲突…", move |v, _, cx| {
+                v.resolve_menu(key, file, cx)
+            });
+        } else if rows.iter().all(|c| stageable(c)) {
+            let repository = s.repository_path.clone();
+            let action = if c.staged {
+                Action::Unstage {
+                    repository,
+                    paths: paths.clone(),
+                }
+            } else {
+                Action::Stage {
+                    repository,
+                    paths: paths.clone(),
+                }
+            };
+            let key = id.clone();
+            menu = menu.item(
+                if c.staged { "back" } else { "plus" },
+                if c.staged {
+                    "取消暂存"
+                } else {
+                    "暂存所选更改"
+                },
+                move |v, _, cx| v.git_operation(&key, action, cx),
+            );
+        }
+        let names = paths.join("\n");
+        menu = menu.item("copy", "复制相对路径", move |_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(names))
+        });
+        if !c.staged && rows.iter().all(|c| !c.conflict && c.submodule.is_none()) {
+            let repository = s.repository_path.clone();
+            let text = if paths.len() == 1 {
+                format!("永久丢弃 {} 的更改？", c.path)
+            } else {
+                format!("永久丢弃所选 {} 项更改？", paths.len())
+            };
+            menu = menu
+                .item("trash", "丢弃更改…", move |v, _, cx| {
+                    v.confirm_git(id, &text, Action::Discard { repository, paths }, cx)
+                })
+                .danger()
+                .divider();
+        }
+        self.open_popover(menu, cx);
+    }
+    pub(super) fn commit_context(
+        &mut self,
+        id: String,
+        commit: GitCommitDto,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(repo) = self.repository(&id) else {
+            return;
+        };
+        let oid = commit.oid.clone();
+        let key = id.clone();
+        let files = oid.clone();
+        let copy = oid.clone();
+        let date = chrono::DateTime::from_timestamp(commit.timestamp, 0)
+            .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+            .unwrap_or_default();
+        let menu = Popover::new(self.last_pointer)
+            .title(commit.subject.clone())
+            .width(320.)
+            .detail_item("history", commit.author, date, move |v, _, cx| {
+                v.show(
+                    Dialog::new(commit.subject)
+                        .description(commit.body)
+                        .detail_card(format!("{}\n{}", copy, commit.decorations.join(" · ")))
+                        .action("copy", "复制提交哈希", move |_, _, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy))
+                        }),
+                    cx,
+                )
+            })
+            .item("files", "查看更改的文件", move |v, _, cx| {
+                v.commit_files(&key, files, cx)
+            })
+            .item("copy", "复制提交哈希", move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(commit.oid))
+            })
+            .item("plus", "从此提交创建分支…", move |v, _, cx| {
+                v.branch_name(id, repo, None, Some(oid), cx)
+            });
+        self.open_popover(menu, cx);
+    }
+    pub(super) fn confirm_git(
+        &mut self,
+        id: String,
+        title: &str,
+        action: Action,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(&action, Action::Discard { .. }) {
+            return self.confirm_discard(id, action, cx);
+        }
         let Some(repo) = self.repository(&id) else {
             return;
         };
         let description = format!("{} · {repo}", self.env.title());
-        self.show(
-            Dialog::new(title)
-                .description(description)
-                .footer()
-                .danger_action("close", "取消", |_, _, _, _| {})
-                .primary_action("check", "确认执行", move |v, _, _, cx| {
+        let destructive = matches!(
+            &action,
+            Action::DeleteBranch { .. } | Action::AbortMerge { .. }
+        );
+        let dialog = Dialog::new(title).description(description).footer().action(
+            "close",
+            "取消",
+            |_, _, _, _| {},
+        );
+        if destructive {
+            self.show(
+                dialog.danger_filled_action("trash", "确认执行", move |v, _, _, cx| {
                     v.git_operation(&id, action, cx)
                 }),
+                cx,
+            );
+            return;
+        }
+        self.show(
+            dialog.primary_action("check", "确认执行", move |v, _, _, cx| {
+                v.git_operation(&id, action, cx)
+            }),
             cx,
         )
     }
@@ -26,16 +286,22 @@ impl Workbench {
         };
         let repo = repository.clone();
         let folder = id.clone();
-        let mut menu = Dialog::new("仓库操作").description(repo).action(
-            "files",
-            "打开其他仓库",
-            move |v, _, _, cx| v.repository_menu(folder, cx),
-        );
+        let mut menu = Popover::new(self.last_pointer)
+            .width(290.)
+            .title("仓库操作")
+            .detail_item("files", "打开其他仓库", repo, move |v, _, cx| {
+                v.repository_menu(folder, cx)
+            });
         let key = id.clone();
         let repo = repository.clone();
-        menu = menu.action("plus", "新建分支", move |v, _, _, cx| {
+        menu = menu.item("plus", "新建分支", move |v, _, cx| {
             v.branch_name(key, repo, None, None, cx)
         });
+        let conflicts = self.env.tools[&id]
+            .git
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.changes.iter().any(|c| c.conflict));
         for (label, icon, action) in [
             (
                 "暂存全部",
@@ -74,8 +340,11 @@ impl Workbench {
                 },
             ),
         ] {
+            if conflicts && matches!(action, Action::StageAll { .. } | Action::UnstageAll { .. }) {
+                continue;
+            }
             let key = id.clone();
-            menu = menu.action(icon, label, move |v, _, _, cx| {
+            menu = menu.item(icon, label, move |v, _, cx| {
                 v.confirm_git(key, label, action, cx)
             })
         }
@@ -95,8 +364,11 @@ impl Workbench {
                         },
                     ),
                 ] {
+                    if conflicts && matches!(action, Action::ContinueMerge { .. }) {
+                        continue;
+                    }
                     let key = id.clone();
-                    menu = menu.action("mergeConflict", label, move |v, _, _, cx| {
+                    menu = menu.item("mergeConflict", label, move |v, _, cx| {
                         v.confirm_git(key, label, action, cx)
                     });
                 }
@@ -125,12 +397,12 @@ impl Workbench {
                     },
                     sub.path
                 );
-                menu = menu.action("submodule", label.clone(), move |v, _, _, cx| {
+                menu = menu.item("submodule", label.clone(), move |v, _, cx| {
                     v.confirm_git(key, &label, action, cx)
                 });
             }
         }
-        self.show(menu, cx)
+        self.open_popover(menu, cx)
     }
     pub(super) fn branch_name(
         &mut self,
@@ -171,7 +443,12 @@ impl Workbench {
         let Some(repo) = self.repository(&id) else {
             return;
         };
-        let mut menu = Dialog::new(&branch.name).description(&branch.ref_name);
+        let name = branch.name.clone();
+        let mut menu = Popover::new(self.last_pointer)
+            .title(branch.name.clone())
+            .item("copy", "复制分支名", move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(name))
+            });
         let local = matches!(branch.kind, GitBranchKindDto::Local);
         if !branch.current {
             let key = id.clone();
@@ -186,30 +463,28 @@ impl Workbench {
                     ref_name: branch.ref_name.clone(),
                 }
             };
-            menu = menu.action(
+            menu = menu.item(
                 "git",
                 if local {
                     "切换到分支"
                 } else {
                     "跟踪远程分支"
                 },
-                move |v, _, _, cx| v.confirm_git(key, "切换分支？", action, cx),
+                move |v, _, cx| v.confirm_git(key, "切换分支？", action, cx),
             );
             let key = id.clone();
             let action = Action::MergeBranch {
                 repository: repo.clone(),
                 source_ref: branch.ref_name.clone(),
             };
-            menu = menu.action(
-                "mergeConflict",
-                "合并到当前分支",
-                move |v, _, _, cx| v.confirm_git(key, "合并分支？", action, cx),
-            )
+            menu = menu.item("mergeConflict", "合并到当前分支", move |v, _, cx| {
+                v.confirm_git(key, "合并分支？", action, cx)
+            })
         }
         let key = id.clone();
         let base = branch.ref_name.clone();
         let folder = repo.clone();
-        menu = menu.action("plus", "从此分支创建", move |v, _, _, cx| {
+        menu = menu.item("plus", "从此分支创建", move |v, _, cx| {
             v.branch_name(key, folder, Some(base), None, cx)
         });
         if local {
@@ -217,7 +492,7 @@ impl Workbench {
             let rename = branch.ref_name.clone();
             let name = branch.name.clone();
             let folder = repo.clone();
-            menu = menu.action("edit", "重命名", move |v, _, _, cx| {
+            menu = menu.item("edit", "重命名", move |v, _, cx| {
                 v.show(
                     Dialog::new("重命名分支").field("新名称", name).action(
                         "check",
@@ -238,7 +513,7 @@ impl Workbench {
                 )
             });
             if !branch.current {
-                menu = menu.action("trash", "删除分支", move |v, _, _, cx| {
+                menu = menu.item("trash", "删除分支", move |v, _, cx| {
                     v.confirm_git(
                         id,
                         &format!("删除分支 {}？", branch.name),
@@ -251,7 +526,7 @@ impl Workbench {
                 })
             }
         }
-        self.show(menu, cx)
+        self.open_popover(menu, cx)
     }
     pub(super) fn commit_menu(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(repo) = self.repository(&id) else {
@@ -259,15 +534,35 @@ impl Workbench {
         };
         let snap = self.env.tools[&id].git.snapshot.as_ref().unwrap();
         let count = snap.changes.iter().filter(|c| c.staged).count();
-        if count == 0 || snap.changes.iter().any(|c| c.conflict) {
+        if count == 0 || snap.merge_in_progress || snap.changes.iter().any(|c| c.conflict) {
             self.message("请先解决冲突并暂存要提交的文件", cx);
             return;
         }
         self.show(
             Dialog::new("提交已暂存的更改")
-                .description(format!("{} · {} 个文件", snap.repository_path, count))
+                .subtitle(format!(
+                    "{} · {} 个文件",
+                    snap.head.name.as_deref().unwrap_or("HEAD"),
+                    count
+                ))
+                .description(snap.repository_path.clone())
+                .detail_card(
+                    snap.changes
+                        .iter()
+                        .filter(|c| c.staged)
+                        .take(12)
+                        .map(|c| format!("{}  {}", c.status, c.path))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                )
                 .field("提交说明", "")
-                .action("check", "提交", move |v, f, _, cx| {
+                .footer()
+                .primary_action("check", "提交", move |v, f, _, cx| {
+                    if f[0].value().trim().is_empty() {
+                        v.commit_menu(id, cx);
+                        v.message("请填写提交说明", cx);
+                        return;
+                    }
                     v.git_operation(
                         &id,
                         Action::Commit {
@@ -306,6 +601,11 @@ impl Workbench {
             .description(self.env.label(&profile))
             .field("目录", path.unwrap_or_default())
             .action("git", "打开", move |v, f, _, cx| {
+                if f[0].value().trim().is_empty() {
+                    v.repository_menu(key, cx);
+                    v.message("请填写仓库目录", cx);
+                    return;
+                }
                 v.git_operation(&key, Action::Snapshot { path: f[0].take() }, cx)
             });
         if profile.is_none() && self.env.remote.is_none() {
@@ -324,6 +624,11 @@ impl Workbench {
         }
         form = form.action("plus", "在该目录初始化 Git", move |v, f, _, cx| {
             let path = f[0].take();
+            if path.trim().is_empty() {
+                v.repository_menu(init, cx);
+                v.message("请填写要初始化的目录", cx);
+                return;
+            }
             v.show(
                 Dialog::new("初始化仓库？")
                     .description(path.clone())

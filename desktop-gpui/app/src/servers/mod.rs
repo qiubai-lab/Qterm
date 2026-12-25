@@ -123,6 +123,11 @@ impl Environment {
 }
 
 impl Workbench {
+    pub(crate) fn show_access_log(&mut self, cx: &mut Context<Self>) {
+        if !self.env.locked && self.env.remote.is_some() {
+            self.access_log(Default::default(), cx);
+        }
+    }
     pub fn environment(&mut self, id: Uuid) -> Option<&mut Environment> {
         if self.env.id == id {
             Some(&mut self.env)
@@ -150,6 +155,8 @@ impl Workbench {
         self.pasting = None;
         self.cancel_pointer();
         self.dialogs.clear();
+        self.popover = None;
+        self.tab_ui.cancel_edit();
         self.notice = self.env.queue.as_ref().and_then(|q| q.error.clone());
         for pane in self.env.panes.values_mut() {
             pane.damaged = true;

@@ -1,13 +1,14 @@
 use super::{graph::SegmentKind, *};
+use crate::ui::tip;
 use crate::{
     theme::mono,
-    ui::{ButtonTone, action_button, badge, icon, tool},
+    ui::{badge, icon, tool, tool_with_hint},
 };
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, PathBuilder, Role, SharedString, canvas, div,
-    fill, point, prelude::*, px, relative, rgb, rgba, size, uniform_list,
+    fill, point, prelude::*, px, relative, rgb, size, uniform_list,
 };
-use qterm_runtime::tools::git::Kind;
+use gpui::{ClickEvent, MouseButton, MouseDownEvent};
 use std::ops::Range;
 
 impl Workbench {
@@ -29,7 +30,11 @@ impl Workbench {
                 .into_any_element();
         };
         let menu = id.to_owned();
-        let commit = id.to_owned();
+        let branch_id = id.to_owned();
+        let quick = id.to_owned();
+        let primary = Primary::derive(s);
+        let (primary_icon, primary_label) = primary.label();
+        let busy = self.env.tools[id].running.is_some();
         let mut view = div()
             .flex()
             .flex_col()
@@ -47,17 +52,39 @@ impl Workbench {
                     .px_1()
                     .gap_1()
                     .child(
-                        tool(format!("change-repo-{id}"), "files", "", t, false)
-                            .flex_1()
-                            .justify_start()
-                            .min_w_0()
-                            .child(div().min_w_0().truncate().child(s.repository_name.clone()))
-                            .on_click(
-                                cx.listener(move |v, _, _, cx| v.repository_menu(key.clone(), cx)),
-                            ),
+                        tool_with_hint(
+                            format!("change-repo-{id}"),
+                            "files",
+                            "",
+                            t,
+                            false,
+                            s.repository_path.clone(),
+                        )
+                        .flex_shrink(1.)
+                        .flex_1()
+                        .justify_start()
+                        .min_w_0()
+                        .child(div().min_w_0().truncate().child(s.repository_name.clone()))
+                        .on_click(
+                            cx.listener(move |v, _, _, cx| v.repository_history(key.clone(), cx)),
+                        ),
                     )
                     .child(
                         div()
+                            .id(SharedString::from(format!("git-branch-picker-{id}")))
+                            .cursor_pointer()
+                            .tooltip(tip(
+                                s.head.upstream.clone().unwrap_or_else(|| "切换分支".into()),
+                                t,
+                            ))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if let Some(t) = v.env.tools.get_mut(&branch_id) {
+                                    t.git.tab = Tab::Branches;
+                                    t.git.preview = None;
+                                    t.git.history = None;
+                                    cx.notify()
+                                }
+                            }))
                             .max_w(relative(0.40))
                             .truncate()
                             .text_color(rgb(t.accent))
@@ -68,11 +95,20 @@ impl Workbench {
                                 s.head.behind
                             )),
                     )
-                    .child(
-                        tool(format!("commit-{id}"), "check", "提交", t, true).on_click(
-                            cx.listener(move |v, _, _, cx| v.commit_menu(commit.clone(), cx)),
-                        ),
-                    )
+                    .when(!busy && !matches!(primary, Primary::Idle(_)), |d| {
+                        d.child(
+                            tool(
+                                format!("git-primary-{id}"),
+                                primary_icon,
+                                primary_label,
+                                t,
+                                true,
+                            )
+                            .on_click(
+                                cx.listener(move |v, _, _, cx| v.git_primary(quick.clone(), cx)),
+                            ),
+                        )
+                    })
                     .child(
                         tool(format!("git-menu-{id}"), "more", "", t, false).on_click(
                             cx.listener(move |v, _, _, cx| v.git_main_menu(menu.clone(), cx)),
@@ -111,7 +147,7 @@ impl Workbench {
         }
         view = view.child(tabs);
         let count = match state.tab {
-            Tab::Changes => s.changes.len(),
+            Tab::Changes => state.changes.rows.len(),
             Tab::History => state
                 .history
                 .as_ref()
@@ -159,10 +195,40 @@ impl Workbench {
                     ),
             );
         }
+        if state.tab == Tab::Changes && s.merge_in_progress {
+            let key = id.to_owned();
+            let repository = s.repository_path.clone();
+            view = view.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .text_color(rgb(t.warning))
+                    .child(div().flex_1().truncate().child("正在合并"))
+                    .child(
+                        tool(format!("abort-merge-{id}"), "close", "中止合并", t, false).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.confirm_git(
+                                    key.clone(),
+                                    "中止合并？",
+                                    Action::AbortMerge {
+                                        repository: repository.clone(),
+                                    },
+                                    cx,
+                                )
+                            }),
+                        ),
+                    ),
+            );
+        }
         if count == 0 {
             return view
                 .child(div().p_4().text_color(rgb(t.muted)).child(match state.tab {
-                    Tab::Changes => "工作区干净",
+                    Tab::Changes => match primary {
+                        Primary::Idle(message) => message,
+                        _ => "工作区干净",
+                    },
                     Tab::History => "没有提交记录",
                     Tab::Branches => "没有分支",
                 }))
@@ -170,7 +236,11 @@ impl Workbench {
         }
         let key = id.to_owned();
         let list = uniform_list(
-            SharedString::from(format!("git-list-{id}-{}", state.tab as u8)),
+            SharedString::from(format!(
+                "git-list-{id}-{}-{}",
+                state.tab as u8,
+                state.history.is_some()
+            )),
             count,
             cx.processor(move |v, rows: Range<usize>, _, cx| {
                 rows.map(|i| v.git_line(&key, i, cx)).collect()
@@ -199,19 +269,88 @@ impl Workbench {
         let label = || div().flex_1().min_w_0().truncate();
         match g.tab {
             Tab::Changes => {
-                let Some(c) = s.changes.get(i) else {
+                let Some(&entry) = g.changes.rows.get(i) else {
                     return row.into_any_element();
                 };
+                let index = match entry {
+                    ChangeRow::File(index) => index,
+                    ChangeRow::Header(group, n) => {
+                        let collapsed = g.changes.collapsed[group as usize];
+                        let toggle = id.to_owned();
+                        let repository = s.repository_path.clone();
+                        let title = if group == Group::Index {
+                            "全部取消暂存"
+                        } else {
+                            "全部暂存"
+                        };
+                        let can_stage = !s.changes.iter().any(|c| c.conflict)
+                            && (group == Group::Index
+                                || group == Group::Worktree
+                                    && s.changes.iter().any(|c| !c.staged && stageable(c)));
+                        return row
+                            .bg(rgb(t.raised))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(icon(
+                                if collapsed { "forward" } else { "down" },
+                                12.,
+                                t.muted,
+                            ))
+                            .child(label().child(format!("{} · {n}", group.label())))
+                            .when(can_stage, |d| {
+                                d.child(
+                                    tool(
+                                        format!("git-group-{id}-{i}"),
+                                        if group == Group::Index {
+                                            "back"
+                                        } else {
+                                            "plus"
+                                        },
+                                        title,
+                                        t,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |v, _, _, cx| {
+                                            cx.stop_propagation();
+                                            let repository = repository.clone();
+                                            let action = if group == Group::Index {
+                                                Action::UnstageAll { repository }
+                                            } else {
+                                                Action::StageAll { repository }
+                                            };
+                                            v.confirm_git(key.clone(), title, action, cx)
+                                        },
+                                    )),
+                                )
+                            })
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if let Some(t) = v.env.tools.get_mut(&toggle)
+                                    && let Some(s) = &t.git.snapshot
+                                {
+                                    t.git.changes.collapsed[group as usize] = !collapsed;
+                                    t.git.changes.rebuild(&s.changes);
+                                    cx.notify();
+                                }
+                            }))
+                            .into_any_element();
+                    }
+                };
+                let c = &s.changes[index];
                 let path = c.path.clone();
                 let staged = c.staged;
                 let conflict = c.conflict;
-                let selected = g.selected_change.as_deref() == Some(path.as_str());
+                let selected = g.changes.selected.contains(&index);
                 let stage = id.to_owned();
                 let file = path.clone();
                 let repo = s.repository_path.clone();
                 let discard = id.to_owned();
                 let discard_file = path.clone();
-                let select_path = path.clone();
+                let context = id.to_owned();
+                let display = c
+                    .original_path
+                    .as_ref()
+                    .map_or_else(|| path.clone(), |old| format!("{old} → {path}"));
                 let row_bg = if selected {
                     t.file_selection_surface
                 } else {
@@ -230,6 +369,14 @@ impl Workbench {
                 div()
                     .id(SharedString::from(format!("git-row-{id}-{i}")))
                     .role(Role::ListItem)
+                    .tooltip(tip(display.clone(), t))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.last_pointer = e.position;
+                            v.change_menu(context.clone(), index, cx);
+                        }),
+                    )
                     .aria_selected(selected)
                     .w_full()
                     .h(px(31.))
@@ -267,11 +414,14 @@ impl Workbench {
                                     }))
                                     .child(c.status.clone()),
                             )
-                            .child(label().child(path.clone()))
+                            .child(label().child(display))
+                            .when(c.submodule.is_some(), |d| {
+                                d.child(badge("子模块", t.muted, t.raised, t.subtle))
+                            })
                             .when(conflict, |d| {
                                 d.child(badge("冲突", t.danger, t.danger_bg, t.danger))
                             })
-                            .when(!conflict && !staged, |d| {
+                            .when(!conflict && !staged && c.submodule.is_none(), |d| {
                                 d.child(
                                     tool(format!("git-trash-{id}-{i}"), "trash", "", t, false)
                                         .on_click(cx.listener(move |v, _, _, cx| {
@@ -280,7 +430,7 @@ impl Workbench {
                                         })),
                                 )
                             })
-                            .when(!conflict, |d| {
+                            .when(stageable(c), |d| {
                                 d.child(
                                     tool(
                                         format!("stage-{id}-{i}"),
@@ -308,9 +458,21 @@ impl Workbench {
                                 )
                             }),
                     )
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(tool) = v.env.tools.get_mut(&key) {
-                            tool.git.selected_change = Some(select_path.clone());
+                    .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                        let m = e.modifiers();
+                        if let Some(tool) = v.env.tools.get_mut(&key)
+                            && let Some(s) = &tool.git.snapshot
+                        {
+                            tool.git.changes.select(
+                                &s.changes,
+                                index,
+                                m.shift,
+                                m.platform || m.control,
+                            );
+                            cx.notify();
+                        }
+                        if m.shift || m.platform || m.control {
+                            return;
                         }
                         v.git_diff(&key, path.clone(), staged, conflict, None, cx)
                     }))
@@ -404,13 +566,28 @@ impl Workbench {
                     .h_full()
                     .flex_shrink_0();
 
-                    let mut line = row.child(graph_canvas).child(
-                        div()
-                            .font_family(mono())
-                            .text_color(rgb(t.accent))
-                            .flex_shrink_0()
-                            .child(oid.chars().take(7).collect::<String>()),
-                    );
+                    let context = id.to_owned();
+                    let item = commit.clone();
+                    let mut line = row
+                        .tooltip(tip(
+                            format!("{} · {} · {}", commit.subject, commit.author, commit.oid),
+                            t,
+                        ))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                                v.last_pointer = e.position;
+                                v.commit_context(context.clone(), item.clone(), cx);
+                            }),
+                        )
+                        .child(graph_canvas)
+                        .child(
+                            div()
+                                .font_family(mono())
+                                .text_color(rgb(t.accent))
+                                .flex_shrink_0()
+                                .child(oid.chars().take(7).collect::<String>()),
+                        );
                     if let Some(tag) = commit.decorations.first() {
                         line = line.child(badge(
                             tag.clone(),
@@ -436,216 +613,44 @@ impl Workbench {
                 let Some(branch) = s.branches.get(i).cloned() else {
                     return row.into_any_element();
                 };
-                row.child(icon(
-                    if branch.current { "check" } else { "git" },
-                    14.,
-                    if branch.current { t.accent } else { t.muted },
-                ))
-                .child(label().child(branch.name.clone()))
-                .child(
-                    div()
-                        .max_w(relative(0.4))
-                        .truncate()
-                        .text_color(rgb(t.muted))
-                        .child(branch.upstream.clone().unwrap_or_default()),
-                )
-                .on_click(
-                    cx.listener(move |v, _, _, cx| v.branch_menu(key.clone(), branch.clone(), cx)),
-                )
+                let context = id.to_owned();
+                let item = branch.clone();
+                row.tooltip(tip(branch.ref_name.clone(), t))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.last_pointer = e.position;
+                            v.branch_menu(context.clone(), item.clone(), cx);
+                        }),
+                    )
+                    .child(icon(
+                        if branch.current { "check" } else { "git" },
+                        14.,
+                        if branch.current { t.accent } else { t.muted },
+                    ))
+                    .child(label().child(branch.name.clone()))
+                    .child(badge(
+                        if matches!(branch.kind, qterm_protocol::git::GitBranchKindDto::Local) {
+                            "本地"
+                        } else {
+                            "远程"
+                        },
+                        t.muted,
+                        t.raised,
+                        t.subtle,
+                    ))
+                    .child(
+                        div()
+                            .max_w(relative(0.4))
+                            .truncate()
+                            .text_color(rgb(t.muted))
+                            .child(branch.upstream.clone().unwrap_or_default()),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.branch_menu(key.clone(), branch.clone(), cx)
+                    }))
             }
         }
         .into_any_element()
-    }
-
-    fn git_preview(&self, id: &str, p: &Preview, cx: &mut Context<Self>) -> AnyElement {
-        let t = self.theme();
-        let key = id.to_owned();
-        let diff = p.diff.clone();
-        let count = diff.lines.len();
-        let row_height = px(self.env.settings.appearance.git_font_size.pixels() as f32 + 10.);
-        let mut head = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_1()
-            .h(px(33.))
-            .flex_shrink_0()
-            .border_y_1()
-            .border_color(rgb(t.border))
-            .child(
-                tool(format!("git-return-{id}"), "back", "", t, false).on_click(cx.listener(
-                    move |v, _, _, cx| {
-                        if let Some(t) = v.env.tools.get_mut(&key) {
-                            t.git.preview = None;
-                            cx.notify()
-                        }
-                    },
-                )),
-            )
-            .child(div().flex_1().min_w_0().truncate().child(p.path.clone()))
-            .child(
-                div()
-                    .text_color(rgb(t.accent))
-                    .child(format!("+{}", diff.added)),
-            )
-            .child(
-                div()
-                    .text_color(rgb(t.danger))
-                    .child(format!("−{}", diff.removed)),
-            );
-        if p.conflict {
-            let key = id.to_owned();
-            let path = p.path.clone();
-            head = head.child(
-                tool(
-                    format!("resolve-{id}"),
-                    "mergeConflict",
-                    "解决冲突",
-                    t,
-                    true,
-                )
-                .on_click(
-                    cx.listener(move |v, _, _, cx| v.resolve_menu(key.clone(), path.clone(), cx)),
-                ),
-            );
-        }
-        let list = uniform_list(
-            SharedString::from(format!("git-diff-{id}")),
-            count,
-            move |rows, _, _| {
-                rows.map(|i| {
-                    let line = &diff.lines[i];
-                    let (prefix, color) = match line.kind {
-                        Kind::Context => (" ", t.foreground),
-                        Kind::Insert => ("+", t.ansi[2]),
-                        Kind::Delete => ("-", t.ansi[1]),
-                        Kind::Info => ("·", t.muted),
-                    };
-                    div()
-                        .w_full()
-                        .h(row_height)
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .font_family(crate::theme::mono())
-                        .bg(rgb(t.canvas))
-                        .text_color(rgb(color))
-                        .when(matches!(line.kind, Kind::Insert | Kind::Delete), |d| {
-                            d.bg(rgba(color << 8 | 22))
-                        })
-                        .child(
-                            div()
-                                .w(px(42.))
-                                .flex_shrink_0()
-                                .text_right()
-                                .text_color(rgb(t.dim))
-                                .child(line.number.to_string()),
-                        )
-                        .child(prefix)
-                        .child(
-                            div()
-                                .whitespace_nowrap()
-                                .flex_shrink_0()
-                                .child(line.text.clone()),
-                        )
-                })
-                .collect()
-            },
-        )
-        .flex_1()
-        .min_h_0();
-        let mut container = div().flex().flex_col().min_h_0().flex_1().child(head);
-        if p.conflict {
-            let id_ours = id.to_owned();
-            let id_theirs = id.to_owned();
-            let id_mark = id.to_owned();
-            let p_ours = p.path.clone();
-            let p_theirs = p.path.clone();
-            let p_mark = p.path.clone();
-            container = container.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py(px(6.))
-                    .flex_shrink_0()
-                    .bg(rgb(t.danger_bg))
-                    .border_b_1()
-                    .border_color(rgb(t.danger))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.danger))
-                            .child("合并冲突 · 选择解决策略："),
-                    )
-                    .child(
-                        action_button(
-                            SharedString::from(format!("ours-{id}")),
-                            "check",
-                            "采用当前",
-                            ButtonTone::Primary,
-                            t,
-                            false,
-                        )
-                        .h(px(25.))
-                        .px_2()
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.resolve_conflict(
-                                id_ours.clone(),
-                                p_ours.clone(),
-                                "采用当前版本",
-                                Resolution::UseCurrent {},
-                                cx,
-                            )
-                        })),
-                    )
-                    .child(
-                        action_button(
-                            SharedString::from(format!("theirs-{id}")),
-                            "download",
-                            "采用传入",
-                            ButtonTone::Default,
-                            t,
-                            false,
-                        )
-                        .h(px(25.))
-                        .px_2()
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.resolve_conflict(
-                                id_theirs.clone(),
-                                p_theirs.clone(),
-                                "采用传入版本",
-                                Resolution::UseIncoming {},
-                                cx,
-                            )
-                        })),
-                    )
-                    .child(
-                        action_button(
-                            SharedString::from(format!("resolved-{id}")),
-                            "checkCircle",
-                            "标记已解决",
-                            ButtonTone::Default,
-                            t,
-                            false,
-                        )
-                        .h(px(25.))
-                        .px_2()
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.resolve_conflict(
-                                id_mark.clone(),
-                                p_mark.clone(),
-                                "标记手动合并已完成",
-                                Resolution::MarkResolved {},
-                                cx,
-                            )
-                        })),
-                    ),
-            );
-        }
-        container.child(list).into_any_element()
     }
 }

@@ -11,28 +11,59 @@ impl Workbench {
             .items_center()
             .px_1()
             .gap_1()
-            .h(px(34.))
+            .h(px(43.))
             .flex_shrink_0()
             .border_b_1()
             .border_color(rgb(t.border));
         let dirty = doc.buffer.dirty();
         for (icon, label) in [
             ("back", ""),
-            ("file", &doc.entry.name),
+            ("identity", doc.entry.name.as_str()),
             ("search", ""),
-            ("save", "保存"),
+            if doc.editing {
+                ("file", "预览")
+            } else {
+                ("edit", "编辑")
+            },
+            (
+                "save",
+                if self.env.tools[id].running.is_some() {
+                    "处理中"
+                } else if dirty {
+                    "保存"
+                } else {
+                    "已保存"
+                },
+            ),
         ] {
             let key = id.to_owned();
-            if icon == "file" {
+            if icon == "identity" {
                 bar = bar.child(
                     div()
                         .min_w_0()
                         .flex_1()
-                        .truncate()
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
                         .text_size(px(12.))
                         .text_color(rgb(if dirty { t.accent } else { t.text }))
-                        .child(format!("{}{label}", if dirty { "●  " } else { "" })),
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("{}{label}", if dirty { "●  " } else { "" })),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(10.))
+                                .text_color(rgb(t.muted))
+                                .child(doc.entry.path.clone()),
+                        ),
                 );
+                continue;
+            }
+            if icon == "save" && !doc.editing {
                 continue;
             }
             bar = bar.child(
@@ -45,6 +76,7 @@ impl Workbench {
                 )
                 .on_click(cx.listener(move |v, _, _, cx| match icon {
                     "search" => v.editor_search(key.clone(), false, cx),
+                    "edit" | "file" => v.toggle_editing(&key, cx),
                     "save" => v.save_document(&key, cx),
                     _ => v.close_document(key.clone(), false, cx),
                 })),
@@ -78,6 +110,7 @@ impl Workbench {
         let eol = if b.newline() == "\r\n" { "CRLF" } else { "LF" };
         let compare = id.to_owned();
         let jump = id.to_owned();
+        let menu = id.to_owned();
         div()
             .flex()
             .flex_col()
@@ -85,6 +118,30 @@ impl Workbench {
             .min_h_0()
             .bg(rgb(t.canvas))
             .child(bar)
+            .when_some(self.env.tools[id].files.input.as_ref(), |d, input| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .p_1()
+                        .child(self.file_input(id, input, cx)),
+                )
+            })
+            .when(
+                !doc.editing
+                    && doc.kind() == "markdown"
+                    && doc.markdown.is_none()
+                    && !doc.buffer.text.is_empty(),
+                |d| {
+                    d.child(
+                        div()
+                            .px_2()
+                            .text_size(px(11.))
+                            .text_color(rgb(t.muted))
+                            .child("此文档使用只读源码预览"),
+                    )
+                },
+            )
             .when(doc.conflict.is_some(), |d| {
                 d.child(
                     tool(
@@ -99,30 +156,55 @@ impl Workbench {
                     ),
                 )
             })
-            .child(list)
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_2()
-                    .bg(rgb(t.chrome))
-                    .text_size(px(11.))
-                    .text_color(rgb(t.muted))
-                    .child(
-                        tool(
-                            format!("goto-{id}"),
-                            "",
-                            format!("{} 行，{} 列", row + 1, col),
-                            t,
-                            false,
-                        )
-                        .on_click(
-                            cx.listener(move |v, _, _, cx| v.editor_search(jump.clone(), true, cx)),
-                        ),
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.document_menu(&menu, e.position, cx)
+                        }),
                     )
-                    .child(format!("UTF-8    {eol}    {} B", b.text.len())),
+                    .child(match &doc.markdown {
+                        Some(md) => md.render(
+                            id,
+                            doc.id,
+                            t,
+                            f32::from(self.env.settings.appearance.file_browser_font_size.pixels())
+                                + 2.,
+                            cx,
+                        ),
+                        None => list.into_any_element(),
+                    }),
             )
+            .when(doc.markdown.is_none(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_2()
+                        .bg(rgb(t.chrome))
+                        .text_size(px(11.))
+                        .text_color(rgb(t.muted))
+                        .child(
+                            tool(
+                                format!("goto-{id}"),
+                                "",
+                                format!("{} 行，{} 列", row + 1, col),
+                                t,
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                move |v, _, _, cx| v.editor_search(jump.clone(), true, cx),
+                            )),
+                        )
+                        .child(format!("UTF-8    {eol}    {} B", b.text.len())),
+                )
+            })
             .into_any_element()
     }
 
@@ -136,7 +218,14 @@ impl Workbench {
         let b = &e.buffer;
         let t = self.theme();
         let current = b.row() == index;
-        let focused = current && self.env.active() == id && self.active && self.dialogs.is_empty();
+        let focused = e.editing
+            && !self.tab_ui.editing()
+            && self.popover.is_none()
+            && self.env.tools[id].files.input.is_none()
+            && current
+            && self.env.active() == id
+            && self.active
+            && self.dialogs.is_empty();
         let font_size =
             px(f32::from(self.env.settings.appearance.file_browser_font_size.pixels()) + 2.);
         let row_height = font_size + px(8.);
@@ -251,6 +340,9 @@ impl Workbench {
                     }
                     v.change(Action::Focus(key.clone()), cx);
                     v.marked.abandon();
+                    if let Some(state) = v.env.tools.get_mut(&key) {
+                        state.files.input = None;
+                    }
                     if let Some(doc) = v.editor_mut().filter(|doc| doc.id == file) {
                         doc.buffer.point(at, ev.modifiers.shift, ev.click_count);
                         v.editor_selection = (ev.click_count == 1).then_some(file);

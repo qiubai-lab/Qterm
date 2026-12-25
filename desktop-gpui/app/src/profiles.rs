@@ -2,6 +2,7 @@ mod import;
 pub mod manager;
 mod manager_tabs;
 mod manager_view;
+mod sidebar;
 use crate::{dialogs::Dialog, workbench::Workbench};
 use gpui::Context;
 use manager::ConnectionEditor;

@@ -239,11 +239,23 @@ impl Theme {
     }
 }
 
+static TERMINAL_FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+pub(crate) fn configure_terminal_font(cx: &gpui::App) {
+    if cfg!(target_os = "macos") {
+        let families = cx.text_system().all_font_names();
+        for name in ["SF Mono", "SFMono-Regular", "Menlo", "Monaco"] {
+            if families.iter().any(|s| s == name) {
+                let _ = TERMINAL_FONT.set(name);
+                break;
+            }
+        }
+    }
+}
 pub fn mono() -> &'static str {
     if cfg!(target_os = "windows") {
         "Consolas"
     } else if cfg!(target_os = "macos") {
-        "Menlo"
+        TERMINAL_FONT.get().copied().unwrap_or("Menlo")
     } else {
         "DejaVu Sans Mono"
     }

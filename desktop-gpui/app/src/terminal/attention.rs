@@ -219,14 +219,20 @@ impl Workbench {
                     }
                 }
                 if !v.env.locked {
-                    v.message(
-                        if success {
-                            "已保存通知设置"
-                        } else {
-                            "保存通知设置失败"
-                        },
-                        cx,
-                    );
+                    let message = if success {
+                        "已保存通知设置"
+                    } else {
+                        "保存通知设置失败"
+                    };
+                    if let Some(ed) = v
+                        .dialogs
+                        .last_mut()
+                        .and_then(|d| d.settings_editor.as_mut())
+                    {
+                        ed.set_feedback(message, !success);
+                    } else {
+                        v.message(message, cx);
+                    }
                 }
                 cx.notify();
             });

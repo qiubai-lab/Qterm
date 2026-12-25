@@ -191,14 +191,17 @@ pub(super) async fn exercise(
     .await?;
     let restored = check(view, cx, "committed").await?;
     handle.update(cx, |_, w, cx| {
-        w.dispatch_keystroke(Keystroke::parse("ctrl-f").unwrap(), cx)
+        w.dispatch_keystroke(Keystroke::parse("ctrl-shift-f").unwrap(), cx)
     })?;
     let search = check(view, cx, "search").await?;
     ensure!(search != restored);
     compose(view, cx, "搜索").await?;
     finish(view, cx, true).await?;
     state(view, cx, "search query", |v| {
-        v.env.pane().and_then(|p| p.search.as_deref()) == Some("搜索")
+        v.env
+            .pane()
+            .and_then(|p| p.search.as_ref().map(|field| field.value()))
+            == Some("搜索")
     })
     .await?;
     handle.update(cx, |_, w, cx| {

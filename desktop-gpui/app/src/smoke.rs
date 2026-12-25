@@ -14,6 +14,7 @@ mod drag;
 mod editor;
 pub mod metrics;
 mod notifications;
+mod parity;
 mod picker;
 #[cfg(feature = "frame-profile")]
 pub mod profile;
@@ -69,6 +70,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         return;
     }
     let validation = match mode.as_str() {
+        "parity" => Some(parity::exercise(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
         "picker" | "picker-error" => {
             Some(picker::exercise(handle, &this, cx, mode == "picker-error").await)
@@ -162,14 +164,12 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
                             "# Release checklist\r\n\r\n- Verify settings\r\n- Check transfers\r\n",
                         )
                         .unwrap();
-                        v.change(
-                            Action::Directory(
-                                v.env.active().to_owned(),
-                                Some(v.host.root.to_string_lossy().into_owned()),
-                            ),
+                        v.open_tool_at(
+                            "files",
+                            None,
+                            Some(v.host.root.to_string_lossy().into_owned()),
                             cx,
                         );
-                        v.open_tool("files", cx);
                         step = 11;
                         return 0;
                     }
@@ -192,8 +192,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
                             "# Qterm\n\n- 本地与远程终端\n- 文件浏览\n- Git 面板\n",
                         )
                         .unwrap();
-                        v.change(Action::Directory(v.env.active().to_owned(), Some(path)), cx);
-                        v.open_tool("git", cx);
+                        v.open_tool_at("git", None, Some(path), cx);
                         step = 21;
                         return 0;
                     }

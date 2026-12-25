@@ -14,6 +14,17 @@ use qterm_runtime::account::{
 };
 use std::path::PathBuf;
 
+fn references<'a>(
+    profiles: &'a [qterm_core::domain::profile::ConnectionProfile],
+    id: &str,
+) -> Vec<&'a str> {
+    profiles
+        .iter()
+        .filter(|p| p.credential_id().is_some_and(|c| c.as_str() == id))
+        .map(|p| p.name())
+        .collect()
+}
+
 impl Workbench {
     pub fn credentials(&mut self, cx: &mut Context<Self>) {
         self.vault_request(Action::View, cx)
@@ -22,6 +33,10 @@ impl Workbench {
         let refresh = matches!(action, Action::Clear(_) | Action::Delete(_));
         let lock = matches!(action, Action::Lock);
         let clear = matches!(action, Action::Clear(_));
+        let preferred = match &action {
+            Action::Rename(id, _) | Action::Copy(id, _) => Some(id.clone()),
+            _ => None,
+        };
         let security = self.env.settings.security;
         self.account(
             cx,
@@ -30,21 +45,24 @@ impl Workbench {
                 let title = format!("{} · 凭证库", v.env.title());
                 match outcome {
                     Outcome::Empty => v.setup_password(None, None, cx),
-                    Outcome::Locked { legacy } => {
-                        let mut form = Dialog::new(format!("解锁{title}"))
+                    Outcome::Locked { legacy:true } => v.show(
+                        Dialog::new("检测到旧版凭证库").subtitle(title)
+                            .description("当前版本无法解锁或迁移旧版凭证库。清除后可重新设置主密码，现有连接、分组和工作区会保留。")
+                            .footer().action("close","关闭",|_,_,_,_|{})
+                            .danger_action("trash","清除旧版凭证库…",|v,_,_,cx|v.clear_vault(cx)),cx
+                    ),
+                    Outcome::Locked { legacy:false } => {
+                        let form = Dialog::new(format!("解锁{title}"))
                             .subtitle("输入主密码以访问和修改已保存的密码或 SSH 私钥。")
                             .status_pill("已锁定", false)
                             .secret("主密码")
                             .primary_action("unlock", "解锁凭证库", |v, f, _, cx| {
                                 v.vault_request(Action::Unlock(SecretText::new(f[0].take())), cx)
-                            });
-                        if !legacy {
-                            form = form.action(
+                            }).action(
                                 "refresh",
                                 "用恢复密钥重设主密码",
                                 |v, _, _, cx| v.recover_vault(cx),
-                            )
-                        }
+                            );
                         v.show(
                             form.danger_action("trash", "清除凭证库…", |v, _, _, cx| {
                                 v.clear_vault(cx)
@@ -52,10 +70,10 @@ impl Workbench {
                             cx,
                         )
                     }
-                    Outcome::Items(rows) => v.vault_menu(title, rows, cx),
+                    Outcome::Items(rows) => v.vault_menu(title, rows,None, cx),
                     Outcome::Copied(value) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(value.expose().to_owned()));
-                        v.message("已复制到系统剪贴板", cx)
+                        v.return_to_credential(preferred,Some("已复制到系统剪贴板"),cx)
                     }
                     Outcome::Saved if refresh => v.account(
                         cx,
@@ -70,13 +88,81 @@ impl Workbench {
                         },
                     ),
                     Outcome::Saved if lock => v.message("凭证库已锁定", cx),
-                    Outcome::Saved => v.credentials(cx),
+                    Outcome::Saved => v.return_to_credential(preferred,None,cx),
                 }
             },
         )
     }
 
-    fn vault_menu(&mut self, title: String, rows: Vec<Item>, cx: &mut Context<Self>) {
+    fn return_to_credential(
+        &mut self,
+        id: Option<String>,
+        notice: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        let security = self.env.settings.security;
+        self.account(
+            cx,
+            move |a| a.vault(Action::View, security),
+            move |v, result, cx| {
+                if let Outcome::Items(rows) = result {
+                    v.vault_menu(format!("{} · 凭证库", v.env.title()), rows, id, cx);
+                    if let Some(text) = notice {
+                        v.message(text, cx)
+                    }
+                } else {
+                    v.credentials(cx)
+                }
+            },
+        );
+    }
+
+    fn show_public_key(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        let security = self.env.settings.security;
+        let key = id.clone();
+        self.account(
+            cx,
+            move |a| a.vault(Action::Copy(key, Kind::PrivateKey), security),
+            move |v, result, cx| {
+                if let Outcome::Copied(public) = result {
+                    let back = id.clone();
+                    v.show(
+                        Dialog::new("OpenSSH 公钥")
+                            .wide()
+                            .subtitle(name)
+                            .description("可将此公钥添加至目标用户的 authorized_keys。")
+                            .detail_card(public.expose().to_owned())
+                            .footer()
+                            .action("back", "返回", move |v, _, _, cx| {
+                                v.return_to_credential(Some(back), None, cx)
+                            })
+                            .primary_action("copy", "复制公钥", move |v, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    public.expose().to_owned(),
+                                ));
+                                v.return_to_credential(Some(id), Some("已复制公钥"), cx)
+                            })
+                            .cancel(|v, _, _, cx| v.credentials(cx)),
+                        cx,
+                    )
+                }
+            },
+        );
+    }
+
+    fn vault_menu(
+        &mut self,
+        title: String,
+        mut rows: Vec<Item>,
+        preferred: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        rows.sort_by_key(|item| matches!(item.kind, Kind::PrivateKey));
+        let active = rows
+            .iter()
+            .position(|row| Some(&row.id) == preferred.as_ref())
+            .unwrap_or(0);
+        let count = rows.len();
         let mut manager = Manager::new(
             "凭证库为空",
             "点击左上角添加密码、导入 SSH 私钥，或直接生成 Ed25519 / ECDSA 密钥对。",
@@ -134,15 +220,23 @@ impl Workbench {
             let id_copy = item.id.clone();
             let id_rename = item.id.clone();
             let id_delete = item.id.clone();
-            let name_rename = item.name.clone();
+            let reference_names = references(&self.env.profiles, &item.id);
+            let refs = if reference_names.is_empty() {
+                "暂无引用".into()
+            } else {
+                reference_names.join("、")
+            };
+            let reference_count = reference_names.len();
             let name_delete = item.name.clone();
             let kind = item.kind;
-            let entry = ManagerItem::new("key", item.name.clone())
+            let mut entry = ManagerItem::new(if password {"lock"}else{"key"}, item.name.clone())
                 .secondary(kind_label)
-                .badge(if password { "密码" } else { "私钥" })
+                .badge(format!("{} 个连接",reference_count))
                 .detail_title(item.name.clone())
                 .detail_subtitle("凭证正文始终加密保存于本地或服务端保险库，不进入连接配置与日志。")
                 .meta("凭证类型", kind_label, false)
+                .meta("引用连接",refs,false)
+                .detail_notice(if password {"密码默认隐藏。仅在确认后才会复制到系统剪贴板。"}else{"可查看和复制 OpenSSH 公钥。私钥正文不会显示在界面中。"})
                 .meta(
                     "存储策略",
                     if password {
@@ -167,7 +261,7 @@ impl Workbench {
                                 Dialog::new("将密码复制到系统剪贴板？")
                                     .description("其他应用或剪贴板历史记录可能读取该密码。")
                                     .footer()
-                                    .danger_action("close", "取消", |_, _, _, _| {})
+                                    .action("close", "取消", |v, _, _, cx| v.credentials(cx)).cancel(|v,_,_,cx|v.credentials(cx))
                                     .primary_action("copy", "复制密码", move |v, _, _, cx| {
                                         v.vault_request(copy, cx)
                                     }),
@@ -178,23 +272,7 @@ impl Workbench {
                         }
                     },
                 )
-                .action(
-                    "edit",
-                    "重命名",
-                    ButtonTone::Default,
-                    move |v, _, _, cx| {
-                        v.show(
-                            Dialog::new("重命名凭证")
-                                .field("名称", name_rename)
-                                .footer()
-                                .danger_action("close", "取消", |v, _, _, cx| v.credentials(cx))
-                                .primary_action("save", "保存", move |v, f, _, cx| {
-                                    v.vault_request(Action::Rename(id_rename, f[0].take()), cx)
-                                }),
-                            cx,
-                        )
-                    },
-                )
+                .rename_action(move |v,f,_,cx|v.vault_request(Action::Rename(id_rename,f[0].take()),cx))
                 .action(
                     "trash",
                     "删除凭证",
@@ -202,9 +280,9 @@ impl Workbench {
                     move |v, _, _, cx| {
                         v.show(
                             Dialog::new(format!("删除凭证「{name_delete}」？"))
-                                .description("该操作不可撤销。引用它的连接将需要重新设置认证方式。")
+                                .description(format!("该操作不可撤销。将保留 {reference_count} 个引用此凭证的连接，下次连接前需要重新设置认证方式。"))
                                 .footer()
-                                .danger_action("close", "取消", |_, _, _, _| {})
+                                .action("close", "取消", |v, _, _, cx| v.credentials(cx)).cancel(|v,_,_,cx|v.credentials(cx))
                                 .danger_filled_action(
                                     "trash",
                                     "确认删除",
@@ -216,14 +294,24 @@ impl Workbench {
                         )
                     },
                 );
+            if password {
+                entry = entry.meta("凭证密码", "••••••••••••", true);
+            } else {
+                entry = entry.action(
+                    "eye",
+                    "查看公钥",
+                    ButtonTone::Default,
+                    move |v, _, _, cx| v.show_public_key(item.id, item.name, cx),
+                );
+            }
             manager = manager.item(entry);
         }
 
         self.show(
             Dialog::new("凭证管理")
-                .subtitle(title)
+                .subtitle(format!("{title} · {count} 项凭证"))
                 .status_pill("已解锁", true)
-                .manager(manager),
+                .manager(manager.initial_item(active)),
             cx,
         )
     }
@@ -342,7 +430,8 @@ impl Workbench {
                 )
                 .field(&format!("输入「{CONFIRM_CLEAR}」"), "")
                 .footer()
-                .danger_action("close", "取消", |_, _, _, _| {})
+                .action("close", "取消", |v, _, _, cx| v.credentials(cx))
+                .cancel(|v, _, _, cx| v.credentials(cx))
                 .danger_filled_action("trash", "永久清除", |v, f, _, cx| {
                     v.vault_request(Action::Clear(f[0].take()), cx)
                 }),
@@ -388,8 +477,9 @@ impl Workbench {
         }
         self.show(
             form.primary_action("save", "保存恢复密钥并继续", move |v, f, _, cx| {
-                if f[0].value() != f[1].value() {
-                    return v.message("两次输入的主密码不同", cx);
+                if f[0].value() != f[1].value() || f[0].value().is_empty() {
+                    v.setup_password(current, None, cx);
+                    return v.message("请输入主密码并确保两次输入一致", cx);
                 }
                 let password = SecretText::new(f[0].take());
                 let name = if remote {
@@ -411,5 +501,37 @@ impl Workbench {
             }),
             cx,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::references;
+    use qterm_core::domain::{
+        credential::CredentialId,
+        profile::{AuthPreference, ConnectionProfile, ProfileId},
+    };
+
+    #[test]
+    fn deletion_impact_uses_credential_ids_and_only_displays_profile_names() {
+        let profile = |name: &str, id: &str| {
+            ConnectionProfile::new(
+                ProfileId::parse(name).unwrap(),
+                name,
+                "example.invalid",
+                22,
+                "user",
+                AuthPreference::Password,
+                Some(CredentialId::parse(id).unwrap()),
+            )
+            .unwrap()
+        };
+        let profiles = [
+            profile("A", "shared"),
+            profile("B", "other"),
+            profile("C", "shared"),
+        ];
+        assert_eq!(references(&profiles, "shared"), ["A", "C"]);
+        assert!(references(&profiles, "none").is_empty());
     }
 }

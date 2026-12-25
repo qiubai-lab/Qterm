@@ -16,6 +16,7 @@ pub struct PopoverItem {
 }
 
 pub struct Popover {
+    pub picker: Option<crate::picker::ConnectionPicker>,
     pub title: Option<String>,
     pub anchor: Point<Pixels>,
     pub width: f32,
@@ -27,6 +28,7 @@ pub struct Popover {
 impl Popover {
     pub fn new(anchor: Point<Pixels>) -> Self {
         Self {
+            picker: None,
             title: None,
             anchor,
             width: 248.,
@@ -139,17 +141,21 @@ pub fn clamp_origin(
 
 impl Workbench {
     pub fn open_popover(&mut self, popover: Popover, cx: &mut Context<Self>) {
-        if popover.items.is_empty() {
+        if self.env.locked || (popover.items.is_empty() && popover.picker.is_none()) {
             return;
         }
         self.marked.abandon();
         self.cancel_pointer();
+        self.tab_ui.cancel_edit();
+        self.report_focus(false);
         self.popover = Some(popover);
         cx.notify();
     }
 
     pub fn close_popover(&mut self, cx: &mut Context<Self>) {
         if self.popover.take().is_some() {
+            self.marked.abandon();
+            self.report_focus(self.active);
             cx.notify();
         }
     }
@@ -158,6 +164,8 @@ impl Workbench {
         let Some(mut pop) = self.popover.take() else {
             return;
         };
+        self.marked.abandon();
+        self.report_focus(self.active);
         if index < pop.items.len() {
             let run = pop.items.remove(index).run;
             run(self, window, cx);
@@ -176,6 +184,9 @@ impl Workbench {
         let Some(pop) = self.popover.as_mut() else {
             return false;
         };
+        if pop.picker.is_some() {
+            return self.picker_key(e, cx);
+        }
         let count = pop.items.len();
         match e.keystroke.key.as_str() {
             "escape" => self.close_popover(cx),
@@ -200,7 +211,10 @@ impl Workbench {
             return div().into_any_element();
         };
         let t = self.theme();
-        let height = pop.estimated_height();
+        if let Some(picker) = &pop.picker {
+            return self.picker_view(picker, pop.anchor, viewport, cx);
+        }
+        let height = pop.estimated_height().min(f32::from(viewport.height) - 16.);
         let origin = clamp_origin(pop.anchor, pop.width, height, viewport);
 
         let mut list = div()
@@ -312,7 +326,7 @@ impl Workbench {
             .left(origin.x)
             .top(origin.y)
             .w(px(pop.width))
-            .max_h(px(400.))
+            .max_h(px(height))
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -343,6 +357,7 @@ impl Workbench {
 
         div()
             .id("popover-backdrop")
+            .occlude()
             .absolute()
             .inset_0()
             .on_mouse_down(
@@ -353,7 +368,11 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.close_popover(cx)),
             )
-            .child(card)
+            .child(card.with_animation(
+                "menu-in",
+                Animation::new(std::time::Duration::from_millis(105)),
+                |d, p| d.opacity(0.55 + p * 0.45),
+            ))
             .into_any_element()
     }
 }

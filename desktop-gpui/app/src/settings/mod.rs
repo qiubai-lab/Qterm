@@ -1,0 +1,379 @@
+//! System settings domain preferences, persistence orchestration, and dialog entrypoints.
+mod appearance_view;
+mod controls;
+pub mod editor;
+mod sections_view;
+mod view;
+
+use crate::{
+    dialogs::Dialog,
+    settings::editor::{SettingsEditor, SettingsTab},
+    workbench::Workbench,
+};
+use gpui::Context;
+use qterm_client::Error;
+use qterm_core::{
+    application::credential_lifecycle::{LockReason, Reschedule},
+    domain::settings::{
+        AppTheme, AppearanceSettings, AppearanceSettingsPatch, SecuritySettings, TerminalSettings,
+        UpdateSettings,
+    },
+    ports::settings_repository::{
+        AppearanceSettingsRepository, SettingsRepository, TerminalSettingsRepository,
+        UpdateSettingsRepository,
+    },
+};
+use qterm_runtime::Desktop;
+use serde_json::{Value, json};
+
+#[derive(Default, Clone, Copy)]
+pub struct Preferences {
+    pub appearance: AppearanceSettings,
+    pub security: SecuritySettings,
+    pub terminal: TerminalSettings,
+    pub updates: UpdateSettings,
+}
+
+impl Preferences {
+    pub fn local(host: &Desktop, warning: &mut Option<String>) -> Self {
+        let a = host.appearance.load();
+        let s = host.security.load();
+        let t = host.terminal.load();
+        let u = host.updates.load();
+        if (a.is_err() || s.is_err() || t.is_err() || u.is_err()) && warning.is_none() {
+            *warning = Some("部分设置读取失败，已使用临时默认值".to_owned());
+        }
+        Self {
+            appearance: a.ok().flatten().unwrap_or_default(),
+            security: s.ok().flatten().unwrap_or_default(),
+            terminal: t.ok().flatten().unwrap_or_default(),
+            updates: u.ok().flatten().unwrap_or_default(),
+        }
+    }
+
+    pub fn parse(root: &Value) -> Result<Self, Error> {
+        let a = &root["appearance"];
+        let s = &root["security"];
+        let t = &root["terminal"];
+        let theme = match a["theme"].as_str() {
+            Some("light") => AppTheme::Light,
+            Some("dark") => AppTheme::Dark,
+            Some("cyberpunk") => AppTheme::Cyberpunk,
+            _ => return Err(Error::Protocol),
+        };
+        let interval = |key: &str| {
+            serde_json::from_value(s.get(key).ok_or(Error::Protocol)?.clone())
+                .map_err(|_| Error::Protocol)
+        };
+        Ok(Self {
+            appearance: AppearanceSettings {
+                theme,
+                terminal_font_size: serde_json::from_value(a["terminalFontSize"].clone())
+                    .map_err(|_| Error::Protocol)?,
+                file_browser_font_size: serde_json::from_value(a["fileBrowserFontSize"].clone())
+                    .map_err(|_| Error::Protocol)?,
+                git_font_size: serde_json::from_value(a["gitFontSize"].clone())
+                    .map_err(|_| Error::Protocol)?,
+            },
+            security: SecuritySettings::new(
+                interval("credentialAutoLockAfterSeconds")?,
+                interval("terminalAutoLockAfterSeconds")?,
+            )
+            .map_err(|_| Error::Protocol)?,
+            terminal: TerminalSettings {
+                remote_shell_integration_enabled: t["remoteShellIntegrationEnabled"]
+                    .as_bool()
+                    .ok_or(Error::Protocol)?,
+                history_free_bash_enabled: t["historyFreeBashEnabled"]
+                    .as_bool()
+                    .ok_or(Error::Protocol)?,
+            },
+            updates: UpdateSettings::default(),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Setting {
+    Appearance(AppearanceSettings),
+    Security(SecuritySettings),
+    Terminal(TerminalSettings),
+    Updates(UpdateSettings),
+}
+
+impl Setting {
+    fn request(self) -> Option<(&'static str, Value)> {
+        Some(match self {
+            Self::Appearance(a) => (
+                "/settings/appearance",
+                json!({
+                    "theme": match a.theme {
+                        AppTheme::Cyberpunk => "cyberpunk",
+                        AppTheme::Dark => "dark",
+                        AppTheme::Light => "light",
+                    },
+                    "terminalFontSize": a.terminal_font_size,
+                    "fileBrowserFontSize": a.file_browser_font_size,
+                    "gitFontSize": a.git_font_size
+                }),
+            ),
+            Self::Security(s) => (
+                "/settings/security",
+                json!({
+                    "credentialAutoLockAfterSeconds": s.credential_auto_lock_after_seconds,
+                    "terminalAutoLockAfterSeconds": s.terminal_auto_lock_after_seconds
+                }),
+            ),
+            Self::Terminal(t) => (
+                "/settings/terminal",
+                json!({
+                    "remoteShellIntegrationEnabled": t.remote_shell_integration_enabled,
+                    "historyFreeBashEnabled": t.history_free_bash_enabled
+                }),
+            ),
+            Self::Updates(_) => return None,
+        })
+    }
+
+    fn local(self, h: &Desktop) -> Result<(), String> {
+        match self {
+            Self::Appearance(a) => h.appearance.save(AppearanceSettingsPatch {
+                theme: a.theme,
+                terminal_font_size: Some(a.terminal_font_size),
+                file_browser_font_size: Some(a.file_browser_font_size),
+                git_font_size: Some(a.git_font_size),
+            }),
+            Self::Security(s) => h.security.save(s),
+            Self::Terminal(t) => h.terminal.save(t),
+            Self::Updates(u) => h.updates.save(u),
+        }
+        .map_err(|_| "无法保存设置，请检查配置目录".to_string())
+    }
+}
+
+impl Workbench {
+    pub(crate) fn save_update_preference(
+        &mut self,
+        auto_check_on_startup: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.save_settings(
+            Setting::Updates(UpdateSettings {
+                auto_check_on_startup,
+            }),
+            cx,
+        );
+    }
+
+    pub(crate) fn save_settings(&mut self, setting: Setting, cx: &mut Context<Self>) {
+        if self.env.remote.is_some()
+            && let Some((path, data)) = setting.request()
+        {
+            self.api(
+                cx,
+                move |client| {
+                    Box::pin(async move { Preferences::parse(&client.put(path, data).await?) })
+                },
+                move |v, next, cx| {
+                    v.env.settings = next;
+                    v.sync_settings_editor("已保存服务器设置", false, cx);
+                },
+            );
+            return;
+        }
+        let id = self.env.id;
+        let host = self.host.clone();
+        let job = self
+            .host
+            .handle
+            .spawn_blocking(move || setting.local(&host));
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |v, cx| {
+                if !matches!(result, Ok(Ok(()))) {
+                    if v.env.id == id {
+                        v.sync_settings_editor("设置保存失败，请检查配置目录", true, cx);
+                    }
+                    return;
+                }
+                let Some(local) = v.environment(id) else {
+                    return;
+                };
+                match setting {
+                    Setting::Terminal(t) => local.settings.terminal = t,
+                    Setting::Appearance(a) => local.settings.appearance = a,
+                    Setting::Updates(u) => local.settings.updates = u,
+                    Setting::Security(s) => {
+                        local.settings.security = s;
+                        match v.host.credentials.reschedule(s) {
+                            Reschedule::Schedule(next) => v.host.schedule_lock(Some(next)),
+                            Reschedule::LockNow => {
+                                v.host.credentials.lock(LockReason::Timeout);
+                            }
+                            Reschedule::None => {}
+                        }
+                    }
+                }
+                if v.env.id == id && !v.env.locked {
+                    v.sync_settings_editor("已保存本机设置", false, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn sync_settings_editor(&mut self, message: &str, is_error: bool, cx: &mut Context<Self>) {
+        let prefs = self.env.settings;
+        if let Some(dialog) = self.dialogs.last_mut()
+            && let Some(editor) = dialog.settings_editor.as_mut()
+        {
+            if !is_error {
+                editor.sync_saved(prefs);
+            }
+            editor.set_feedback(message, is_error);
+            dialog.error = None;
+            cx.notify();
+            return;
+        }
+        self.message(message, cx);
+    }
+
+    pub fn settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_at(0, cx);
+    }
+
+    pub(crate) fn settings_at(&mut self, initial: usize, cx: &mut Context<Self>) {
+        let local = self.env.remote.is_none();
+        let tab = SettingsTab::from_index(initial, local);
+        let editor = SettingsEditor::new(self.env.settings, local, tab);
+        self.show(
+            Dialog::new("系统设置")
+                .subtitle(format!("当前环境：{}", self.env.title()))
+                .status_pill(
+                    if self.env.remote.is_some() {
+                        "远程服务"
+                    } else {
+                        "本机"
+                    },
+                    self.env.remote.is_some(),
+                )
+                .settings_editor(editor),
+            cx,
+        );
+    }
+
+    pub(crate) fn apply_settings_appearance(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.dialogs.last_mut() else {
+            return;
+        };
+        let Some(ed) = dialog.settings_editor.as_mut() else {
+            return;
+        };
+        match ed.parse_appearance() {
+            Ok(next) => {
+                ed.clear_feedback();
+                self.save_settings(Setting::Appearance(next), cx);
+            }
+            Err((field_index, message)) => {
+                ed.active_field = Some(field_index);
+                ed.set_feedback(message, true);
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn apply_settings_security(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.dialogs.last_mut() else {
+            return;
+        };
+        let Some(ed) = dialog.settings_editor.as_mut() else {
+            return;
+        };
+        let next = match ed.parse_security() {
+            Ok(next) => next,
+            Err((field_index, message)) => {
+                ed.active_field = Some(field_index);
+                ed.set_feedback(message, true);
+                cx.notify();
+                return;
+            }
+        };
+        if next.terminal_auto_lock_after_seconds.is_some()
+            && self.env.remote.is_none()
+            && !self
+                .host
+                .credentials
+                .status()
+                .is_ok_and(|st| st.initialized)
+        {
+            if let Some(ed) = self
+                .dialogs
+                .last_mut()
+                .and_then(|d| d.settings_editor.as_mut())
+            {
+                ed.set_feedback("启用工作区空闲锁前请先设置凭证库主密码", true);
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(ed) = self
+            .dialogs
+            .last_mut()
+            .and_then(|d| d.settings_editor.as_mut())
+        {
+            ed.clear_feedback();
+        }
+        self.save_settings(Setting::Security(next), cx);
+    }
+
+    pub(crate) fn toggle_osc7_setting(&mut self, cx: &mut Context<Self>) {
+        let t = self.env.settings.terminal;
+        let next = Setting::Terminal(TerminalSettings {
+            remote_shell_integration_enabled: !t.remote_shell_integration_enabled,
+            ..t
+        });
+        if t.remote_shell_integration_enabled {
+            self.save_settings(next, cx);
+        } else {
+            self.show(
+                Dialog::new("开启 OSC 7 终端目录跟踪？")
+                    .description(
+                        "新建或重连时，Qterm 将安装目录跟踪 Hook。不会修改远程 Shell 配置文件。",
+                    )
+                    .footer()
+                    .action("close", "取消", |_, _, _, _| {})
+                    .primary_action("check", "确认开启", move |v, _, _, cx| {
+                        v.save_settings(next, cx)
+                    }),
+                cx,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_snapshot_validates_both_timeout_and_panel_sizes() {
+        let mut doc = json!({});
+        for setting in [
+            Setting::Security(Default::default()),
+            Setting::Terminal(Default::default()),
+            Setting::Appearance(Default::default()),
+        ] {
+            let (path, data) = setting.request().expect("remote setting payload");
+            doc[path.rsplit('/').next().unwrap()] = data;
+        }
+        assert_eq!(
+            Preferences::parse(&doc).unwrap().security,
+            SecuritySettings::default()
+        );
+        doc["security"]["terminalAutoLockAfterSeconds"] = json!(59);
+        assert!(Preferences::parse(&doc).is_err());
+        doc["security"]["terminalAutoLockAfterSeconds"] = Value::Null;
+        doc["appearance"]["fileBrowserFontSize"] = json!(23);
+        assert!(Preferences::parse(&doc).is_err());
+    }
+}

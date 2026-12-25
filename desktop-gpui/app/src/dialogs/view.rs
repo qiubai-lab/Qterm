@@ -7,7 +7,7 @@ use crate::{
 use gpui::{prelude::*, *};
 
 impl Workbench {
-    pub(super) fn render_dialog_field(
+    pub(crate) fn render_dialog_field(
         &self,
         i: usize,
         field: &Field,
@@ -107,9 +107,9 @@ impl Workbench {
                     .when(active, |d| d.aria_active_descendant())
                     .flex()
                     .items_center()
-                    .h(px(32.))
+                    .h(px(crate::design::CONTROL_HEIGHT))
                     .px(px(9.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::design::CONTROL_RADIUS))
                     .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
@@ -121,7 +121,9 @@ impl Workbench {
                         MouseButton::Left,
                         cx.listener(move |view, _, _, cx| {
                             if let Some(d) = view.dialogs.last_mut() {
-                                if in_manager {
+                                if let Some(editor) = d.connection_editor.as_mut() {
+                                    editor.active_field = Some(i);
+                                } else if in_manager {
                                     if let Some(m) = d.manager.as_mut() {
                                         m.field_index = Some(i);
                                     }
@@ -144,6 +146,9 @@ impl Workbench {
         };
         if let Some(conn) = &d.connection_editor {
             return self.connection_editor_view(d, conn, a11y, cx);
+        }
+        if let Some(settings) = &d.settings_editor {
+            return self.settings_dialog_view(d, settings, a11y, cx);
         }
         if let Some(manager) = &d.manager {
             return self.manager_dialog_view(d, manager, a11y, cx);
@@ -379,7 +384,11 @@ impl Workbench {
             .justify_center()
             .bg(rgba(0x020304b8))
             .occlude()
-            .child(panel)
+            .child(panel.with_animation(
+                "dialog-in",
+                Animation::new(std::time::Duration::from_millis(120)),
+                |d, p| d.opacity(0.65 + 0.35 * p),
+            ))
             .into_any_element()
     }
 }

@@ -5992,6 +5992,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "objc2 0.6.5",
  "qterm-client",
  "qterm-clipboard",
  "qterm-core",
@@ -6008,6 +6009,7 @@ dependencies = [
  "unicode-width",
  "uuid",
  "windows-sys 0.61.2",
+ "x11rb",
  "zeroize",
 ]
 

@@ -28,6 +28,7 @@ pub struct ManagerItem {
     pub meta: Vec<ManagerMeta>,
     pub fields: Vec<Field>,
     pub actions: Vec<Choice>,
+    pub rename: Option<usize>,
 }
 
 impl ManagerItem {
@@ -45,6 +46,7 @@ impl ManagerItem {
             meta: Vec::new(),
             fields: Vec::new(),
             actions: Vec::new(),
+            rename: None,
         }
     }
 
@@ -82,9 +84,25 @@ impl ManagerItem {
         self
     }
 
-    pub fn field(mut self, label: &str, value: impl Into<String>) -> Self {
-        self.fields.push(Field::new(label, value.into(), false));
-        self
+    pub fn rename_action(
+        mut self,
+        run: impl FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Self {
+        self.rename = Some(self.actions.len());
+        self.action("edit", "重命名", ButtonTone::Default, run)
+    }
+    fn begin_rename(&mut self, index: usize) {
+        self.fields
+            .push(Field::new("凭证名称", self.label.clone(), false));
+        self.fields[0].anchor = 0;
+        self.actions[index].tone = ButtonTone::Primary;
+        self.actions[index].label = "保存名称".into();
+        self.actions[index].icon = "save";
+        for (i, action) in self.actions.iter_mut().enumerate() {
+            if i != index && action.tone == ButtonTone::Primary {
+                action.tone = ButtonTone::Default;
+            }
+        }
     }
 
     pub fn action(
@@ -171,6 +189,7 @@ impl Manager {
     pub fn initial_item(mut self, index: usize) -> Self {
         if index < self.items.len() {
             self.active = index;
+            self.sidebar_scroll.scroll_to_item(index);
         }
         self
     }
@@ -218,6 +237,26 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(d) = self.dialogs.last_mut()
+            && let Some(m) = &mut d.manager
+            && let Some(item) = m.items.get_mut(m.active)
+            && item.rename == Some(action_index)
+        {
+            if item.fields.is_empty() {
+                item.begin_rename(action_index);
+                m.field_index = Some(0);
+                d.error = None;
+                self.marked.abandon();
+                cx.notify();
+                return;
+            }
+            let name = item.fields[0].value().trim();
+            if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+                d.error = Some("请输入 1–80 个字符的名称".into());
+                cx.notify();
+                return;
+            }
+        }
         let Some(mut d) = self.dialogs.pop() else {
             return;
         };
@@ -240,5 +279,27 @@ impl Workbench {
             self.report_focus(true);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn editing_a_name_cannot_trigger_copy_on_enter() {
+        let mut item = ManagerItem::new("key", "测试名称")
+            .action("copy", "复制密码", ButtonTone::Primary, |_, _, _, _| {})
+            .rename_action(|_, _, _, _| {});
+        let index = item.rename.unwrap();
+        item.begin_rename(index);
+        assert_eq!(
+            item.actions
+                .iter()
+                .position(|a| a.tone == ButtonTone::Primary),
+            Some(index)
+        );
+        assert_eq!(item.fields.len(), 1);
+        item.fields[0].insert("新名称");
+        assert_eq!(item.fields[0].value(), "新名称");
     }
 }

@@ -80,17 +80,26 @@ async fn commit_key(
     Ok(())
 }
 
+fn vault_gate(status: &Value) -> Result<Option<Outcome>> {
+    let initialized = status["initialized"].as_bool().ok_or("无效的凭证库状态")?;
+    if status["legacy"] == true {
+        return Ok(Some(Outcome::Locked { legacy: true }));
+    }
+    if !initialized {
+        return Ok(Some(Outcome::Empty));
+    }
+    if status["unlocked"] != true {
+        return Ok(Some(Outcome::Locked { legacy: false }));
+    }
+    Ok(None)
+}
+
 pub(super) async fn apply(c: &Client, action: Action) -> Result<Outcome> {
     match action {
         Action::View => {
             let status = c.get("/vault").await.map_err(error)?;
-            if !status["initialized"].as_bool().ok_or("无效的凭证库状态")? {
-                return Ok(Outcome::Empty);
-            }
-            if status["unlocked"] != true {
-                return Ok(Outcome::Locked {
-                    legacy: status["legacy"] == true,
-                });
+            if let Some(gate) = vault_gate(&status)? {
+                return Ok(gate);
             }
             let rows = serde_json::from_value(c.get("/credentials").await.map_err(error)?)
                 .map_err(|_| "无法读取凭证列表")?;
@@ -189,4 +198,26 @@ pub(super) async fn apply(c: &Client, action: Action) -> Result<Outcome> {
         }
     }
     Ok(Outcome::Saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_precedes_setup_and_only_unlocked_vaults_list_credentials() {
+        let mut status = json!({"initialized":false,"unlocked":false,"legacy":true});
+        assert!(matches!(
+            vault_gate(&status).unwrap(),
+            Some(Outcome::Locked { legacy: true })
+        ));
+        status["legacy"] = json!(false);
+        assert!(matches!(vault_gate(&status).unwrap(), Some(Outcome::Empty)));
+        status["initialized"] = json!(true);
+        assert!(matches!(
+            vault_gate(&status).unwrap(),
+            Some(Outcome::Locked { legacy: false })
+        ));
+        status["unlocked"] = json!(true);
+        assert!(vault_gate(&status).unwrap().is_none());
+    }
 }

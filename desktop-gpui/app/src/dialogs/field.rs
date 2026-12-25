@@ -7,6 +7,7 @@ pub struct Field {
     pub text: Zeroizing<String>,
     pub secret: bool,
     pub required: bool,
+    max_bytes: usize,
     pub cursor: usize,
     pub anchor: usize,
 }
@@ -19,9 +20,16 @@ impl Field {
             text: Zeroizing::new(text),
             secret,
             required: false,
+            max_bytes: 64 * 1024,
             cursor: len,
             anchor: len,
         }
+    }
+    pub fn search(text: String) -> Self {
+        let mut field = Self::new("搜索终端输出", text, false);
+        field.max_bytes = 4096;
+        field.anchor = 0;
+        field
     }
     pub fn required(mut self) -> Self {
         self.required = true;
@@ -40,7 +48,7 @@ impl Field {
     }
     pub fn insert(&mut self, text: &str) {
         let range = self.range();
-        if self.text.len() - range.len() + text.len() > 64 * 1024
+        if self.text.len() - range.len() + text.len() > self.max_bytes
             || text.contains(['\0', '\r', '\n'])
         {
             return;
@@ -122,6 +130,17 @@ impl Field {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn search_replaces_seed_and_limits_paste_by_result_size() {
+        let mut f = Field::search("选中的内容".to_owned());
+        f.insert("日志");
+        assert_eq!(f.value(), "日志");
+        f.insert(&"字".repeat(1364));
+        assert_eq!(f.value(), "日志");
+        f.anchor = 0;
+        f.insert(&"x".repeat(4096));
+        assert_eq!(f.value().len(), 4096);
+    }
     #[test]
     fn edits_keep_combining_marks_together_and_secrets_masked() {
         let mut f = Field::new("密码", "中文e\u{301}".into(), true);

@@ -35,6 +35,7 @@ pub struct Dialog {
     pub close_after_save: bool,
     pub manager: Option<manager::Manager>,
     pub connection_editor: Option<crate::profiles::manager::ConnectionEditor>,
+    pub settings_editor: Option<crate::settings::editor::SettingsEditor>,
 }
 
 impl Dialog {
@@ -56,6 +57,7 @@ impl Dialog {
             close_after_save: false,
             manager: None,
             connection_editor: None,
+            settings_editor: None,
             scroll: Default::default(),
         }
     }
@@ -94,6 +96,10 @@ impl Dialog {
     }
     pub fn connection_editor(mut self, editor: crate::profiles::manager::ConnectionEditor) -> Self {
         self.connection_editor = Some(editor);
+        self
+    }
+    pub fn settings_editor(mut self, editor: crate::settings::editor::SettingsEditor) -> Self {
+        self.settings_editor = Some(editor);
         self
     }
     pub fn field(mut self, label: &str, value: impl Into<String>) -> Self {
@@ -162,6 +168,9 @@ impl Dialog {
         if let Some(ed) = self.connection_editor.as_mut() {
             return ed.current_field_mut();
         }
+        if let Some(ed) = self.settings_editor.as_mut() {
+            return ed.current_field_mut();
+        }
         if let Some(m) = self.manager.as_mut() {
             return m.current_field_mut();
         }
@@ -181,6 +190,7 @@ impl Workbench {
         self.marked.abandon();
         self.caret = None;
         self.popover = None;
+        self.tab_ui.cancel_edit();
         self.cancel_pointer();
         self.notice = None;
         self.dialogs.push(dialog);
@@ -225,7 +235,34 @@ impl Workbench {
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         if let Some(ed) = dialog.connection_editor.as_mut() {
+            if ed.saving {
+                return true;
+            }
             match key {
+                "f" if m.control || m.platform => {
+                    ed.active_field = Some(4);
+                    ed.filter.anchor = 0;
+                    ed.filter.cursor = ed.filter.value().len();
+                    self.marked.abandon();
+                }
+                "escape" if ed.active_field == Some(4) => {
+                    ed.filter.take();
+                    ed.active_field =
+                        (ed.tab == crate::profiles::manager::EditorTab::Basic).then_some(0);
+                }
+                "enter" | "return" if ed.active_field == Some(4) => {
+                    let query = ed.filter.value().trim().to_lowercase();
+                    if let Some(profile) = ed
+                        .directory
+                        .profiles
+                        .iter()
+                        .find(|p| crate::picker::index_key(p).contains(&query))
+                        .cloned()
+                    {
+                        ed.tab = crate::profiles::manager::EditorTab::Basic;
+                        ed.load_profile(&profile);
+                    }
+                }
                 "escape" => self.dismiss(window, cx),
                 "enter" | "return" => {
                     self.save_inline_profile(cx);
@@ -234,9 +271,9 @@ impl Workbench {
                     if ed.tab == crate::profiles::manager::EditorTab::Basic {
                         let cur = ed.active_field.unwrap_or(0);
                         ed.active_field = Some(if m.shift {
-                            (cur + 3) % 4
+                            (cur + 4) % 5
                         } else {
-                            (cur + 1) % 4
+                            (cur + 1) % 5
                         });
                         self.marked.abandon();
                     }
@@ -245,6 +282,37 @@ impl Workbench {
                     if !ed.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
                         return false;
                     }
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if let Some(ed) = dialog.settings_editor.as_mut() {
+            use crate::settings::editor::SettingsTab;
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => match ed.tab {
+                    SettingsTab::Appearance => self.apply_settings_appearance(cx),
+                    SettingsTab::Security => self.apply_settings_security(cx),
+                    SettingsTab::General => self.configuration(cx),
+                    SettingsTab::About => self.about(cx),
+                    _ => {}
+                },
+                "tab" => {
+                    ed.cycle_field(m.shift);
+                    self.marked.abandon();
+                }
+                "up" | "down" => {
+                    ed.step_tab(if key == "up" { -1 } else { 1 });
+                    self.marked.abandon();
+                }
+                _ if !e.prefer_character_input => {
+                    if !ed.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    ed.clear_feedback();
                     window.notify_text_input_changed(&self.focus);
                 }
                 _ => return false,
@@ -310,7 +378,16 @@ impl Workbench {
         match key {
             "escape" => self.dismiss(window, cx),
             "enter" | "return" => {
-                let i = dialog.selected.saturating_sub(dialog.fields.len());
+                let i = dialog
+                    .selected
+                    .checked_sub(dialog.fields.len())
+                    .unwrap_or_else(|| {
+                        dialog
+                            .choices
+                            .iter()
+                            .position(|c| c.tone == ButtonTone::Primary)
+                            .unwrap_or(0)
+                    });
                 self.finish(Some(i), window, cx);
             }
             "tab" | "up" | "down" if count > 0 => {

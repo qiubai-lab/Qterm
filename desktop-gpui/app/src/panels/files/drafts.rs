@@ -12,7 +12,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Clone, PartialEq, Eq)]
-struct Stamp(Uuid, u64, String);
+struct Stamp(Uuid, u64, String, bool);
 #[derive(Default)]
 pub struct Draft {
     pub token: Option<Uuid>,
@@ -25,8 +25,12 @@ impl Files {
     fn stamp(&self) -> Option<Stamp> {
         self.editor
             .as_ref()
-            .map(|e| Stamp(e.id, e.buffer.version, e.revision.clone()))
-            .or_else(|| self.image.as_ref().map(|p| Stamp(p.id, 0, String::new())))
+            .map(|e| Stamp(e.id, e.buffer.version, e.revision.clone(), e.editing))
+            .or_else(|| {
+                self.image
+                    .as_ref()
+                    .map(|p| Stamp(p.id, 0, String::new(), false))
+            })
     }
     pub fn unsent(&self) -> bool {
         self.draft.revision.is_some() && self.draft.sent != self.stamp()
@@ -39,7 +43,7 @@ impl Files {
     fn snapshot(&self) -> Value {
         match &self.editor {
             Some(e) => {
-                json!({"entry":e.entry,"kind":"text","mode":"edit","loading":false,"error":"",
+                json!({"entry":e.entry,"kind":e.kind(),"mode":if e.editing {"edit"} else {"preview"},"loading":false,"error":"",
                 "content":e.buffer.text,"original":e.buffer.original,"revision":e.revision,"imageUrl":""})
             }
             None => self.image.as_ref().map_or(Value::Null, |p| {
@@ -92,9 +96,11 @@ impl Files {
                         },
                     );
                     doc.buffer.original = original;
+                    doc.set_editing(value["mode"] != "preview");
                     editor = Some(doc);
                 }
             }
+            self.input = None;
             self.editor = editor;
             self.image = image;
         }
@@ -282,6 +288,32 @@ mod tests {
         assert_eq!(f.snapshot()["content"], "一draft");
         f.restore(3, f.snapshot()).unwrap();
         assert!(!f.unsent());
+    }
+    #[test]
+    fn markdown_preview_search_and_mode_switch_do_not_replace_source_or_draft() {
+        let mut f = Files::default();
+        let source = "# 标题\n[文档](https://example.org) · 文档";
+        let data = json!({"entry":{"path":"/README.md","name":"README.md","isDirectory":false,"isSymlink":false,"size":45},"kind":"markdown","mode":"preview","original":"older","revision":"r","content":source});
+        f.restore(7, data).unwrap();
+        assert!(f.dirty());
+        let editor = f.editor.as_mut().unwrap();
+        assert!(!editor.editing);
+        editor.search = "example.org".into();
+        assert!(!editor.find_match(false, true));
+        editor.search = "文档".into();
+        assert!(editor.find_match(false, true));
+        assert_eq!(editor.match_label(), "1 / 2");
+        assert!(editor.find_match(true, false));
+        assert_eq!(editor.match_label(), "2 / 2");
+        assert_eq!(editor.buffer.text, source);
+        assert!(!f.unsent());
+        f.editor.as_mut().unwrap().set_editing(true);
+        assert!(f.unsent());
+        let snapshot = f.snapshot();
+        assert_eq!(snapshot["kind"], "markdown");
+        assert_eq!(snapshot["mode"], "edit");
+        assert_eq!(snapshot["content"], source);
+        assert_eq!(snapshot["original"], "older");
     }
     #[test]
     fn retained_picture_is_a_reference_until_an_explicit_open() {

@@ -147,7 +147,7 @@ def main():
                 check(not any(term in linked for term in ("not found", "webkit", "webview", "node.so")),
                       "Missing or forbidden Linux runtime dependency")
             if args.verify_window:
-                scenes = ["split", "git", "drag", "editor", "conflict"]
+                scenes = ["split", "parity", "git", "drag", "editor", "conflict"]
                 if name.startswith("windows"):
                     scenes += ["resize", "resize"]
                 for i, scene in enumerate(scenes):

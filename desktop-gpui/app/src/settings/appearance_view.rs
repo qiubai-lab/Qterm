@@ -1,0 +1,693 @@
+//! Appearance section of System Settings: inset workbench theme cards, segmented font switcher,
+//! and a live typography preview canvas.
+use super::editor::{FONT_ROWS, SettingsEditor};
+use crate::{
+    theme::{Theme, mono},
+    ui::icon,
+    workbench::Workbench,
+};
+use gpui::{prelude::*, *};
+use qterm_core::domain::settings::AppTheme;
+
+const SEGMENT_SPRING: SpringConfig = SpringConfig::new(580.0, 44.0, 1.0);
+const TONE_SPRING: SpringConfig = SpringConfig::new(480.0, 42.0, 1.0);
+
+impl Workbench {
+    pub(super) fn settings_appearance_stage(
+        &self,
+        ed: &SettingsEditor,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.muted))
+                            .child("主题预设"),
+                    )
+                    .child(self.theme_preset_row(ed, cx)),
+            )
+            .child(self.font_segment_bar(ed, cx))
+            .child(self.font_live_preview_card(ed, a11y, cx))
+            .into_any_element()
+    }
+
+    fn theme_preset_row(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let mut row = div().flex().gap(px(9.)).flex_shrink_0();
+        for (i, (theme, label)) in [
+            (AppTheme::Dark, "深色"),
+            (AppTheme::Light, "亮色"),
+            (AppTheme::Cyberpunk, "赛博霓虹"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let sample = Theme::from(theme);
+            let selected = ed.theme == theme;
+            let active_border = if t.kind() == AppTheme::Cyberpunk {
+                t.selection_marker
+            } else {
+                t.accent
+            };
+            let tab_bar_accent = if theme == AppTheme::Cyberpunk {
+                sample.selection_marker
+            } else {
+                sample.accent
+            };
+            let rail_icon_color = if theme == AppTheme::Light {
+                sample.dim
+            } else {
+                sample.muted
+            };
+            let dot_color = if theme == AppTheme::Light {
+                0x9aa4a0_u32
+            } else {
+                0x545b66_u32
+            };
+
+            // Explicit matching corner radii on top/bottom children prevent GPUI's rectangular
+            // overflow clip from ever letting square inner corners bleed outside rounded borders.
+            let preview = div()
+                .rounded(px(6.))
+                .bg(rgb(sample.canvas))
+                .border_1()
+                .border_color(rgb(sample.border))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .rounded_t(px(5.))
+                        .h(px(13.))
+                        .px(px(6.))
+                        .bg(rgb(sample.chrome))
+                        .border_b_1()
+                        .border_color(rgb(sample.subtle))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(div().flex().items_center().gap(px(2.5)).children(
+                            (0..3).map(|_| div().size(px(3.5)).rounded_full().bg(rgb(dot_color))),
+                        ))
+                        .child(
+                            div()
+                                .w(px(24.))
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(rgb(tab_bar_accent))
+                                .opacity(0.65),
+                        ),
+                )
+                .child(
+                    div()
+                        .rounded_b(px(5.))
+                        .h(px(50.))
+                        .flex()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .rounded_bl(px(5.))
+                                .bg(rgb(sample.canvas))
+                                .px(px(7.))
+                                .py(px(7.))
+                                .flex()
+                                .flex_col()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .child(
+                                            div()
+                                                .font_family(mono())
+                                                .text_size(px(7.5))
+                                                .line_height(px(8.))
+                                                .text_color(rgb(tab_bar_accent))
+                                                .child("›"),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(62.))
+                                                .h(px(3.))
+                                                .rounded_full()
+                                                .bg(rgb(sample.muted))
+                                                .opacity(0.72),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .ml(px(7.))
+                                        .w(px(44.))
+                                        .h(px(3.))
+                                        .rounded_full()
+                                        .bg(rgb(sample.accent))
+                                        .opacity(0.85),
+                                )
+                                .child(
+                                    div()
+                                        .ml(px(7.))
+                                        .w(px(30.))
+                                        .h(px(3.))
+                                        .rounded_full()
+                                        .bg(rgb(sample.dim))
+                                        .opacity(0.75),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .child(
+                                            div()
+                                                .font_family(mono())
+                                                .text_size(px(7.5))
+                                                .line_height(px(8.))
+                                                .text_color(rgb(sample.dim))
+                                                .child("›"),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(4.))
+                                                .h(px(5.5))
+                                                .rounded(px(1.))
+                                                .bg(rgb(tab_bar_accent)),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w(px(17.))
+                                .flex_shrink_0()
+                                .rounded_br(px(5.))
+                                .bg(rgb(sample.chrome))
+                                .border_l_1()
+                                .border_color(rgb(sample.subtle))
+                                .py(px(6.))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(icon("terminal", 8., sample.accent))
+                                .child(icon("files", 8., rail_icon_color)),
+                        ),
+                );
+
+            row = row.child(
+                div()
+                    .id(("settings-theme-card", i))
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .aria_selected(selected)
+                    .flex_1()
+                    .min_w_0()
+                    .cursor_pointer()
+                    .rounded(px(10.))
+                    .p(px(7.))
+                    .bg(rgb(if selected {
+                        t.selection_surface
+                    } else {
+                        t.surface
+                    }))
+                    .border_1()
+                    .border_color(rgb(if selected { active_border } else { t.border }))
+                    .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
+                    .flex()
+                    .flex_col()
+                    .gap(px(7.))
+                    .child(preview)
+                    .child(
+                        div()
+                            .h(px(18.))
+                            .px(px(2.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_weight(if selected {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::MEDIUM
+                                    })
+                                    .text_color(rgb(if selected { t.text_strong } else { t.text }))
+                                    .child(label),
+                            )
+                            .when(selected, |d| {
+                                d.child(
+                                    div()
+                                        .size(px(15.))
+                                        .rounded_full()
+                                        .bg(rgb(active_border))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(icon("check", 10., t.primary_action_contrast)),
+                                )
+                            }),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(ed) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.settings_editor.as_mut())
+                        {
+                            ed.theme = theme;
+                        }
+                        v.apply_settings_appearance(cx);
+                    })),
+            );
+        }
+        row
+    }
+
+    fn font_segment_bar(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let muted = Hsla::from(rgb(t.muted));
+        let active_fg = Hsla::from(rgb(t.text_strong));
+        let segments = [("terminal", "终端"), ("files", "文件管理"), ("git", "Git")];
+
+        let mut track = div()
+            .relative()
+            .flex_1()
+            .h_full()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(relative(1.0 / 3.0))
+                    .rounded(px(6.))
+                    .bg(rgb(t.selection_surface))
+                    .border_1()
+                    .border_color(rgb(t.selection_border()))
+                    .with_spring(
+                        "appearance-font-tab-pill",
+                        SpringAnimation::new(SEGMENT_SPRING)
+                            .to(ed.font_tab as f32)
+                            .with_epsilon(0.005),
+                        |el, pos| el.left(relative(pos / 3.0)),
+                    ),
+            );
+
+        for (i, (glyph, label)) in segments.into_iter().enumerate() {
+            let selected = ed.font_tab == i;
+            track = track.child(
+                div()
+                    .id(("appearance-font-tab", i))
+                    .role(Role::Tab)
+                    .aria_label(label)
+                    .aria_selected(selected)
+                    .flex_1()
+                    .h_full()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(6.))
+                    .child(icon(
+                        glyph,
+                        13.,
+                        if selected { t.text_strong } else { t.muted },
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .child(label)
+                            .with_spring(
+                                ("appearance-font-tab-tone", i),
+                                SpringAnimation::new(TONE_SPRING)
+                                    .to(selected)
+                                    .with_epsilon(0.01),
+                                move |el, phase| {
+                                    el.text_color(phase.interpolate_clamped(muted, active_fg))
+                                },
+                            ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, _, _, cx| {
+                            if let Some(ed) = v
+                                .dialogs
+                                .last_mut()
+                                .and_then(|d| d.settings_editor.as_mut())
+                            {
+                                ed.select_font_tab(i);
+                            }
+                            v.marked.abandon();
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+
+        div()
+            .h(px(34.))
+            .p(px(3.))
+            .rounded(px(8.))
+            .bg(rgb(t.panel_bg()))
+            .border_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .items_center()
+            .child(track)
+    }
+
+    fn font_live_preview_card(
+        &self,
+        ed: &SettingsEditor,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let t = self.theme();
+        let row = ed.font_tab.min(FONT_ROWS.len() - 1);
+        let spec = &FONT_ROWS[row];
+        let field = &ed.fields[row];
+        let active = ed.active_field == Some(row);
+        let current_num = field
+            .value()
+            .trim()
+            .parse::<u8>()
+            .unwrap_or(spec.default)
+            .clamp(10, spec.max);
+        let is_default = current_num == spec.default;
+        let can_dec = current_num > 10;
+        let can_inc = current_num < spec.max;
+        let preview_px = f32::from(current_num);
+
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(28.))
+                    .rounded(px(6.))
+                    .bg(rgb(t.control_bg()))
+                    .border_1()
+                    .border_color(rgb(if active { t.focus } else { t.border }))
+                    .child(
+                        div()
+                            .id(("font-dec", row))
+                            .role(Role::Button)
+                            .aria_label(format!("减小{}", spec.label))
+                            .w(px(26.))
+                            .h_full()
+                            .rounded_l(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_r_1()
+                            .border_color(rgb(t.subtle))
+                            .text_size(px(12.5))
+                            .text_color(rgb(if can_dec { t.text } else { t.text_disabled }))
+                            .when(can_dec, |d| {
+                                d.cursor_pointer()
+                                    .hover(move |s| s.bg(rgb(t.hover)))
+                                    .on_click(cx.listener(move |v, _, _, cx| {
+                                        if let Some(ed) = v
+                                            .dialogs
+                                            .last_mut()
+                                            .and_then(|d| d.settings_editor.as_mut())
+                                        {
+                                            ed.step_font(row, -1);
+                                        }
+                                        v.apply_settings_appearance(cx);
+                                    }))
+                            })
+                            .child("−"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h_full()
+                            .pr(px(5.))
+                            .child(self.compact_numeric_input(row, field, active, 32., a11y, cx))
+                            .child(
+                                div()
+                                    .font_family(mono())
+                                    .text_size(px(9.5))
+                                    .text_color(rgb(t.dim))
+                                    .child("px"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(("font-inc", row))
+                            .role(Role::Button)
+                            .aria_label(format!("增大{}", spec.label))
+                            .w(px(26.))
+                            .h_full()
+                            .rounded_r(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_l_1()
+                            .border_color(rgb(t.subtle))
+                            .text_size(px(12.5))
+                            .text_color(rgb(if can_inc { t.text } else { t.text_disabled }))
+                            .when(can_inc, |d| {
+                                d.cursor_pointer()
+                                    .hover(move |s| s.bg(rgb(t.hover)))
+                                    .on_click(cx.listener(move |v, _, _, cx| {
+                                        if let Some(ed) = v
+                                            .dialogs
+                                            .last_mut()
+                                            .and_then(|d| d.settings_editor.as_mut())
+                                        {
+                                            ed.step_font(row, 1);
+                                        }
+                                        v.apply_settings_appearance(cx);
+                                    }))
+                            })
+                            .child("+"),
+                    ),
+            )
+            .child(
+                div()
+                    .id(("font-reset", row))
+                    .role(Role::Button)
+                    .aria_label(format!("恢复{}默认", spec.label))
+                    .h(px(26.))
+                    .px(px(8.))
+                    .rounded(px(5.))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_size(px(10.5))
+                    .text_color(rgb(if is_default { t.text_disabled } else { t.muted }))
+                    .when(!is_default, |d| {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if let Some(ed) = v
+                                    .dialogs
+                                    .last_mut()
+                                    .and_then(|d| d.settings_editor.as_mut())
+                                {
+                                    ed.reset_font(row);
+                                }
+                                v.apply_settings_appearance(cx);
+                            }))
+                    })
+                    .child(icon(
+                        "refresh",
+                        11.,
+                        if is_default { t.text_disabled } else { t.muted },
+                    ))
+                    .child("恢复默认"),
+            );
+
+        let preview_body: AnyElement = match row {
+            0 => div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .font_family(mono())
+                .text_size(px(preview_px))
+                .line_height(px((preview_px * 1.4).round()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(div().text_color(rgb(t.accent)).child("~"))
+                        .child(div().text_color(rgb(t.focus)).child("$"))
+                        .child(
+                            div()
+                                .text_color(rgb(t.text_strong))
+                                .child("echo \"你好, Qterm\""),
+                        ),
+                )
+                .child(div().text_color(rgb(t.text)).child("你好, Qterm"))
+                .into_any_element(),
+            1 => div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .w_full()
+                .text_size(px(preview_px))
+                .line_height(px((preview_px * 1.4).round()))
+                .child(preview_file_row("files", "src/", "目录", t.accent, t))
+                .child(preview_file_row(
+                    "files",
+                    "Cargo.toml",
+                    "2.4 KB",
+                    t.muted,
+                    t,
+                ))
+                .child(preview_file_row("files", "README.md", "8.1 KB", t.muted, t))
+                .into_any_element(),
+            _ => div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .w_full()
+                .font_family(mono())
+                .text_size(px(preview_px))
+                .line_height(px((preview_px * 1.4).round()))
+                .child(preview_git_row(
+                    "M",
+                    "desktop-gpui/app/src/settings/appearance_view.rs",
+                    t.warning,
+                    t,
+                ))
+                .child(preview_git_row(
+                    "A",
+                    "desktop-gpui/app/src/workspace/stage.rs",
+                    t.accent,
+                    t,
+                ))
+                .child(preview_git_row(
+                    "D",
+                    "desktop-gpui/app/src/settings.rs",
+                    t.danger,
+                    t,
+                ))
+                .into_any_element(),
+        };
+
+        div()
+            .rounded(px(9.))
+            .bg(rgb(t.surface))
+            .border_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .rounded_t(px(8.))
+                    .px(px(13.))
+                    .py(px(9.))
+                    .border_b_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.text_strong))
+                                    .child(spec.label),
+                            )
+                            .child(
+                                div()
+                                    .font_family(mono())
+                                    .text_size(px(9.5))
+                                    .text_color(rgb(t.dim))
+                                    .child(spec.range),
+                            ),
+                    )
+                    .child(controls),
+            )
+            .child(
+                div()
+                    .rounded_b(px(8.))
+                    .h(px(106.))
+                    .px(px(14.))
+                    .bg(rgb(t.canvas))
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .child(preview_body),
+            )
+    }
+}
+
+fn preview_file_row(
+    glyph: &'static str,
+    name: &'static str,
+    size: &'static str,
+    icon_color: u32,
+    t: Theme,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .min_w_0()
+                .child(icon(glyph, 12., icon_color))
+                .child(div().text_color(rgb(t.text)).truncate().child(name)),
+        )
+        .child(div().font_family(mono()).text_color(rgb(t.dim)).child(size))
+}
+
+fn preview_git_row(status: &'static str, path: &'static str, color: u32, t: Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .min_w_0()
+        .child(
+            div()
+                .w(px(14.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(color))
+                .child(status),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(rgb(t.text))
+                .truncate()
+                .child(path),
+        )
+}

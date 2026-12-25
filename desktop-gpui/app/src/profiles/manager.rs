@@ -27,6 +27,9 @@ pub struct ConnectionEditor {
     pub tab: EditorTab,
     pub fields: [Field; 4], // 0: name, 1: host, 2: port, 3: username
     pub active_field: Option<usize>,
+    pub filter: Field,
+    pub saving: bool,
+    pub instance: uuid::Uuid,
     pub group_id: Option<String>,
     pub mode: Auth,
     pub credential_id: Option<String>,
@@ -47,6 +50,9 @@ impl ConnectionEditor {
             tab: EditorTab::Basic,
             fields: blank_fields(),
             active_field: Some(0),
+            filter: Field::new("查找连接", String::new(), false),
+            saving: false,
+            instance: uuid::Uuid::new_v4(),
             group_id: None,
             mode: Auth::Manual,
             credential_id: None,
@@ -110,6 +116,9 @@ impl ConnectionEditor {
     }
 
     pub fn current_field_mut(&mut self) -> Option<&mut Field> {
+        if self.active_field == Some(4) {
+            return Some(&mut self.filter);
+        }
         if self.tab != EditorTab::Basic {
             return None;
         }
@@ -183,6 +192,10 @@ impl Workbench {
         let Some(editor) = dialog.connection_editor.as_ref() else {
             return;
         };
+        if editor.saving {
+            return;
+        }
+        let instance = editor.instance;
         let preview_input = editor.to_input();
         let save_input = editor.to_input();
         let editing_id = editor.editing_id.clone();
@@ -192,6 +205,13 @@ impl Workbench {
             cx.notify();
             return;
         }
+        let previous = editor.directory.clone();
+        if let Some(editor) = dialog.connection_editor.as_mut() {
+            editor.saving = true;
+        }
+        dialog.error = None;
+        self.notice = None;
+        cx.notify();
         let edit = Edit::Save(editing_id.clone(), save_input);
         self.account_result(
             cx,
@@ -202,24 +222,32 @@ impl Workbench {
                     let next_id = editing_id.or_else(|| {
                         directory
                             .profiles
-                            .last()
+                            .iter()
+                            .find(|p| !previous.profiles.iter().any(|old| old.id() == p.id()))
                             .map(|p| p.id().as_str().to_owned())
                     });
                     if let Some(d) = v.dialogs.last_mut()
                         && let Some(ed) = d.connection_editor.as_mut()
+                        && ed.instance == instance
                     {
                         let collapsed = ed.collapsed.clone();
+                        let filter = ed.filter.take();
                         let tab = ed.tab;
                         *ed = ConnectionEditor::open(Rc::new(directory), next_id.as_deref());
                         ed.collapsed = collapsed;
                         ed.tab = tab;
+                        ed.filter.insert(&filter);
                         d.error = None;
                     }
                     v.notice = Some("已保存连接配置".to_owned());
                     cx.notify();
                 }
                 Err(error) => {
-                    if let Some(d) = v.dialogs.last_mut() {
+                    if let Some(d) = v.dialogs.last_mut()
+                        && let Some(ed) = d.connection_editor.as_mut()
+                        && ed.instance == instance
+                    {
+                        ed.saving = false;
                         d.error = Some(error);
                     }
                     cx.notify();

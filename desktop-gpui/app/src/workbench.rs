@@ -59,6 +59,9 @@ pub struct Workbench {
     pub display: crate::platform::display::Preferences,
     pub env: Environment,
     pub parked: Vec<Environment>,
+    pub tab_ui: crate::workspace::tabs::TabUi,
+    pub focus_ring: crate::workspace::focus_ring::FocusRing,
+    pub stage_motion: crate::workspace::stage::StageMotion,
     pub focus: FocusHandle,
     pub active: bool,
     pub access_epoch: u64,
@@ -139,6 +142,8 @@ impl Workbench {
                 view.clear_unread();
             } else {
                 view.cancel_pointer();
+                view.blur_tab_rename(cx);
+                view.close_popover(cx);
             }
             cx.notify();
         })
@@ -156,6 +161,9 @@ impl Workbench {
         let mut view = Self {
             display,
             host,
+            tab_ui: Default::default(),
+            focus_ring: Default::default(),
+            stage_motion: Default::default(),
             focus,
             access_epoch: 0,
             notifications,
@@ -320,15 +328,18 @@ impl Workbench {
         direction: qterm_core::domain::workspace::SplitDirection,
         cx: &mut Context<Self>,
     ) {
-        let next = match model::block(&self.env.doc) {
-            LayoutNode::Terminal {
-                profile_id,
-                restore_directory,
-                ..
-            } => model::terminal(profile_id.clone(), restore_directory.clone()),
-            _ => model::terminal(None, None),
+        let node = model::block(&self.env.doc);
+        let (profile, dir) = match node {
+            LayoutNode::Terminal { profile_id, .. } => {
+                (profile_id.clone(), self.current_directory())
+            }
+            LayoutNode::Files { profile_id, .. } | LayoutNode::Network { profile_id, .. } => {
+                (profile_id.clone(), None)
+            }
+            _ => (None, None),
         };
-        self.change(Action::Split(next, direction), cx);
+        let next = model::terminal(profile, dir);
+        self.split_with_auth(next, direction, cx);
     }
 
     // Only the active progress dialog authorizes a deferred close. Dismissal,

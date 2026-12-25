@@ -54,6 +54,7 @@ impl Workbench {
         self.host.credentials.lock(LockReason::Manual);
         self.dialogs.clear();
         self.popover = None;
+        self.tab_ui.cancel_edit();
         self.marked.abandon();
         self.cancel_pointer();
         self.notice = None;

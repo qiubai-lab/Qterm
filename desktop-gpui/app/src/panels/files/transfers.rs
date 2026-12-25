@@ -1,8 +1,13 @@
+use super::view::bytes;
 use crate::{dialogs::Dialog, ui::tool, workbench::Workbench, workspace::model};
 use gpui::{prelude::*, *};
 use qterm_protocol::files::Entry;
 use qterm_runtime::tools::transfers::{Plan, State};
 use std::{path::PathBuf, time::Duration};
+
+fn progress(done: u64, total: u64) -> Option<f32> {
+    (total != 0).then(|| (done.min(total) as f64 / total as f64) as f32)
+}
 
 impl Workbench {
     pub(super) fn supports_transfer(&self, id: &str) -> bool {
@@ -88,6 +93,12 @@ impl Workbench {
             return;
         }
         let upload = matches!(plan, Plan::Upload { .. });
+        state.files.transfer_label = match &plan {
+            Plan::Upload { paths, .. } => format!("上传 {} 项", paths.len()),
+            Plan::Download { path, .. } => {
+                format!("下载 {}", path.rsplit(['/', '\\']).next().unwrap_or(path))
+            }
+        };
         let (ticket, mut events) = endpoint.transfer(plan, &self.host.handle);
         let token = ticket.id;
         state.files.ticket = Some(ticket);
@@ -134,34 +145,62 @@ impl Workbench {
         let t = self.theme();
         let key = id.to_owned();
         let token = ticket.id;
-        let (title, active, color) = match &ticket.state {
+        let label = &self.env.tools[id].files.transfer_label;
+        let (title, active, color, fraction) = match &ticket.state {
             State::Active { done, total } => {
-                let text = if *total == 0 {
-                    format!("传输中  {} KiB", done / 1024)
-                } else {
-                    format!(
-                        "传输中  {:.1}%    {} / {} KiB",
-                        100. * (*done as f64 / *total as f64).min(1.),
-                        done / 1024,
-                        total / 1024
-                    )
-                };
-                (text, true, t.text)
+                let fraction = progress(*done, *total);
+                let detail = fraction.map_or_else(
+                    || bytes(*done),
+                    |n| format!("{:.1}%  {} / {}", n * 100., bytes(*done), bytes(*total)),
+                );
+                (format!("{label} · {detail}"), true, t.text, fraction)
             }
-            State::Complete => ("传输完成".to_owned(), false, t.accent),
-            State::Cancelled => ("已取消传输".to_owned(), false, t.muted),
-            State::Failed(msg) => (msg.clone(), false, t.danger),
+            State::Complete => (format!("{label} · 已完成"), false, t.accent, Some(1.)),
+            State::Cancelled => (format!("{label} · 已取消"), false, t.muted, None),
+            State::Failed(msg) => (format!("{label} · {msg}"), false, t.danger, None),
         };
         Some(
             div()
                 .flex()
+                .flex_shrink_0()
                 .items_center()
                 .px_2()
                 .text_size(px(12.))
                 .gap_2()
                 .bg(rgb(t.raised))
                 .text_color(rgb(color))
-                .child(div().flex_1().min_w_0().child(title))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .py_1()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("transfer-{id}")))
+                                .truncate()
+                                .tooltip(crate::ui::tip(title.clone(), t))
+                                .child(title),
+                        )
+                        .when_some(fraction, |d, n| {
+                            d.child(
+                                div()
+                                    .w_full()
+                                    .h(px(3.))
+                                    .rounded(px(2.))
+                                    .bg(rgb(t.subtle))
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(n))
+                                            .rounded(px(2.))
+                                            .bg(rgb(t.accent)),
+                                    ),
+                            )
+                        }),
+                )
                 .child(
                     tool(
                         format!("cancel-{id}"),
@@ -185,5 +224,16 @@ impl Workbench {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::progress;
+    #[test]
+    fn unknown_total_is_not_a_percentage_and_progress_is_clamped() {
+        assert_eq!(progress(99, 0), None);
+        assert_eq!(progress(25, 100), Some(0.25));
+        assert_eq!(progress(u64::MAX, 1), Some(1.));
     }
 }

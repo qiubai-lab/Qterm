@@ -1,7 +1,6 @@
 //! Inline Connection Manager tab panels: Basic info, Authentication, and Jump-host route.
 use super::manager::ConnectionEditor;
 use crate::{
-    dialogs::Field,
     theme::mono,
     ui::{ButtonTone, action_button, icon, tool},
     workbench::Workbench,
@@ -17,14 +16,38 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let name_field =
-            self.render_connection_field(0, &ed.fields[0], ed.active_field == Some(0), a11y, cx);
-        let host_field =
-            self.render_connection_field(1, &ed.fields[1], ed.active_field == Some(1), a11y, cx);
-        let port_field =
-            self.render_connection_field(2, &ed.fields[2], ed.active_field == Some(2), a11y, cx);
-        let user_field =
-            self.render_connection_field(3, &ed.fields[3], ed.active_field == Some(3), a11y, cx);
+        let name_field = self.render_dialog_field(
+            0,
+            &ed.fields[0],
+            ed.active_field == Some(0),
+            a11y,
+            false,
+            cx,
+        );
+        let host_field = self.render_dialog_field(
+            1,
+            &ed.fields[1],
+            ed.active_field == Some(1),
+            a11y,
+            false,
+            cx,
+        );
+        let port_field = self.render_dialog_field(
+            2,
+            &ed.fields[2],
+            ed.active_field == Some(2),
+            a11y,
+            false,
+            cx,
+        );
+        let user_field = self.render_dialog_field(
+            3,
+            &ed.fields[3],
+            ed.active_field == Some(3),
+            a11y,
+            false,
+            cx,
+        );
 
         let group_selector = div()
             .flex()
@@ -451,122 +474,5 @@ impl Workbench {
             col = col.child(picker);
         }
         col
-    }
-
-    fn render_connection_field(
-        &self,
-        i: usize,
-        field: &Field,
-        active: bool,
-        a11y: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let t = self.theme();
-        let range = field.range();
-        let mut content = div()
-            .flex()
-            .items_center()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap();
-        if active {
-            let pre = field.visible(0..range.start);
-            let marked = self.marked.to_string();
-            let entity = cx.weak_entity();
-            content = content
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .flex()
-                        .justify_end()
-                        .child(pre),
-                )
-                .when(!range.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .bg(rgb(t.selection))
-                            .child(field.visible(range.clone())),
-                    )
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_color(rgb(t.accent))
-                        .child(marked),
-                )
-                .child(
-                    canvas(
-                        move |bounds, _, cx| {
-                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                        },
-                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
-                    )
-                    .w(px(1.))
-                    .h(px(15.))
-                    .flex_shrink_0(),
-                )
-                .child(field.visible(range.end..field.text.len()));
-        } else {
-            content = content.child(field.visible(0..field.text.len()));
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(5.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(3.))
-                    .text_size(px(9.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(t.muted))
-                    .when(field.required, |row| {
-                        row.child(
-                            div()
-                                .text_size(px(10.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(t.danger))
-                                .child("∗"),
-                        )
-                    })
-                    .child(field.label.clone()),
-            )
-            .child(
-                div()
-                    .id(("conn-field", i))
-                    .role(Role::TextInput)
-                    .aria_label(field.label.clone())
-                    .when(a11y, |d| d.aria_value(field.value().to_owned()))
-                    .when(active, |d| d.aria_active_descendant())
-                    .flex()
-                    .items_center()
-                    .h(px(32.))
-                    .px(px(9.))
-                    .rounded(px(6.))
-                    .bg(rgb(t.control_bg()))
-                    .border_1()
-                    .border_color(rgb(if active { t.focus } else { t.border }))
-                    .cursor_text()
-                    .text_size(px(11.))
-                    .text_color(rgb(t.text_strong))
-                    .child(content)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |view, _, _, cx| {
-                            if let Some(editor) = view
-                                .dialogs
-                                .last_mut()
-                                .and_then(|d| d.connection_editor.as_mut())
-                            {
-                                editor.active_field = Some(i);
-                            }
-                            view.marked.abandon();
-                            cx.notify();
-                        }),
-                    ),
-            )
-            .into_any_element()
     }
 }

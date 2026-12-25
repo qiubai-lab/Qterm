@@ -23,16 +23,7 @@ impl Workbench {
             .title(name.clone())
             .width(220.)
             .item("edit", "重命名工作区", move |v, _, cx| {
-                v.show(
-                    Dialog::new("重命名工作区")
-                        .field("名称", name)
-                        .footer()
-                        .danger_action("close", "取消", |_, _, _, _| {})
-                        .primary_action("check", "保存", move |v, f, _, cx| {
-                            v.change(Action::Rename(rename, f[0].take()), cx)
-                        }),
-                    cx,
-                )
+                v.rename_tab(rename, cx);
             });
         if self.env.doc.workspaces.len() > 1 {
             let current = id.clone();
@@ -75,42 +66,7 @@ impl Workbench {
     }
 
     pub fn connections(&mut self, cx: &mut Context<Self>) {
-        let mut menu = Popover::new(self.last_pointer)
-            .title("选择终端目标")
-            .width(284.)
-            .item(
-                "terminal",
-                if self.env.remote.is_some() {
-                    "服务器终端"
-                } else {
-                    "本地终端"
-                },
-                |v, _, cx| v.choose_target(None, None, cx),
-            );
-        for (idx, profile) in self.env.profiles.iter().enumerate() {
-            let id = profile.id().as_str().to_owned();
-            let endpoint = format!(
-                "{}@{}:{}",
-                profile.username(),
-                profile.host(),
-                profile.port()
-            );
-            menu = menu.detail_item("connect", profile.name(), endpoint, move |v, _, cx| {
-                v.with_auth(Some(id), cx, |v, profile, auth, cx| {
-                    v.choose_target(profile, auth, cx)
-                });
-            });
-            if idx == 0 {
-                menu = menu.divider();
-            }
-        }
-        menu = menu
-            .item("plus", "添加 SSH 连接", |v, _, cx| v.add_profile(cx))
-            .divider()
-            .item("settings", "打开连接管理…", |v, _, cx| {
-                v.manage_profiles(cx)
-            });
-        self.open_popover(menu, cx);
+        self.open_picker(cx);
     }
 
     /// Ask before disconnecting. Cancelling the dialog must leave the old

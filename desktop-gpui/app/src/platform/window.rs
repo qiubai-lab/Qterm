@@ -1,3 +1,4 @@
+mod pin;
 use crate::workbench::Workbench;
 use gpui::{prelude::*, *};
 use qterm_runtime::Desktop;
@@ -80,6 +81,24 @@ pub fn restore(host: &Desktop, cx: &App) -> WindowBounds {
     })
 }
 impl Workbench {
+    pub(crate) fn toggle_pin(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let requested = !self.tab_ui.pinned;
+        match pin::set(window, requested) {
+            Ok(()) => {
+                self.tab_ui.pinned = requested;
+                cx.notify();
+            }
+            Err(reason) => self.message(reason, cx),
+        }
+    }
+
+    fn workspace_menu_enabled(&self) -> bool {
+        !self.env.locked
+            && self.dialogs.is_empty()
+            && self.popover.is_none()
+            && !self.tab_ui.editing()
+    }
+
     pub fn save_placement(&self, window: &Window) {
         if self.smoke {
             return;
@@ -139,22 +158,22 @@ pub fn setup(cx: &mut App) {
 pub fn bind_menu(element: Stateful<Div>, cx: &mut Context<Workbench>) -> Stateful<Div> {
     element
         .on_action(cx.listener(|v, _: &Preferences, _, cx| {
-            if !v.env.locked && v.dialogs.is_empty() {
+            if v.workspace_menu_enabled() {
                 v.settings(cx)
             }
         }))
         .on_action(cx.listener(|v, _: &NewWorkspace, _, cx| {
-            if !v.env.locked && v.dialogs.is_empty() {
-                v.change(crate::workspace::model::Action::Add, cx)
+            if v.workspace_menu_enabled() {
+                v.new_workspace(cx)
             }
         }))
         .on_action(cx.listener(|v, _: &ShowGuide, _, cx| {
-            if !v.env.locked && v.dialogs.is_empty() {
+            if v.workspace_menu_enabled() {
                 v.guide(cx)
             }
         }))
         .on_action(cx.listener(|v, _: &LockWorkspace, _, cx| {
-            if !v.env.locked {
+            if v.workspace_menu_enabled() {
                 v.lock(cx)
             }
         }))

@@ -15,17 +15,27 @@ pub struct Item {
 impl Render for Item {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .max_w(px(190.))
-            .px_3()
-            .py_1()
-            .bg(rgb(self.theme.raised))
+            .max_w(px(180.))
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .bg(self.theme.floating_bg())
             .border_1()
-            .border_color(rgb(self.theme.accent))
-            .text_color(rgb(self.theme.text))
-            .text_size(px(12.))
-            .rounded_md()
-            .truncate()
-            .child(self.label.clone())
+            .border_color(self.theme.floating_border())
+            .shadow(self.theme.floating_shadow())
+            .text_color(rgb(self.theme.text_strong))
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .rounded(px(7.))
+            .opacity(0.94)
+            .child(crate::ui::icon(
+                if self.tab { "workspace" } else { "terminal" },
+                12.,
+                self.theme.accent,
+            ))
+            .child(div().min_w_0().truncate().child(self.label.clone()))
     }
 }
 impl Workbench {
@@ -64,6 +74,7 @@ impl Workbench {
     pub fn drop_panel(&self, target: &str, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         let measured = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let bounds = measured.clone();
+        let record_bounds = self.focus_ring.recorder(target);
         let hovered = Rc::new(Cell::new(false));
         let paint = hovered.clone();
         let target = target.to_owned();
@@ -90,7 +101,10 @@ impl Workbench {
             .child(body)
             .child(
                 canvas(
-                    move |b, _, _| measured.set(b),
+                    move |b, _, _| {
+                        measured.set(b);
+                        record_bounds(b);
+                    },
                     move |b, _, w, cx| {
                         if paint.replace(false)
                             && cx.has_active_drag()

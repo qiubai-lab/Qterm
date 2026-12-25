@@ -1,5 +1,9 @@
+mod changes;
+mod discard;
 mod graph;
+use changes::{ChangeRow, Changes, Group, Primary, stageable};
 mod menus;
+mod preview;
 mod view;
 use super::{Environment, Workbench, binding, model};
 use crate::dialogs::Dialog;
@@ -34,12 +38,16 @@ struct Preview {
     path: String,
     diff: Arc<Diff>,
     conflict: bool,
+    staged: bool,
+    revision: Option<String>,
+    numbers: Arc<Vec<(usize, usize)>>,
+    widest: Option<usize>,
 }
 #[derive(Default)]
 pub struct Git {
     pub(crate) snapshot: Option<Arc<Snapshot>>,
     pub(crate) graph: Arc<Vec<graph::GraphRow>>,
-    pub(crate) selected_change: Option<String>,
+    changes: Changes,
     watch: Option<Watch>,
     preview: Option<Preview>,
     tab: Tab,
@@ -47,6 +55,31 @@ pub struct Git {
     observation_error: bool,
 }
 impl Git {
+    fn update_snapshot(&mut self, next: Arc<Snapshot>) {
+        let same_repository = self
+            .snapshot
+            .as_ref()
+            .is_some_and(|old| old.repository_path == next.repository_path);
+        if !same_repository {
+            self.tab = Tab::Changes;
+            self.changes = Changes::default();
+        }
+        let unchanged = same_repository
+            && self.snapshot.as_ref().is_some_and(|old| {
+                old.changes.len() == next.changes.len()
+                    && old.changes.iter().zip(&next.changes).all(|(a, b)| {
+                        a.path == b.path
+                            && a.status == b.status
+                            && a.staged == b.staged
+                            && a.conflict == b.conflict
+                    })
+            });
+        if !unchanged {
+            self.changes.reset(&next.changes);
+        }
+        self.graph = Arc::new(graph::build_graph_rows(&next.commits));
+        self.snapshot = Some(next);
+    }
     pub(crate) fn difference(&self) -> Option<(usize, usize)> {
         self.preview
             .as_ref()
@@ -55,6 +88,30 @@ impl Git {
     pub fn pause(&mut self) {
         self.watch = None
     }
+}
+
+fn line_numbers(diff: &Diff) -> Vec<(usize, usize)> {
+    use qterm_runtime::tools::git::Kind;
+    let (mut old, mut new) = (0, 0);
+    diff.lines
+        .iter()
+        .map(|line| match line.kind {
+            Kind::Context => {
+                old += 1;
+                new += 1;
+                (old, new)
+            }
+            Kind::Insert => {
+                new += 1;
+                (0, new)
+            }
+            Kind::Delete => {
+                old += 1;
+                (old, 0)
+            }
+            Kind::Info => (0, 0),
+        })
+        .collect()
 }
 
 fn remember(list: &mut Vec<Recent>, item: Recent) {
@@ -87,8 +144,7 @@ fn accept(env: &mut Environment, id: &str, snapshot: Snapshot) {
     t.git.observation_error = false;
     t.git.preview = None;
     t.git.history = None;
-    t.git.graph = Arc::new(graph::build_graph_rows(&snapshot.commits));
-    t.git.snapshot = Some(Arc::new(snapshot));
+    t.git.update_snapshot(Arc::new(snapshot));
     let Some(node) = model::lookup(&env.doc, id) else {
         return;
     };
@@ -177,7 +233,7 @@ impl Workbench {
                             return false;
                         }
                         match value {
-                            Ok(snapshot) => t.git.snapshot = Some(snapshot),
+                            Ok(snapshot) => t.git.update_snapshot(snapshot),
                             Err(msg) => {
                                 t.git.observation_error = true;
                                 t.error = Some(format!("自动刷新中断 · {msg}，请手动刷新"));
@@ -207,25 +263,37 @@ impl Workbench {
             return;
         };
         let file = path.clone();
+        let revision = commit.clone();
         self.perform(
             id,
             cx,
             move |e| async move {
-                if let Some(oid) = commit {
+                let diff = if let Some(oid) = commit {
                     e.commit_diff(repository, oid, file).await
                 } else if conflict {
                     e.conflict(repository, file).await
                 } else {
                     e.change_diff(repository, file, staged).await
-                }
-            },
-            move |env, id, diff| {
-                let state = &mut env.tools.get_mut(id).unwrap().git;
-                state.preview = Some(Preview {
+                }?;
+                Ok(Preview {
                     path,
+                    numbers: Arc::new(line_numbers(&diff)),
+                    widest: diff
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|(_, line)| {
+                            unicode_width::UnicodeWidthStr::width(line.text.as_str())
+                        })
+                        .map(|(i, _)| i),
+                    staged,
+                    revision,
                     diff: Arc::new(diff),
                     conflict,
-                });
+                })
+            },
+            move |env, id, preview| {
+                env.tools.get_mut(id).unwrap().git.preview = Some(preview);
             },
         )
     }
@@ -299,7 +367,7 @@ impl Workbench {
     fn resolve_menu(&mut self, id: String, path: String, cx: &mut Context<Self>) {
         let mut menu = Dialog::new("解决合并冲突")
             .subtitle(path.clone())
-            .description("差异左侧为当前版本，右侧为传入版本。请选择要保留的内容。")
+            .description("红色减号为当前版本，绿色加号为传入版本。手动编辑后可标记已解决。")
             .action("back", "返回", |_, _, _, _| {});
         for (title, resolution) in [
             ("采用当前版本", Resolution::UseCurrent {}),
@@ -320,6 +388,34 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replacement_lines_have_independent_original_and_new_numbers() {
+        use qterm_runtime::tools::git::{Kind, Line};
+        let diff = Diff {
+            lines: [
+                Kind::Context,
+                Kind::Delete,
+                Kind::Delete,
+                Kind::Insert,
+                Kind::Context,
+                Kind::Info,
+            ]
+            .into_iter()
+            .map(|kind| Line {
+                kind,
+                number: 0,
+                text: String::new(),
+            })
+            .collect(),
+            added: 1,
+            removed: 2,
+        };
+        assert_eq!(
+            line_numbers(&diff),
+            [(1, 1), (2, 0), (3, 0), (0, 2), (4, 3), (0, 0)]
+        );
+    }
+
     #[test]
     fn recents_are_bound_to_the_target_host() {
         let mut list = vec![Recent::Local {

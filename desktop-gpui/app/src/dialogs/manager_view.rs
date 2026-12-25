@@ -17,7 +17,8 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let mut sidebar = div()
-            .w(px(210.))
+            .w(px(224.))
+            .max_w(relative(0.37))
             .flex_shrink_0()
             .flex()
             .flex_col()
@@ -41,30 +42,20 @@ impl Workbench {
                 .border_color(rgb(t.subtle));
             for (i, btn) in m.toolbar.iter().enumerate() {
                 bar = bar.child(
-                    div()
-                        .id(("mgr-tb", i))
-                        .role(Role::Button)
-                        .aria_label(btn.label.clone())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(4.))
-                        .h(px(27.))
-                        .px(px(7.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .text_size(px(10.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .bg(rgb(t.raised))
-                        .border_1()
-                        .border_color(rgb(t.border))
-                        .text_color(rgb(t.text))
-                        .hover(move |s| s.bg(rgb(t.hover)))
-                        .child(icon(btn.icon, 12., t.icon))
-                        .child(btn.label.clone())
-                        .on_click(cx.listener(move |v, _, w, cx| {
-                            v.trigger_manager_toolbar(i, false, w, cx)
-                        })),
+                    action_button(
+                        ("mgr-tb", i),
+                        btn.icon,
+                        btn.label.clone(),
+                        btn.tone,
+                        t,
+                        false,
+                    )
+                    .h(px(27.))
+                    .px_2()
+                    .text_size(px(11.))
+                    .on_click(
+                        cx.listener(move |v, _, w, cx| v.trigger_manager_toolbar(i, false, w, cx)),
+                    ),
                 );
             }
             sidebar = sidebar.child(bar);
@@ -142,7 +133,7 @@ impl Workbench {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(12.))
                                 .font_weight(if selected {
                                     FontWeight::SEMIBOLD
                                 } else {
@@ -155,7 +146,7 @@ impl Workbench {
                         .when_some(item.secondary.clone(), |col, sec| {
                             col.child(
                                 div()
-                                    .text_size(px(8.5))
+                                    .text_size(px(10.))
                                     .font_family(mono())
                                     .text_color(rgb(t.dim))
                                     .truncate()
@@ -171,6 +162,7 @@ impl Workbench {
                         && let Some(mgr) = dialog.manager.as_mut()
                     {
                         mgr.active = i;
+                        mgr.detail_scroll.set_offset(Default::default());
                         mgr.field_index = mgr
                             .items
                             .get(i)
@@ -382,8 +374,10 @@ impl Workbench {
                 .flex()
                 .flex_col()
                 .gap_2();
-            for row in &item.meta {
+            for (i, row) in item.meta.iter().enumerate() {
                 let mut val = div()
+                    .id(("mgr-meta", i))
+                    .tooltip(crate::ui::tip(row.value.clone(), t))
                     .flex_1()
                     .min_w_0()
                     .text_size(px(12.))
@@ -444,6 +438,13 @@ impl Workbench {
                 .on_click(cx.listener(move |v, _, w, cx| v.trigger_manager_action(ai, w, cx))),
             );
         }
+        let feedback = error_text.unwrap_or_default();
+        let feedback_color = if feedback.starts_with("已保存") || feedback.starts_with("已复制")
+        {
+            t.accent
+        } else {
+            t.danger
+        };
         let action_bar = div()
             .flex()
             .flex_shrink_0()
@@ -462,10 +463,10 @@ impl Workbench {
                     .h(px(20.))
                     .flex()
                     .items_center()
-                    .text_size(px(9.5))
-                    .text_color(rgb(t.danger))
+                    .text_size(px(11.))
+                    .text_color(rgb(feedback_color))
                     .truncate()
-                    .child(error_text.unwrap_or_default()),
+                    .child(feedback),
             )
             .child(buttons);
         div()

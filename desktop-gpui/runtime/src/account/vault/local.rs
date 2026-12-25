@@ -46,13 +46,16 @@ pub(super) fn apply(
     match action {
         Action::View => {
             let status = v.status().map_err(secret_error)?;
+            // Older vaults are uninitialized from this version's perspective.
+            // Do not offer the setup flow while a legacy file is present.
+            if status.legacy {
+                return Ok(Outcome::Locked { legacy: true });
+            }
             if !status.initialized {
                 return Ok(Outcome::Empty);
             }
             if !status.unlocked {
-                return Ok(Outcome::Locked {
-                    legacy: status.legacy,
-                });
+                return Ok(Outcome::Locked { legacy: false });
             }
             let items = v
                 .list()
@@ -176,4 +179,24 @@ pub(super) fn apply(
         }
     }
     Ok(Outcome::Saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn legacy_view_never_initializes_or_writes_the_existing_vault() {
+        let tmp = tempfile::tempdir().unwrap();
+        let desktop =
+            Desktop::open(tmp.path().to_owned(), tokio::runtime::Handle::current()).unwrap();
+        let view = || apply(&desktop, Action::View, SecuritySettings::default()).unwrap();
+        assert!(matches!(view(), Outcome::Empty));
+        let file = desktop.root.join("data/secrets.vault");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let legacy = br#"{"schemaVersion":1,"kdf":{},"check":{},"credentials":[]}"#;
+        std::fs::write(&file, legacy).unwrap();
+        assert!(matches!(view(), Outcome::Locked { legacy: true }));
+        assert_eq!(std::fs::read(file).unwrap(), legacy);
+    }
 }

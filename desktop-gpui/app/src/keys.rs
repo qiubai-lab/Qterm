@@ -41,26 +41,36 @@ impl Workbench {
         } else {
             m.control
         };
-        if !e.prefer_character_input && self.editor_key(e, cx) {
+        if self.tab_ui.editing() {
+            if self.tab_rename_key(e, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if !e.prefer_character_input && (self.network_key(e, cx) || self.editor_key(e, cx)) {
             cx.stop_propagation();
+            return;
+        }
+        if self
+            .env
+            .tools
+            .get(self.env.active())
+            .is_some_and(|t| t.files.editing_text() || t.network_editor.editing())
+        {
+            if !e.prefer_character_input && (m.platform || m.control) {
+                cx.stop_propagation();
+            }
             return;
         }
         if self.env.pane().is_some_and(|p| p.search.is_some()) {
             match key {
                 "escape" => self.toggle_search(cx),
                 "enter" | "return" => self.find(if m.shift { -1 } else { 1 }),
-                "backspace" => {
-                    if let Some(q) = self.search_query() {
-                        q.pop();
-                    }
-                    self.find(0)
-                }
-                "v" if accel => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-                        && let Some(q) = self.search_query()
-                    {
-                        q.extend(text.chars().take(1024));
-                        self.find(0);
+                _ if !e.prefer_character_input
+                    && self.search_query().is_some_and(|q| q.key(key, m, cx)) =>
+                {
+                    if matches!(key, "backspace" | "delete" | "v" | "x") {
+                        self.find(0)
                     }
                 }
                 _ => return,
@@ -83,6 +93,26 @@ impl Workbench {
         if e.prefer_character_input {
             return;
         }
+        let mac = cfg!(target_os = "macos");
+        let workspace_chord = if mac {
+            m.platform && !m.control && !m.shift
+        } else {
+            m.control && m.shift && !m.platform
+        };
+        if workspace_chord
+            && !m.alt
+            && let Some(index) = workspace_digit(key)
+        {
+            if !e.is_held {
+                self.select_workspace_number(index, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if e.is_held && accel && matches!(key, "d" | "t" | "f") && (m.platform || m.shift) {
+            cx.stop_propagation();
+            return;
+        }
         match key {
             "escape" if self.pasting.take().is_some() => {
                 cx.notify();
@@ -98,12 +128,19 @@ impl Workbench {
             "insert" if m.control => {
                 self.copy(cx);
             }
-            "f" if accel => self.toggle_search(cx),
+            "f" if workspace_chord && !m.alt => self.toggle_search(cx),
             "k" if accel && (m.shift || m.platform) => self.edit(Edit::Clear),
             "a" if accel && m.shift => self.edit(Edit::SelectAll),
             "f10" if m.shift => self.context_menu(cx),
-            "t" if accel && (m.shift || m.platform) => self.change(Action::Add, cx),
-            "w" if accel && (m.shift || m.platform) => self.close_panel(cx),
+            "t" if accel && (m.shift || m.platform) => self.new_workspace(cx),
+            "w" if !m.alt
+                && !m.shift
+                && ((m.control && !m.platform) || (mac && m.platform && !m.control)) =>
+            {
+                if !e.is_held {
+                    self.close_panel(cx)
+                }
+            }
             "d" if accel && (m.shift || m.platform) => self.split(
                 if m.alt {
                     SplitDirection::Vertical
@@ -112,19 +149,7 @@ impl Workbench {
                 },
                 cx,
             ),
-            "tab" if m.control => {
-                let tabs = &self.env.doc.workspaces;
-                let i = tabs
-                    .iter()
-                    .position(|w| w.id == self.env.doc.active_workspace_id)
-                    .unwrap_or(0);
-                let j = if m.shift {
-                    (i + tabs.len() - 1) % tabs.len()
-                } else {
-                    (i + 1) % tabs.len()
-                };
-                self.change(Action::Switch(tabs[j].id.clone()), cx);
-            }
+            "tab" if m.control => self.cycle_workspace(m.shift, cx),
             "tab" if m.alt => self.change(Action::Cycle(if m.shift { -1 } else { 1 }), cx),
             "pageup" | "pagedown" if m.shift => {
                 let rows = self
@@ -151,13 +176,19 @@ impl Workbench {
     }
 
     pub fn toggle_search(&mut self, cx: &mut Context<Self>) {
+        if !matches!(
+            model::block(&self.env.doc),
+            qterm_core::domain::workspace::LayoutNode::Terminal { .. }
+        ) {
+            return;
+        }
         self.marked.abandon();
         let id = self.env.active().to_string();
         if let Some(p) = self.env.panes.get_mut(&id) {
             if p.search.take().is_some() {
                 self.edit(Edit::Deselect)
             } else {
-                p.search = Some(
+                p.search = Some(crate::dialogs::Field::search(
                     p.selection()
                         .unwrap_or("")
                         .lines()
@@ -166,14 +197,14 @@ impl Workbench {
                         .chars()
                         .take(1024)
                         .collect(),
-                );
+                ));
                 self.find(0);
             }
             cx.notify();
         }
     }
 
-    pub fn search_query(&mut self) -> Option<&mut String> {
+    pub fn search_query(&mut self) -> Option<&mut crate::dialogs::Field> {
         let id = self.env.active().to_owned();
         self.env.panes.get_mut(&id)?.search.as_mut()
     }
@@ -186,7 +217,7 @@ impl Workbench {
             } else {
                 s.status().search.0 as isize - 1 + direction
             };
-            self.edit(Edit::Search(q.clone(), index));
+            self.edit(Edit::Search(q.value().to_owned(), index));
         }
     }
 
@@ -224,18 +255,14 @@ impl Workbench {
             })
             .item("check", "全选", |v, _, _| v.edit(Edit::SelectAll))
             .item("search", "查找", |v, _, cx| v.toggle_search(cx))
-            .with_shortcut(if mod_key == "⌘" { "⌘F" } else { "Ctrl+F" })
-            .item("clear", "清除滚动历史", |v, _, _| v.edit(Edit::Clear))
-            .item("files", "在此目录打开文件管理", |v, _, cx| {
-                v.open_tool("files", cx)
+            .with_shortcut(if mod_key == "⌘" {
+                "⌘F"
+            } else {
+                "Ctrl+Shift+F"
             })
-            .divider()
-            .item("git", "在此目录打开 Git 管理", |v, _, cx| {
-                v.open_tool("git", cx)
-            })
-            .item("network", "打开网络转发", |v, _, cx| {
-                v.open_tool("network", cx)
-            })
+            .item("clear", "清除滚动历史", |v, _, _| v.edit(Edit::Clear));
+        menu = self
+            .contextual_tools(menu)
             .item("splitHorizontal", "左右分屏", |v, _, cx| {
                 v.split(SplitDirection::Horizontal, cx)
             })
@@ -249,9 +276,12 @@ impl Workbench {
                 v.split(SplitDirection::Vertical, cx)
             })
             .item("refresh", "重新连接", |v, _, cx| v.restart(cx))
-            .divider()
-            .item("close", "关闭面板", |v, _, cx| v.close_panel(cx))
-            .danger();
+            .divider();
+        if crate::workspace::close::closable(&self.env.doc, self.env.active()) {
+            menu = menu
+                .item("close", "关闭面板", |v, _, cx| v.close_panel(cx))
+                .danger();
+        }
         self.open_popover(menu, cx);
     }
     pub fn restart(&mut self, cx: &mut Context<Self>) {
@@ -285,14 +315,26 @@ impl Workbench {
     }
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {
         let id = self.env.active().to_owned();
-        if model::all(&model::current(&self.env.doc).layout).len() > 1 {
-            self.change(Action::Close(id), cx)
-        } else if self.env.doc.workspaces.len() > 1 {
-            self.confirm_tab_close(
-                Action::CloseTab(self.env.doc.active_workspace_id.clone()),
-                1,
-                cx,
-            )
+        self.request_panel_close(&id, cx)
+    }
+}
+
+fn workspace_digit(key: &str) -> Option<usize> {
+    match key.as_bytes() {
+        [n @ b'1'..=b'9'] => Some((n - b'1') as usize),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::workspace_digit;
+    #[test]
+    fn workspace_keys_are_one_based() {
+        assert_eq!(workspace_digit("1"), Some(0));
+        assert_eq!(workspace_digit("9"), Some(8));
+        for key in ["0", "10", "f1", "a"] {
+            assert_eq!(workspace_digit(key), None);
         }
     }
 }

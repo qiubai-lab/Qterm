@@ -1,4 +1,5 @@
 use super::paint::{GridBox, Paint};
+use crate::design::{self, Header};
 use crate::{
     theme::mono,
     ui::{icon, tool},
@@ -6,8 +7,7 @@ use crate::{
     workspace::model::Action,
 };
 use gpui::{prelude::*, *};
-use qterm_core::domain::workspace::SplitDirection;
-use qterm_runtime::{Challenge, Edit, Phase, Session};
+use qterm_runtime::{Challenge, Phase, Session};
 use std::sync::Arc;
 
 impl Workbench {
@@ -20,7 +20,11 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let active = self.env.active() == id;
-        let focused = active && window.is_window_active() && self.dialogs.is_empty();
+        let focused = active
+            && window.is_window_active()
+            && self.dialogs.is_empty()
+            && self.popover.is_none()
+            && !self.tab_ui.editing();
         let label = self.env.label(profile);
         let accessible = label.clone();
         let mut frame = None;
@@ -50,7 +54,7 @@ impl Workbench {
                 phase = Phase::Failed(error.clone());
             }
             frame = p.frame.clone();
-            search = p.search.clone();
+            search = p.search.as_ref().map(|f| (f.value().to_owned(), f.range()));
         }
         let width = self
             .env
@@ -58,55 +62,9 @@ impl Workbench {
             .get(id)
             .and_then(|p| p.grid)
             .map_or(320., |g| f32::from(g.bounds.size.width));
-        let mut actions = div().flex().flex_shrink_0().items_center().gap(px(1.));
-        for (name, index) in [
-            ("search", 0),
-            ("clear", 1),
-            ("git", 2),
-            ("files", 3),
-            ("network", 4),
-            ("splitHorizontal", 5),
-            ("splitVertical", 6),
-            ("more", 7),
-            ("close", 8),
-        ] {
-            if (index == 0 && width < 178.)
-                || (index == 1 && width < 395.)
-                || (index == 2 && width < 360.)
-                || (index == 3 && width < 325.)
-                || (index == 4 && width < 430.)
-                || (matches!(index, 5 | 6) && width < 248.)
-                || (index == 8 && width < 118.)
-            {
-                continue;
-            }
-            let id = id.to_owned();
-            actions = actions.child(
-                tool(
-                    format!("{id}-{name}"),
-                    name,
-                    "",
-                    t,
-                    index == 0 && search.is_some(),
-                )
-                .h(px(23.))
-                .min_w(px(24.))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.change(Action::Focus(id.clone()), cx);
-                    match index {
-                        0 => view.toggle_search(cx),
-                        1 => view.edit(Edit::Clear),
-                        2 => view.open_tool("git", cx),
-                        3 => view.open_tool("files", cx),
-                        4 => view.open_tool("network", cx),
-                        5 => view.split(SplitDirection::Horizontal, cx),
-                        6 => view.split(SplitDirection::Vertical, cx),
-                        7 => view.context_menu(cx),
-                        _ => view.close_panel(cx),
-                    }
-                })),
-            );
-        }
+        let width = width + 2. * design::TERMINAL_PADDING;
+        let layout = Header::new(width);
+        let actions = self.header_actions(id, layout.compact, search.is_some(), cx);
         let status_dot = match &phase {
             Phase::Ready => 0x59d8bd,
             Phase::Connecting(_) | Phase::Verify(_) => 0xe7b65e,
@@ -125,6 +83,12 @@ impl Workbench {
             None => "本机".to_owned(),
         };
         let remote_connected = profile.is_some() && phase == Phase::Ready;
+        let directory = self
+            .env
+            .panes
+            .get(id)
+            .and_then(|p| p.session.as_ref())
+            .and_then(|s| s.status().cwd);
         let osc_enabled = self.env.settings.terminal.remote_shell_integration_enabled;
         let history_free = self.env.settings.terminal.history_free_bash_enabled;
         let trigger_color = if active { t.selection_marker } else { t.text };
@@ -139,7 +103,7 @@ impl Workbench {
             .on_drag(self.drag(id, &label, false), |item, _, _, cx| {
                 cx.new(|_| item.clone())
             })
-            .h(px(29.))
+            .h(px(design::HEADER_HEIGHT))
             .pl(px(8.))
             .pr(px(5.))
             .bg(t.block_header_background(active))
@@ -165,6 +129,10 @@ impl Workbench {
                     .id(SharedString::from(format!("{id}-target")))
                     .role(Role::Button)
                     .aria_label("选择终端连接")
+                    .tooltip(crate::ui::tip(
+                        format!("{label} · {endpoint_meta} · 选择连接"),
+                        t,
+                    ))
                     .flex()
                     .items_center()
                     .gap(px(5.))
@@ -172,7 +140,12 @@ impl Workbench {
                     .px(px(3.))
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .max_w(px(190.))
+                    .min_w_0()
+                    .max_w(px(if layout.compact {
+                        (width - 90.).clamp(52., 190.)
+                    } else {
+                        (width - 235.).clamp(53., 190.)
+                    }))
                     .overflow_hidden()
                     .hover(move |s| s.bg(rgb(t.selection_surface)))
                     .child(icon(
@@ -218,25 +191,36 @@ impl Workbench {
                                 .child(endpoint_meta),
                         )
                     })
-                    .when(osc_enabled && width >= 300., |row| {
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .h(px(13.))
-                                .px(px(4.))
-                                .rounded(px(3.))
-                                .border_1()
-                                .border_color(rgb(t.osc_tag_border(active)))
-                                .flex()
-                                .items_center()
-                                .font_family(mono())
-                                .text_size(px(7.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(t.osc_tag_text(active)))
-                                .child("OSC"),
-                        )
-                    })
-                    .when(history_free && width >= 360., |row| {
+                    .when(
+                        osc_enabled && layout.show_protocol && phase == Phase::Ready,
+                        |row| {
+                            row.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .id(SharedString::from(format!("osc-{id}")))
+                                    .tooltip(crate::ui::tip(
+                                        directory.map_or_else(
+                                            || "OSC 7 已启用，等待终端报告当前目录".into(),
+                                            |cwd| format!("OSC 7 · 当前目录 {cwd}"),
+                                        ),
+                                        t,
+                                    ))
+                                    .h(px(13.))
+                                    .px(px(4.))
+                                    .rounded(px(3.))
+                                    .border_1()
+                                    .border_color(rgb(t.osc_tag_border(active)))
+                                    .flex()
+                                    .items_center()
+                                    .font_family(mono())
+                                    .text_size(px(7.5))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(t.osc_tag_text(active)))
+                                    .child("OSC"),
+                            )
+                        },
+                    )
+                    .when(history_free && width >= 470., |row| {
                         row.child(
                             div()
                                 .flex_shrink_0()
@@ -310,7 +294,7 @@ impl Workbench {
             .min_h_0()
             .overflow_hidden()
             .py(px(5.))
-            .px(px(8.))
+            .px(px(design::TERMINAL_PADDING))
             .cursor_text()
             .child(grid)
             .on_scroll(cx.listener(move |v, e, _, cx| v.wheel(&block, e, cx)));
@@ -323,6 +307,7 @@ impl Workbench {
         }
         let block = id.to_owned();
         let paste_id = id.to_owned();
+        let static_ring = active && !self.focus_ring.is_animating();
         let mut panel = div()
             .id(SharedString::from(format!("terminal-{id}")))
             .role(Role::Terminal)
@@ -335,14 +320,14 @@ impl Workbench {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .rounded(px(9.))
+            .rounded(px(design::BLOCK_RADIUS))
             .border_1()
-            .border_color(rgb(if active {
+            .border_color(rgb(if static_ring {
                 t.block_border_active
             } else {
                 t.block_border
             }))
-            .when(active, |d| d.shadow(t.block_active_shadow()))
+            .when(static_ring, |d| d.shadow(t.block_active_shadow()))
             .bg(rgb(t.canvas))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(t.focus)))
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, _, cx| {
@@ -365,28 +350,40 @@ impl Workbench {
                     })),
             );
         }
-        if let Some(query) = search {
+        if let Some((query, range)) = search {
             let block = id.to_owned();
             let search_view = cx.weak_entity();
+            let focus_search = block.clone();
+            let search_width = design::SEARCH_WIDTH.min((width - 16.).max(0.));
             body = body.child(
                 div()
+                    .id(SharedString::from(format!("search-box-{id}")))
+                    .role(Role::TextInput)
+                    .aria_label("搜索终端输出")
+                    .aria_value(query.clone())
                     .absolute()
-                    .top(px(3.))
-                    .right(px(6.))
-                    .w(px(370.))
-                    .max_w(relative(0.96))
+                    .top(px(5.))
+                    .left(px((width - search_width) / 2.))
+                    .w(px(search_width))
                     .border_1()
-                    .border_color(rgb(t.border))
-                    .rounded_md()
-                    .shadow_md()
+                    .border_color(rgb(if focused { t.focus } else { t.border }))
+                    .rounded(px(8.))
+                    .shadow(t.floating_shadow())
                     .occlude()
-                    .cursor_default()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, _, _, cx| {
+                            v.change(Action::Focus(focus_search.clone()), cx);
+                            cx.stop_propagation()
+                        }),
+                    )
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(4.))
                     .px_2()
-                    .h(px(34.))
+                    .text_size(px(11.))
+                    .h(px(design::SEARCH_HEIGHT))
                     .flex_shrink_0()
                     .bg(rgb(t.raised))
                     .child(icon("search", 14., t.muted))
@@ -397,11 +394,26 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .overflow_hidden()
-                            .child(div().min_w_0().truncate().child(if focused {
-                                format!("{}{}", query, self.marked.as_str())
-                            } else {
-                                query
-                            }))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .flex()
+                                    .justify_end()
+                                    .child(query[..range.start].to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .when(focused, |d| d.bg(rgb(t.selection)))
+                                    .child(query[range.clone()].to_owned()),
+                            )
+                            .when(focused, |d| {
+                                d.child(
+                                    div()
+                                        .text_color(rgb(t.accent))
+                                        .child(self.marked.to_string()),
+                                )
+                            })
                             .when(focused, |row| {
                                 row.child(
                                     canvas(
@@ -417,14 +429,33 @@ impl Workbench {
                                     .h(px(16.))
                                     .flex_shrink_0(),
                                 )
-                            }),
+                            })
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(query[range.end..].to_owned()),
+                            )
+                            .when(
+                                query.is_empty() && (!focused || self.marked.is_empty()),
+                                |d| {
+                                    d.child(
+                                        div()
+                                            .text_color(rgb(t.muted))
+                                            .truncate()
+                                            .child("查找终端输出"),
+                                    )
+                                },
+                            ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(t.muted))
-                            .child(format!("{} / {}", results.0, results.1)),
-                    )
+                    .when(layout.show_count, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(t.muted))
+                                .child(format!("{}/{}", results.0, results.1)),
+                        )
+                    })
                     .children(
                         [("back", -1), ("forward", 1), ("close", 0)].map(|(name, d)| {
                             let block = block.clone();
@@ -439,6 +470,11 @@ impl Workbench {
                                 }),
                             )
                         }),
+                    )
+                    .with_animation(
+                        SharedString::from(format!("search-in-{id}")),
+                        Animation::new(std::time::Duration::from_millis(125)),
+                        |d, p| d.opacity(0.5 + p * 0.5),
                     ),
             );
         }

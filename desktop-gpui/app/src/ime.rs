@@ -70,19 +70,27 @@ impl EntityInputHandler for Workbench {
         if !accept || text.is_empty() {
             return;
         }
+        if let Some(pop) = self.popover.as_mut() {
+            if let Some(picker) = &mut pop.picker {
+                picker.insert(text);
+                cx.notify();
+            }
+            return;
+        }
         if let Some(dialog) = self.dialogs.last_mut() {
             if let Some(field) = dialog.current_field() {
                 field.insert(text)
             }
         } else if !self.env.locked {
-            if self.edit_text(text, cx) {
+            if self.tab_rename_text(text, cx)
+                || self.network_text(text, cx)
+                || self.edit_text(text, cx)
+            {
                 return;
             }
             if let Some(query) = self.search_query() {
-                if query.len() + text.len() <= 4096 {
-                    query.push_str(text);
-                    self.find(0);
-                }
+                query.insert(text);
+                self.find(0);
             } else {
                 self.send(text, cx);
             }
@@ -97,7 +105,9 @@ impl EntityInputHandler for Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.env.locked && self.dialogs.is_empty() {
+        if self.popover.as_ref().is_some_and(|p| p.picker.is_none())
+            || (self.env.locked && self.dialogs.is_empty())
+        {
             return;
         }
         self.marked.update(range, text);

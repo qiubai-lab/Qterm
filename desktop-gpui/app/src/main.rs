@@ -3,6 +3,7 @@ mod access;
 mod account;
 mod chrome;
 mod configuration;
+mod design;
 mod dialogs;
 mod icons;
 mod ime;
@@ -10,6 +11,7 @@ mod keys;
 mod layout;
 mod menus;
 mod panels;
+mod picker;
 mod platform;
 mod popover;
 mod profiles;
@@ -109,6 +111,7 @@ fn run() -> anyhow::Result<()> {
                 }
             })
             .detach();
+            theme::configure_terminal_font(cx);
             platform::window::setup(cx);
             let bounds = platform::window::restore(&host, cx);
             let options = WindowOptions {
@@ -119,6 +122,7 @@ fn run() -> anyhow::Result<()> {
                     appears_transparent: cfg!(any(windows, target_os = "macos")),
                     traffic_light_position: Some(point(px(14.), px(14.))),
                 }),
+                app_owns_titlebar_drag: cfg!(target_os = "macos"),
                 app_id: Some(APP_ID.into()),
                 ..Default::default()
             };

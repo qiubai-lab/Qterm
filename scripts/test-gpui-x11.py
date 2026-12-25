@@ -211,7 +211,7 @@ def pinyin(root, window, emit, received, mode):
     wait("composition cancellation", lambda: candidate() is None)
     # Move focus to the search field. A confirmed search query must never
     # become input to the shell below the overlay.
-    xdo("key", "ctrl+f")
+    xdo("key", "ctrl+shift+f")
     time.sleep(.4)
     xdo("key", "--delay", "85", "n", "i")
     search = wait("search candidate", candidate)

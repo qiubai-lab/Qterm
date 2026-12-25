@@ -22,7 +22,7 @@ impl GridBox {
             .em_advance(id, font_size)
             .unwrap_or(font_size * 0.6)
             .max(px(4.));
-        let height = (font_size * 1.4).ceil();
+        let height = (font_size * crate::design::TERMINAL_LINE_HEIGHT).ceil();
         Self {
             bounds,
             advance,

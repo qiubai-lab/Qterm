@@ -1,4 +1,4 @@
-use super::Workbench;
+use super::{Target, Workbench, browser::Column};
 use crate::{
     theme::mono,
     ui::{icon, tool},
@@ -6,11 +6,12 @@ use crate::{
 use gpui::{prelude::*, *};
 use std::ops::Range;
 
-fn bytes(n: u64) -> String {
+pub(super) fn bytes(n: u64) -> String {
     match n {
         0..=1023 => format!("{n} B"),
         1024..=1_048_575 => format!("{:.1} KiB", n as f64 / 1024.),
-        _ => format!("{:.1} MiB", n as f64 / 1_048_576.),
+        1_048_576..=1_073_741_823 => format!("{:.1} MiB", n as f64 / 1_048_576.),
+        _ => format!("{:.1} GiB", n as f64 / 1_073_741_824.),
     }
 }
 
@@ -22,10 +23,46 @@ fn format_mode(mode: u32) -> String {
             "{}{}{}",
             if v & 4 != 0 { 'r' } else { '-' },
             if v & 2 != 0 { 'w' } else { '-' },
-            if v & 1 != 0 { 'x' } else { '-' },
+            match (mode & (0o1000 << (shift / 3)) != 0, v & 1 != 0, shift) {
+                (true, true, 0) => 't',
+                (true, false, 0) => 'T',
+                (true, true, _) => 's',
+                (true, false, _) => 'S',
+                (false, true, _) => 'x',
+                _ => '-',
+            },
         )
     };
     format!("{}{}{}", triad(6), triad(3), triad(0))
+}
+
+fn modified(timestamp: Option<u64>) -> String {
+    timestamp
+        .and_then(|n| i64::try_from(n).ok())
+        .and_then(|n| chrono::DateTime::from_timestamp(n, 0))
+        .map_or_else(
+            || "—".into(),
+            |dt| {
+                dt.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            },
+        )
+}
+
+fn column(key: Column, size: f32) -> Div {
+    let width = match key {
+        Column::Name => return div().flex_1().min_w(relative(0.27)).truncate(),
+        Column::Size => 6.,
+        Column::Modified => 10.,
+        Column::Permissions => 5.8,
+    };
+    div()
+        .w(px(size * width))
+        .min_w_0()
+        .flex_shrink(1.)
+        .truncate()
+        .text_right()
 }
 
 impl Workbench {
@@ -33,10 +70,24 @@ impl Workbench {
         let t = self.theme();
         let files = &self.env.tools[id].files;
         if let Some(editor) = &files.editor {
-            return self.editor_view(id, editor, cx);
+            return div()
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .flex_1()
+                .children(self.progress_view(id, cx))
+                .child(self.editor_view(id, editor, cx))
+                .into_any_element();
         }
         if let Some(preview) = &files.image {
-            return self.preview_view(id, preview, cx);
+            return div()
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .flex_1()
+                .children(self.progress_view(id, cx))
+                .child(self.preview_view(id, preview, cx))
+                .into_any_element();
         }
         let mut bar = div()
             .h(px(34.))
@@ -50,20 +101,39 @@ impl Workbench {
             .border_color(rgb(t.subtle));
         let size = self.env.settings.appearance.file_browser_font_size.pixels() as f32;
         for name in ["back", "edit", "search", "filePlus", "folderPlus"] {
+            if name == "edit"
+                && let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Path)
+            {
+                bar = bar.child(self.file_input(id, input, cx));
+                continue;
+            }
             let block = id.to_owned();
             let folder = path.to_owned();
-            let active = name == "search" && !files.filter.is_empty();
+            let active = name == "search"
+                && (!files.filter.is_empty()
+                    || files
+                        .input
+                        .as_ref()
+                        .is_some_and(|i| i.target == Target::Filter));
             bar = bar.child(
                 tool(format!("{id}/{name}"), name, "", t, active)
                     .when(name == "edit", |d| {
-                        d.flex_1().min_w_0().justify_start().child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_family(mono())
-                                .text_size(px(size))
-                                .child(path.to_owned()),
-                        )
+                        d.flex_1()
+                            .min_w_0()
+                            .justify_start()
+                            .cursor_text()
+                            .bg(rgb(t.control_bg()))
+                            .border_1()
+                            .border_color(rgb(t.border))
+                            .px_1()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(mono())
+                                    .text_size(px(size))
+                                    .child(path.to_owned()),
+                            )
                     })
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.file_command(block.clone(), folder.clone(), name, cx)
@@ -97,22 +167,87 @@ impl Workbench {
                     }))
             })
             .children(self.progress_view(id, cx));
+        if let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Filter) {
+            view = view.child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .p_1()
+                    .child(self.file_input(id, input, cx)),
+            );
+        } else if !files.filter.is_empty() {
+            let key = id.to_owned();
+            view = view.child(
+                tool(
+                    format!("filter-{id}"),
+                    "close",
+                    format!("筛选 · {}", files.filter),
+                    t,
+                    true,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(state) = v.env.tools.get_mut(&key) {
+                        state.files.filter.clear();
+                        state.files.rebuild();
+                        cx.notify()
+                    }
+                })),
+            );
+        }
         let Some(dir) = &files.listing else {
             return view.into_any_element();
         };
-        let entries = dir
-            .entries
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, row)| {
-                (files.filter.is_empty() || row.name.to_lowercase().contains(&files.filter))
-                    .then_some(ix)
-            })
-            .collect::<Vec<_>>();
-        let count = entries.len();
+        let mut head = div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .h(px(25.))
+            .pl(px(13.))
+            .pr(px(9.))
+            .gap_2()
+            .bg(rgb(t.block_header_bg))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .text_size(px(11.));
+        for (key, label) in [
+            (Column::Name, "名称"),
+            (Column::Size, "大小"),
+            (Column::Modified, "修改时间"),
+            (Column::Permissions, "权限"),
+        ] {
+            let block = id.to_owned();
+            let direction = files.sort.filter(|(k, _)| *k == key).map(|(_, desc)| desc);
+            let indicator = match direction {
+                None => "↕",
+                Some(false) => "↑",
+                Some(true) => "↓",
+            };
+            head = head.child(
+                column(key, size)
+                    .id(SharedString::from(format!("sort-{id}-{label}")))
+                    .role(Role::Button)
+                    .aria_label(format!("{label} {indicator}"))
+                    .cursor_pointer()
+                    .text_color(rgb(if direction.is_some() {
+                        t.accent
+                    } else {
+                        t.muted
+                    }))
+                    .hover(move |s| s.text_color(rgb(t.text_strong)))
+                    .child(format!("{label} {indicator}"))
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(state) = v.env.tools.get_mut(&block) {
+                            state.files.sort_by(key);
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        view = view.child(head.child(div().w(px(26.)).flex_shrink_0()));
+        let count = files.rows.len();
         let total = dir.entries.len();
         let selected_count = files.selected.len();
-        let dir = dir.clone();
+
         let block = id.to_owned();
         if count == 0 {
             view = view.child(
@@ -131,16 +266,23 @@ impl Workbench {
                 SharedString::from(format!("listing-{id}")),
                 count,
                 cx.processor(move |v, range: Range<usize>, _, cx| {
-                    let selected_set = &v.env.tools[&block].files.selected;
+                    let Some(files) = v.env.tools.get(&block).map(|s| &s.files) else {
+                        return vec![];
+                    };
+                    let Some(dir) = files.listing.as_ref() else {
+                        return vec![];
+                    };
+                    let selected_set = &files.selected;
                     range
+                        .filter(|&index| index < files.rows.len())
                         .map(|index| {
-                            let entry = &dir.entries[entries[index]];
+                            let entry = &dir.entries[files.rows[index]];
                             let folder = entry.is_directory;
                             let is_selected = selected_set.contains(&entry.path);
                             let id = block.clone();
                             let more = block.clone();
                             let right = block.clone();
-                            let select_path = entry.path.clone();
+
                             let click = entry.clone();
                             let menu = entry.clone();
                             let context = entry.clone();
@@ -180,6 +322,23 @@ impl Workbench {
                                 .id(SharedString::from(format!("row-{block}-{index}")))
                                 .role(Role::ListItem)
                                 .aria_selected(is_selected)
+                                .aria_label(entry.name.clone())
+                                .tooltip(crate::ui::tip(
+                                    format!(
+                                        "{} · {} · {} · {}",
+                                        entry.name,
+                                        if folder {
+                                            "目录".into()
+                                        } else {
+                                            bytes(entry.size)
+                                        },
+                                        modified(entry.modified_at),
+                                        entry
+                                            .permission_mode
+                                            .map_or_else(|| "—".into(), format_mode)
+                                    ),
+                                    t,
+                                ))
                                 .h(px(size + 16.))
                                 .w_full()
                                 .px(px(4.))
@@ -200,48 +359,61 @@ impl Workbench {
                                         .text_size(px(size))
                                         .text_color(rgb(fg))
                                         .hover(move |s| s.bg(rgb(hover_bg)))
-                                        .child(icon(
-                                            if folder { "files" } else { "file" },
-                                            14.,
-                                            icon_col,
-                                        ))
                                         .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .font_weight(if is_selected {
-                                                    FontWeight::MEDIUM
-                                                } else {
-                                                    FontWeight::NORMAL
-                                                })
-                                                .child(entry.name.clone()),
+                                            column(Column::Name, size)
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(icon(
+                                                    if folder { "files" } else { "file" },
+                                                    14.,
+                                                    icon_col,
+                                                ))
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .font_weight(if is_selected {
+                                                            FontWeight::MEDIUM
+                                                        } else {
+                                                            FontWeight::NORMAL
+                                                        })
+                                                        .child(entry.name.clone()),
+                                                )
+                                                .when(entry.is_symlink, |d| {
+                                                    d.child(icon("externalLink", 12., secondary_fg))
+                                                }),
                                         )
-                                        .when(entry.is_symlink, |d| {
-                                            d.child(icon("externalLink", 12., secondary_fg))
-                                        })
-                                        .when_some(entry.permission_mode, |d, mode| {
-                                            d.child(
-                                                div()
-                                                    .font_family(mono())
-                                                    .text_size(px((size - 1.).max(9.5)))
-                                                    .text_color(rgb(secondary_fg))
-                                                    .flex_shrink_0()
-                                                    .child(format_mode(mode)),
-                                            )
-                                        })
-                                        .when(!folder, |d| {
-                                            d.child(
-                                                div()
-                                                    .min_w(px(56.))
-                                                    .text_right()
-                                                    .font_family(mono())
-                                                    .text_size(px((size - 0.5).max(10.)))
-                                                    .text_color(rgb(secondary_fg))
-                                                    .flex_shrink_0()
-                                                    .child(bytes(entry.size)),
-                                            )
-                                        })
+                                        .children(
+                                            [
+                                                (
+                                                    Column::Size,
+                                                    if folder {
+                                                        "—".into()
+                                                    } else {
+                                                        bytes(entry.size)
+                                                    },
+                                                ),
+                                                (Column::Modified, modified(entry.modified_at)),
+                                                (
+                                                    Column::Permissions,
+                                                    entry
+                                                        .permission_mode
+                                                        .map_or_else(|| "—".into(), format_mode),
+                                                ),
+                                            ]
+                                            .into_iter()
+                                            .map(
+                                                |(key, text)| {
+                                                    column(key, size)
+                                                        .font_family(mono())
+                                                        .text_size(px((size - 1.).max(9.5)))
+                                                        .text_color(rgb(secondary_fg))
+                                                        .child(text)
+                                                },
+                                            ),
+                                        )
                                         .child(
                                             tool(
                                                 format!("more-{block}-{index}"),
@@ -250,39 +422,39 @@ impl Workbench {
                                                 t,
                                                 false,
                                             )
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation()
+                                            })
                                             .on_click(
-                                                cx.listener(move |v, _, _, cx| {
+                                                cx.listener(move |v, ev: &ClickEvent, _, cx| {
                                                     cx.stop_propagation();
-                                                    v.file_menu(more.clone(), menu.clone(), cx)
+                                                    v.file_menu(
+                                                        more.clone(),
+                                                        menu.clone(),
+                                                        ev.position(),
+                                                        cx,
+                                                    )
                                                 }),
                                             ),
                                         ),
                                 )
                                 .on_mouse_down(
                                     MouseButton::Right,
-                                    cx.listener(move |v, _, _, cx| {
-                                        v.select_file_row(&right, context.path.clone(), false, cx);
-                                        v.file_menu(right.clone(), context.clone(), cx)
+                                    cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                                        v.file_menu(right.clone(), context.clone(), e.position, cx)
                                     }),
                                 )
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |v, e: &MouseDownEvent, _, cx| {
-                                        let multi = if cfg!(target_os = "macos") {
-                                            e.modifiers.platform
-                                        } else {
-                                            e.modifiers.control
-                                        };
-                                        v.select_file_row(&id, select_path.clone(), multi, cx);
-                                        if e.click_count >= 2 {
-                                            v.open_entry(&id, click.clone(), cx);
-                                        }
+                                        v.click_file(&id, &click, e, cx)
                                     }),
                                 )
                         })
                         .collect()
                 }),
             )
+            .track_scroll(&files.scroll)
             .flex_1()
             .min_h_0();
             view = view.child(list);
@@ -316,5 +488,6 @@ mod tests {
         assert_eq!(format_mode(0o100644), "rw-r--r--");
         assert_eq!(format_mode(0o040755), "rwxr-xr-x");
         assert_eq!(format_mode(0o600), "rw-------");
+        assert_eq!(format_mode(0o7744), "rwsr-Sr-T");
     }
 }

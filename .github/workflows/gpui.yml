@@ -119,6 +119,7 @@ jobs:
           python ../scripts/test-gpui-x11.py
           python ../scripts/test-gpui-x11.py --pinyin
           GPUI_X11_SCALE_FACTOR=1.5 python ../scripts/test-gpui-x11.py --pinyin
+          QTERM_SMOKE_SCENE=parity xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
           QTERM_SMOKE_SCENE=closing xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
           QTERM_SMOKE_SCENE=drag xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke
           QTERM_SMOKE_SCENE=notifications xvfb-run -a dbus-run-session -- cargo run --locked -p qterm-desktop -- --smoke

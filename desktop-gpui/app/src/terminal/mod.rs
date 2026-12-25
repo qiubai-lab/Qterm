@@ -1,3 +1,4 @@
+mod actions;
 pub mod attention;
 pub mod input;
 pub mod paint;
@@ -28,7 +29,7 @@ pub struct Pane {
     pub grid: Option<GridBox>,
     pub frame: Option<Arc<Frame>>,
     pub unread: bool,
-    pub search: Option<String>,
+    pub search: Option<crate::dialogs::Field>,
     pub requested: Option<Size>,
     pub debounce: Option<Size>,
     pub local: bool,
@@ -63,6 +64,20 @@ impl Pane {
 }
 
 impl Workbench {
+    /// A restored directory is a launch hint. Only a live OSC report may
+    /// authorize inheriting a working directory in a new pane.
+    pub(crate) fn current_directory(&self) -> Option<String> {
+        if !self.env.settings.terminal.remote_shell_integration_enabled {
+            return None;
+        }
+        let status = self.terminal()?.status();
+        if status.phase != qterm_runtime::Phase::Ready {
+            return None;
+        }
+        status
+            .cwd
+            .filter(|s| !s.trim().is_empty() && !s.contains(['\0', '\r', '\n']) && s.len() <= 4096)
+    }
     pub fn clear_unread(&mut self) {
         if self.env.locked || !self.active || !self.dialogs.is_empty() {
             return;
@@ -74,7 +89,13 @@ impl Workbench {
     }
     pub fn report_focus(&self, active: bool) {
         if let Some(p) = self.env.pane() {
-            p.focus(active && !self.env.locked && self.dialogs.is_empty());
+            p.focus(
+                active
+                    && !self.env.locked
+                    && self.dialogs.is_empty()
+                    && self.popover.is_none()
+                    && !self.tab_ui.editing(),
+            );
         }
     }
     pub fn terminal(&self) -> Option<&Session> {
