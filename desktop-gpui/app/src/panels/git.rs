@@ -1,3 +1,4 @@
+mod graph;
 mod menus;
 mod view;
 use super::{Environment, Workbench, binding, model};
@@ -37,6 +38,8 @@ struct Preview {
 #[derive(Default)]
 pub struct Git {
     pub(crate) snapshot: Option<Arc<Snapshot>>,
+    pub(crate) graph: Arc<Vec<graph::GraphRow>>,
+    pub(crate) selected_change: Option<String>,
     watch: Option<Watch>,
     preview: Option<Preview>,
     tab: Tab,
@@ -84,6 +87,7 @@ fn accept(env: &mut Environment, id: &str, snapshot: Snapshot) {
     t.git.observation_error = false;
     t.git.preview = None;
     t.git.history = None;
+    t.git.graph = Arc::new(graph::build_graph_rows(&snapshot.commits));
     t.git.snapshot = Some(Arc::new(snapshot));
     let Some(node) = model::lookup(&env.doc, id) else {
         return;
@@ -253,14 +257,49 @@ impl Workbench {
         )
     }
 
-    fn resolve_menu(&mut self, id: String, path: String, cx: &mut Context<Self>) {
-        let Some(repository) = self.repository(&id) else {
+    fn resolve_conflict(
+        &mut self,
+        id: String,
+        path: String,
+        title: &'static str,
+        resolution: Resolution,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(repo) = self.repository(&id) else {
             return;
         };
+        let is_delete = matches!(resolution, Resolution::Delete {});
+        let mut dialog = Dialog::new(format!("{title}？"))
+            .subtitle(path.clone())
+            .description(format!("仓库：{repo}"))
+            .footer()
+            .danger_action("close", "取消", |_, _, _, _| {});
+        dialog = if is_delete {
+            dialog.danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
+                v.perform(
+                    &id,
+                    cx,
+                    move |e| async move { e.resolve(repo, path, resolution).await },
+                    accept,
+                )
+            })
+        } else {
+            dialog.primary_action("check", "确认应用", move |v, _, _, cx| {
+                v.perform(
+                    &id,
+                    cx,
+                    move |e| async move { e.resolve(repo, path, resolution).await },
+                    accept,
+                )
+            })
+        };
+        self.show(dialog, cx);
+    }
+
+    fn resolve_menu(&mut self, id: String, path: String, cx: &mut Context<Self>) {
         let mut menu = Dialog::new("解决合并冲突")
-            .description(format!(
-                "{path}\n差异左侧为当前版本，右侧为传入版本。请选择要保留的内容。"
-            ))
+            .subtitle(path.clone())
+            .description("差异左侧为当前版本，右侧为传入版本。请选择要保留的内容。")
             .action("back", "返回", |_, _, _, _| {});
         for (title, resolution) in [
             ("采用当前版本", Resolution::UseCurrent {}),
@@ -269,23 +308,9 @@ impl Workbench {
             ("删除冲突文件", Resolution::Delete {}),
         ] {
             let id = id.clone();
-            let repo = repository.clone();
             let path = path.clone();
             menu = menu.action("mergeConflict", title, move |v, _, _, cx| {
-                v.show(
-                    Dialog::new(format!("{title}？"))
-                        .description(format!("{repo} · {path}"))
-                        .action("back", "取消", |_, _, _, _| {})
-                        .action("check", "确认", move |v, _, _, cx| {
-                            v.perform(
-                                &id,
-                                cx,
-                                move |e| async move { e.resolve(repo, path, resolution).await },
-                                accept,
-                            )
-                        }),
-                    cx,
-                )
+                v.resolve_conflict(id, path, title, resolution, cx);
             })
         }
         self.show(menu, cx);

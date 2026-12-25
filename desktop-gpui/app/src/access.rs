@@ -53,6 +53,7 @@ impl Workbench {
         self.report_focus(false);
         self.host.credentials.lock(LockReason::Manual);
         self.dialogs.clear();
+        self.popover = None;
         self.marked.abandon();
         self.cancel_pointer();
         self.notice = None;
@@ -119,8 +120,10 @@ impl Workbench {
             } else {
                 "解锁凭证库"
             })
+            .subtitle("输入主密码以同时恢复终端工作区和凭证库访问。")
             .secret("主密码")
-            .action("key", "解锁", move |v, f, _, cx| {
+            .footer()
+            .primary_action("unlock", "解锁", move |v, f, _, cx| {
                 let password = SecretText::new(f[0].take());
                 let settings = v.env.settings.security;
                 v.io(

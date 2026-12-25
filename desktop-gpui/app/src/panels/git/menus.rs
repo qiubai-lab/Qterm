@@ -10,8 +10,9 @@ impl Workbench {
         self.show(
             Dialog::new(title)
                 .description(description)
-                .action("close", "取消", |_, _, _, _| {})
-                .action("check", "确认执行", move |v, _, _, cx| {
+                .footer()
+                .danger_action("close", "取消", |_, _, _, _| {})
+                .primary_action("check", "确认执行", move |v, _, _, cx| {
                     v.git_operation(&id, action, cx)
                 }),
             cx,

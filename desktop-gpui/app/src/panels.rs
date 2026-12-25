@@ -255,8 +255,26 @@ impl Workbench {
             .gap_2()
             .pl_2()
             .pr_1()
-            .bg(rgb(t.chrome))
-            .child(icon(name, 16., if active { t.accent } else { t.muted }))
+            .bg(rgb(if active {
+                t.block_header_active_bg
+            } else {
+                t.block_header_bg
+            }))
+            .border_b_1()
+            .border_color(rgb(if active {
+                t.block_header_active_border
+            } else {
+                t.subtle
+            }))
+            .child(icon(
+                name,
+                15.,
+                if active {
+                    t.block_active_endpoint_text
+                } else {
+                    t.icon
+                },
+            ))
             .child(
                 div()
                     .id(SharedString::from(format!("tool-drag-{id}")))
@@ -264,6 +282,16 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .text_size(px(12.))
+                    .font_weight(if active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(rgb(if active {
+                        t.block_active_endpoint_text
+                    } else {
+                        t.muted
+                    }))
                     .on_drag(self.drag(id, &title, false), |item, _, _, cx| {
                         cx.new(|_| item.clone())
                     })
@@ -298,8 +326,13 @@ impl Workbench {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
+            .rounded_md()
             .border_1()
-            .border_color(rgb(if active { t.accent } else { t.border }))
+            .border_color(rgb(if active {
+                t.block_border_active
+            } else {
+                t.block_border
+            }))
             .bg(rgb(t.surface))
             .on_mouse_down(
                 MouseButton::Left,

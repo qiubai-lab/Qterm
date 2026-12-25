@@ -232,6 +232,41 @@ impl Workbench {
         self.show(dialog, cx)
     }
 
+    pub fn about(&mut self, cx: &mut Context<Self>) {
+        let modifier = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl+Shift+"
+        };
+        let version = env!("CARGO_PKG_VERSION");
+        let auto_check = self.env.settings.updates.auto_check_on_startup;
+        let mut dialog = Dialog::new(format!("关于 Qterm GPUI  v{version}"))
+            .wide()
+            .subtitle("原生 GPUI 桌面工作台 · 纯 Rust SSH / SFTP / 远程 API")
+            .description("顶部标签切换工作区，右侧工具栏打开面板，拖动面板标题可调整分屏布局。本机和每台服务器独立保存连接、凭证与工作区。")
+            .detail_card(format!(
+                "配置目录：{}\n启动检查更新：{}\n\n快捷键：\n{modifier}T  新建工作区    {modifier}D  左右分屏    {modifier}W  关闭面板\nShift+F10  终端菜单    Ctrl+Tab  切换工作区",
+                self.host.root.display(),
+                if auto_check { "已开启" } else { "已关闭" }
+            ))
+            .footer();
+        if self.env.remote.is_none() {
+            dialog = dialog.action(
+                "refresh",
+                if auto_check {
+                    "关闭启动检查更新"
+                } else {
+                    "开启启动检查更新"
+                },
+                move |v, _, _, cx| v.save_update_preference(!auto_check, cx),
+            );
+        }
+        dialog = dialog
+            .action("settings", "系统设置", |v, _, _, cx| v.settings(cx))
+            .primary_action("check", "关闭", |_, _, _, _| {});
+        self.show(dialog, cx);
+    }
+
     pub fn guide(&mut self, cx: &mut Context<Self>) {
         let modifier = if cfg!(target_os = "macos") {
             "⌘"

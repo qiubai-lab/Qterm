@@ -23,6 +23,7 @@ use qterm_core::{
             json_remote_shell_cache::JsonRemoteShellCache,
             json_settings_repository::JsonSettingsRepository,
             json_terminal_settings_repository::JsonTerminalSettingsRepository,
+            json_update_settings_repository::JsonUpdateSettingsRepository,
             json_workspace_repository::JsonWorkspaceRepository,
         },
         ssh::client::{SessionConnectRequest, SessionPurpose, SshSessionManager},
@@ -60,6 +61,7 @@ pub struct Desktop {
     pub terminal: JsonTerminalSettingsRepository,
     pub appearance: JsonAppearanceSettingsRepository,
     pub security: JsonSettingsRepository,
+    pub updates: JsonUpdateSettingsRepository,
     pub network: NetworkService<JsonNetworkRepository>,
     pub(crate) forwarding: tokio::sync::Mutex<std::collections::HashMap<String, String>>,
     pub git: GitService<SystemGitExecutor>,
@@ -110,6 +112,7 @@ impl Desktop {
             appearance: JsonAppearanceSettingsRepository::new(device.join("appearance.json")),
             terminal: JsonTerminalSettingsRepository::new(device.join("terminal.json")),
             security: JsonSettingsRepository::new(device.join("settings.json")),
+            updates: JsonUpdateSettingsRepository::new(device.join("updates.json")),
             forwarding: Default::default(),
             network: NetworkService::new(JsonNetworkRepository::new(
                 data.join("network-forwards.json"),

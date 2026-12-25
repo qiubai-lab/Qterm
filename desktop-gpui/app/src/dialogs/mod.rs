@@ -1,22 +1,31 @@
 mod field;
+pub mod manager;
+mod manager_view;
 mod view;
-use crate::workbench::Workbench;
+use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
 use gpui::{Context, KeyDownEvent, Window};
 use std::time::Instant;
 
-type Callback = Box<dyn FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>)>;
+pub(super) type Callback =
+    Box<dyn FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>)>;
 
 pub struct Choice {
-    label: String,
-    icon: &'static str,
-    run: Callback,
+    pub(super) label: String,
+    pub(super) icon: &'static str,
+    pub(super) tone: ButtonTone,
+    pub(super) run: Callback,
 }
+
 pub struct Dialog {
     scroll: gpui::ScrollHandle,
     pub title: String,
+    pub(super) subtitle: Option<String>,
+    pub(super) status_pill: Option<(String, bool)>,
     description: String,
+    pub(super) detail_card: Option<String>,
     width: f32,
+    pub(super) footer_mode: bool,
     pub fields: Vec<Field>,
     choices: Vec<Choice>,
     pub selected: usize,
@@ -24,13 +33,19 @@ pub struct Dialog {
     pub error: Option<String>,
     pub persistent: bool,
     pub close_after_save: bool,
+    pub manager: Option<manager::Manager>,
 }
+
 impl Dialog {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            subtitle: None,
+            status_pill: None,
             description: String::new(),
-            width: 430.,
+            detail_card: None,
+            width: 440.,
+            footer_mode: false,
             fields: Vec::new(),
             choices: Vec::new(),
             selected: 0,
@@ -38,15 +53,41 @@ impl Dialog {
             error: None,
             persistent: false,
             close_after_save: false,
+            manager: None,
             scroll: Default::default(),
         }
     }
     pub fn wide(mut self) -> Self {
-        self.width = 530.;
+        self.width = 540.;
+        self
+    }
+    pub fn subtitle(mut self, text: impl Into<String>) -> Self {
+        self.subtitle = Some(text.into());
+        self
+    }
+    pub fn status_pill(mut self, text: impl Into<String>, positive: bool) -> Self {
+        self.status_pill = Some((text.into(), positive));
         self
     }
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = text.into();
+        self
+    }
+    pub fn detail_card(mut self, text: impl Into<String>) -> Self {
+        self.detail_card = Some(text.into());
+        self
+    }
+    pub fn footer(mut self) -> Self {
+        self.footer_mode = true;
+        self
+    }
+    pub fn manager(mut self, mut manager: manager::Manager) -> Self {
+        if let Some(item) = manager.items.get(manager.active)
+            && !item.fields.is_empty()
+        {
+            manager.field_index = Some(0);
+        }
+        self.manager = Some(manager);
         self
     }
     pub fn field(mut self, label: &str, value: impl Into<String>) -> Self {
@@ -58,14 +99,48 @@ impl Dialog {
         self
     }
     pub fn action(
+        self,
+        icon: &'static str,
+        label: impl Into<String>,
+        run: impl FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Self {
+        self.choice(icon, label, ButtonTone::Default, run)
+    }
+    pub fn primary_action(
+        self,
+        icon: &'static str,
+        label: impl Into<String>,
+        run: impl FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Self {
+        self.choice(icon, label, ButtonTone::Primary, run)
+    }
+    pub fn danger_action(
+        self,
+        icon: &'static str,
+        label: impl Into<String>,
+        run: impl FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Self {
+        self.choice(icon, label, ButtonTone::Danger, run)
+    }
+    pub fn danger_filled_action(
+        self,
+        icon: &'static str,
+        label: impl Into<String>,
+        run: impl FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Self {
+        self.choice(icon, label, ButtonTone::DangerFilled, run)
+    }
+    fn choice(
         mut self,
         icon: &'static str,
         label: impl Into<String>,
+        tone: ButtonTone,
         run: impl FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>) + 'static,
     ) -> Self {
         self.choices.push(Choice {
             label: label.into(),
             icon,
+            tone,
             run: Box::new(run),
         });
         self
@@ -78,6 +153,9 @@ impl Dialog {
         self
     }
     pub fn current_field(&mut self) -> Option<&mut Field> {
+        if let Some(m) = self.manager.as_mut() {
+            return m.current_field_mut();
+        }
         self.fields.get_mut(self.selected)
     }
     pub fn initial(mut self, pos: usize) -> Self {
@@ -93,6 +171,7 @@ impl Workbench {
         }
         self.marked.abandon();
         self.caret = None;
+        self.popover = None;
         self.cancel_pointer();
         self.notice = None;
         self.dialogs.push(dialog);
@@ -136,6 +215,60 @@ impl Workbench {
         };
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
+        if let Some(mgr) = dialog.manager.as_mut() {
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => {
+                    if let Some(item) = mgr.items.get(mgr.active)
+                        && !item.actions.is_empty()
+                    {
+                        let idx = item
+                            .actions
+                            .iter()
+                            .position(|a| a.tone == ButtonTone::Primary)
+                            .unwrap_or(0);
+                        self.trigger_manager_action(idx, window, cx);
+                    }
+                }
+                "tab" => {
+                    if let Some(item) = mgr.items.get(mgr.active)
+                        && !item.fields.is_empty()
+                    {
+                        let len = item.fields.len();
+                        let cur = mgr.field_index.unwrap_or(0);
+                        mgr.field_index = Some(if m.shift {
+                            (cur + len - 1) % len
+                        } else {
+                            (cur + 1) % len
+                        });
+                        self.marked.abandon();
+                    }
+                }
+                "up" | "down" if !mgr.items.is_empty() => {
+                    let len = mgr.items.len();
+                    mgr.active = if key == "up" {
+                        (mgr.active + len - 1) % len
+                    } else {
+                        (mgr.active + 1) % len
+                    };
+                    mgr.field_index = mgr
+                        .items
+                        .get(mgr.active)
+                        .and_then(|it| (!it.fields.is_empty()).then_some(0));
+                    mgr.sidebar_scroll.scroll_to_item(mgr.active);
+                    self.marked.abandon();
+                }
+                _ if !e.prefer_character_input => {
+                    if !mgr.current_field_mut().is_some_and(|f| f.key(key, m, cx)) {
+                        return false;
+                    }
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
         let count = dialog.choices.len() + dialog.fields.len();
         match key {
             "escape" => self.dismiss(window, cx),
@@ -147,6 +280,7 @@ impl Workbench {
                 let prev = key == "up" || key == "tab" && m.shift;
                 dialog.selected = (dialog.selected + if prev { count - 1 } else { 1 }) % count;
                 let offset = usize::from(!dialog.description.is_empty())
+                    + usize::from(dialog.detail_card.is_some())
                     + usize::from(
                         dialog.selected >= dialog.fields.len()
                             && (dialog.error.is_some() || self.notice.is_some()),

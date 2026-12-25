@@ -1,7 +1,8 @@
 use super::*;
 use qterm_core::{
-    application::profile_service::ProfileInput, domain::profile::AuthPreference,
-    ports::settings_repository::SettingsRepository,
+    application::profile_service::ProfileInput,
+    domain::{profile::AuthPreference, settings::UpdateSettings},
+    ports::settings_repository::{SettingsRepository, UpdateSettingsRepository},
 };
 
 fn input(name: &str) -> ProfileInput {
@@ -55,6 +56,12 @@ async fn backup_reopens_and_stale_merge_never_replaces_a_previous_generation() {
     let target = Desktop::open(root.path().join("target"), Handle::current()).unwrap();
     source.profiles.create(input("Alpha")).unwrap();
     source.security.save(Default::default()).unwrap();
+    source
+        .updates
+        .save(UpdateSettings {
+            auto_check_on_startup: true,
+        })
+        .unwrap();
     std::fs::write(source.root.join("cache/ignore"), b"not portable").unwrap();
     std::fs::write(source.root.join("device/other.json"), b"not portable").unwrap();
     let backup = source.backup(root.path()).unwrap();
@@ -69,6 +76,12 @@ async fn backup_reopens_and_stale_merge_never_replaces_a_previous_generation() {
     assert_eq!(
         copy.security.load().unwrap(),
         source.security.load().unwrap()
+    );
+    assert_eq!(
+        copy.updates.load().unwrap(),
+        Some(UpdateSettings {
+            auto_check_on_startup: true,
+        })
     );
     assert!(target.scan(&target.root).is_err());
     let preview = || {

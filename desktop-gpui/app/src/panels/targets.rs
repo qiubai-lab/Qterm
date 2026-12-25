@@ -1,5 +1,7 @@
-use super::{Action, Dialog, GitTarget, LayoutNode, Workbench, binding, model};
+use super::{Action, GitTarget, LayoutNode, Workbench, binding, model};
+use crate::popover::Popover;
 use gpui::Context;
+
 impl Workbench {
     pub fn tool_target(&mut self, id: String, cx: &mut Context<Self>) {
         self.change(Action::Focus(id.clone()), cx);
@@ -14,24 +16,25 @@ impl Workbench {
         if state.running.is_some() || state.files.ticket.is_some() {
             return self.message("请等待操作结束，或取消当前传输", cx);
         }
-        let mut dialog = Dialog::new("选择面板连接");
         let network = matches!(node, LayoutNode::Network { .. });
-        if network {
-            dialog = dialog
-                .description("切换连接会停止本面板正在运行的转发。已保存的规则不会自动启动。");
-        }
+        let title = if network {
+            "选择网络转发目标（切换将停止当前转发）"
+        } else {
+            "选择面板目标"
+        };
+        let mut menu = Popover::new(self.last_pointer).title(title).width(284.);
         let current = binding(node).0;
         if !network && current.is_some() {
             let key = id.clone();
-            dialog = dialog.action(
+            menu = menu.item(
                 "computer",
                 if self.env.remote.is_some() {
                     "服务器本机"
                 } else {
                     "本机"
                 },
-                move |v, _, _, cx| v.replace_tool(key, None, cx),
-            )
+                move |v, _, cx| v.replace_tool(key, None, cx),
+            );
         }
         for p in &self.env.profiles {
             let profile_id = p.id().as_str().to_owned();
@@ -39,16 +42,18 @@ impl Workbench {
                 continue;
             }
             let key = id.clone();
-            dialog = dialog.action(
-                "connect",
-                format!("{}    {}@{}:{}", p.name(), p.username(), p.host(), p.port()),
-                move |v, _, _, cx| v.replace_tool(key, Some(profile_id), cx),
-            );
+            let endpoint = format!("{}@{}:{}", p.username(), p.host(), p.port());
+            menu = menu.detail_item("connect", p.name(), endpoint, move |v, _, cx| {
+                v.replace_tool(key, Some(profile_id), cx)
+            });
         }
-        self.show(
-            dialog.action("plus", "添加 SSH 连接", |v, _, _, cx| v.add_profile(cx)),
-            cx,
-        );
+        menu = menu
+            .item("plus", "添加 SSH 连接", |v, _, cx| v.add_profile(cx))
+            .divider()
+            .item("settings", "打开连接管理…", |v, _, cx| {
+                v.manage_profiles(cx)
+            });
+        self.open_popover(menu, cx);
     }
 
     fn replace_tool(

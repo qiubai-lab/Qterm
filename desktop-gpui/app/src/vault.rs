@@ -1,5 +1,9 @@
 use crate::{
-    dialogs::{Dialog, Field},
+    dialogs::{
+        Dialog, Field,
+        manager::{Manager, ManagerItem},
+    },
+    ui::ButtonTone,
     workbench::Workbench,
 };
 use gpui::{ClipboardItem, Context};
@@ -27,13 +31,13 @@ impl Workbench {
                 match outcome {
                     Outcome::Empty => v.setup_password(None, None, cx),
                     Outcome::Locked { legacy } => {
-                        let mut form = Dialog::new(format!("解锁{title}")).secret("主密码").action(
-                            "key",
-                            "解锁",
-                            |v, f, _, cx| {
+                        let mut form = Dialog::new(format!("解锁{title}"))
+                            .subtitle("输入主密码以访问和修改已保存的密码或 SSH 私钥。")
+                            .status_pill("已锁定", false)
+                            .secret("主密码")
+                            .primary_action("unlock", "解锁凭证库", |v, f, _, cx| {
                                 v.vault_request(Action::Unlock(SecretText::new(f[0].take())), cx)
-                            },
-                        );
+                            });
                         if !legacy {
                             form = form.action(
                                 "refresh",
@@ -42,7 +46,7 @@ impl Workbench {
                             )
                         }
                         v.show(
-                            form.action("trash", "清除凭证库…", |v, _, _, cx| {
+                            form.danger_action("trash", "清除凭证库…", |v, _, _, cx| {
                                 v.clear_vault(cx)
                             }),
                             cx,
@@ -73,13 +77,23 @@ impl Workbench {
     }
 
     fn vault_menu(&mut self, title: String, rows: Vec<Item>, cx: &mut Context<Self>) {
-        let mut menu = Dialog::new(title)
-            .action("plus", "添加密码", |v, _, _, cx| {
+        let mut manager = Manager::new(
+            "凭证库为空",
+            "点击左上角添加密码、导入 SSH 私钥，或直接生成 Ed25519 / ECDSA 密钥对。",
+        )
+        .toolbar_button(
+            "plus",
+            "添加密码",
+            ButtonTone::Primary,
+            |v, _, _, cx| {
                 v.show(
-                    Dialog::new("添加密码")
+                    Dialog::new("添加密码凭证")
+                        .subtitle("密码将使用 AES-256-GCM 加密保存在当前环境的凭证库中。")
                         .field("名称", "")
                         .secret("密码")
-                        .action("save", "保存", |v, f, _, cx| {
+                        .footer()
+                        .danger_action("close", "取消", |v, _, _, cx| v.credentials(cx))
+                        .primary_action("save", "保存", |v, f, _, cx| {
                             let name = f[0].take();
                             let password = SecretText::new(f[1].take());
                             v.vault_request(Action::NewPassword(name, password), cx)
@@ -87,40 +101,57 @@ impl Workbench {
                         .cancel(|v, _, _, cx| v.credentials(cx)),
                     cx,
                 )
-            })
-            .action("download", "导入 SSH 私钥", |v, _, _, cx| {
-                v.import_key(cx)
-            })
-            .action("key", "生成 SSH 密钥对", |v, _, _, cx| {
-                v.generate_key(cx)
-            })
-            .action("settings", "安全设置与恢复", |v, _, _, cx| {
-                v.vault_security(cx)
-            })
-            .action("lock", "锁定凭证库", |v, _, _, cx| {
-                v.vault_request(Action::Lock, cx)
-            });
+            },
+        )
+        .toolbar_button(
+            "download",
+            "导入私钥",
+            ButtonTone::Default,
+            |v, _, _, cx| v.import_key(cx),
+        )
+        .toolbar_button("key", "生成密钥", ButtonTone::Default, |v, _, _, cx| {
+            v.generate_key(cx)
+        })
+        .footer_button(
+            "settings",
+            "安全与恢复",
+            ButtonTone::Default,
+            |v, _, _, cx| v.vault_security(cx),
+        )
+        .footer_button("lock", "锁定", ButtonTone::Default, |v, _, _, cx| {
+            v.vault_request(Action::Lock, cx)
+        })
+        .footer_button("trash", "清除", ButtonTone::Danger, |v, _, _, cx| {
+            v.clear_vault(cx)
+        });
+
         for item in rows {
-            let kind = match item.kind {
+            let password = matches!(item.kind, Kind::Password);
+            let kind_label = match item.kind {
                 Kind::Password => "密码",
                 Kind::PrivateKey => item.detail.as_deref().unwrap_or("SSH 私钥"),
             };
-            menu = menu.action(
-                "key",
-                format!("{}    {kind}", item.name),
-                move |v, _, _, cx| v.item_menu(item, cx),
-            )
-        }
-        self.show(menu, cx)
-    }
-
-    fn item_menu(&mut self, item: Item, cx: &mut Context<Self>) {
-        let id = item.id.clone();
-        let rename = item.id.clone();
-        let name = item.name.clone();
-        let password = matches!(item.kind, Kind::Password);
-        self.show(
-            Dialog::new(&item.name)
+            let id_copy = item.id.clone();
+            let id_rename = item.id.clone();
+            let id_delete = item.id.clone();
+            let name_rename = item.name.clone();
+            let name_delete = item.name.clone();
+            let kind = item.kind;
+            let entry = ManagerItem::new("key", item.name.clone())
+                .secondary(kind_label)
+                .badge(if password { "密码" } else { "私钥" })
+                .detail_title(item.name.clone())
+                .detail_subtitle("凭证正文始终加密保存于本地或服务端保险库，不进入连接配置与日志。")
+                .meta("凭证类型", kind_label, false)
+                .meta(
+                    "存储策略",
+                    if password {
+                        "AES-256-GCM 独立加密，仅明确确认后复制到剪贴板"
+                    } else {
+                        "私钥正文永不导出，可按需派生并复制 OpenSSH 公钥"
+                    },
+                    false,
+                )
                 .action(
                     "copy",
                     if password {
@@ -128,14 +159,16 @@ impl Workbench {
                     } else {
                         "复制公钥"
                     },
+                    ButtonTone::Primary,
                     move |v, _, _, cx| {
-                        let copy = Action::Copy(id, item.kind);
+                        let copy = Action::Copy(id_copy, kind);
                         if password {
                             v.show(
                                 Dialog::new("将密码复制到系统剪贴板？")
                                     .description("其他应用或剪贴板历史记录可能读取该密码。")
-                                    .action("close", "取消", |_, _, _, _| {})
-                                    .action("copy", "复制密码", move |v, _, _, cx| {
+                                    .footer()
+                                    .danger_action("close", "取消", |_, _, _, _| {})
+                                    .primary_action("copy", "复制密码", move |v, _, _, cx| {
                                         v.vault_request(copy, cx)
                                     }),
                                 cx,
@@ -145,35 +178,59 @@ impl Workbench {
                         }
                     },
                 )
-                .action("edit", "重命名", move |v, _, _, cx| {
-                    v.show(
-                        Dialog::new("重命名凭证").field("名称", name).action(
-                            "save",
-                            "保存",
-                            move |v, f, _, cx| {
-                                v.vault_request(Action::Rename(rename, f[0].take()), cx)
-                            },
-                        ),
-                        cx,
-                    )
-                })
-                .action("trash", "删除凭证", move |v, _, _, cx| {
-                    v.show(
-                        Dialog::new(format!("删除「{}」？", item.name))
-                            .description("该操作不可撤销。引用它的连接将需要重新设置认证方式。")
-                            .action("close", "取消", |_, _, _, _| {})
-                            .action("trash", "确认删除", move |v, _, _, cx| {
-                                v.vault_request(Action::Delete(item.id), cx)
-                            }),
-                        cx,
-                    )
-                })
-                .cancel(|v, _, _, cx| v.credentials(cx)),
+                .action(
+                    "edit",
+                    "重命名",
+                    ButtonTone::Default,
+                    move |v, _, _, cx| {
+                        v.show(
+                            Dialog::new("重命名凭证")
+                                .field("名称", name_rename)
+                                .footer()
+                                .danger_action("close", "取消", |v, _, _, cx| v.credentials(cx))
+                                .primary_action("save", "保存", move |v, f, _, cx| {
+                                    v.vault_request(Action::Rename(id_rename, f[0].take()), cx)
+                                }),
+                            cx,
+                        )
+                    },
+                )
+                .action(
+                    "trash",
+                    "删除凭证",
+                    ButtonTone::Danger,
+                    move |v, _, _, cx| {
+                        v.show(
+                            Dialog::new(format!("删除凭证「{name_delete}」？"))
+                                .description("该操作不可撤销。引用它的连接将需要重新设置认证方式。")
+                                .footer()
+                                .danger_action("close", "取消", |_, _, _, _| {})
+                                .danger_filled_action(
+                                    "trash",
+                                    "确认删除",
+                                    move |v, _, _, cx| {
+                                        v.vault_request(Action::Delete(id_delete), cx)
+                                    },
+                                ),
+                            cx,
+                        )
+                    },
+                );
+            manager = manager.item(entry);
+        }
+
+        self.show(
+            Dialog::new("凭证管理")
+                .subtitle(title)
+                .status_pill("已解锁", true)
+                .manager(manager),
             cx,
         )
     }
+
     fn generate_key(&mut self, cx: &mut Context<Self>) {
         let mut form = Dialog::new(format!("在{}生成密钥对", self.env.title()))
+            .subtitle("在 Rust 内通过系统 CSPRNG 生成并直接加密存入凭证库。")
             .field("名称", "")
             .field("公钥注释", "qterm-generated");
         for (label, algorithm) in [
@@ -199,6 +256,7 @@ impl Workbench {
         }
         self.show(form.cancel(|v, _, _, cx| v.credentials(cx)), cx)
     }
+
     fn import_key(&mut self, cx: &mut Context<Self>) {
         self.pick_paths(false, false, cx, |v, mut paths, cx| {
             let file = paths.remove(0);
@@ -220,7 +278,9 @@ impl Workbench {
                     .description(description)
                     .field("名称", name)
                     .secret("私钥口令（可选）")
-                    .action("save", "确认导入", move |v, f, _, cx| {
+                    .footer()
+                    .danger_action("close", "取消", |v, _, _, cx| v.credentials(cx))
+                    .primary_action("save", "确认导入", move |v, f, _, cx| {
                         let phrase =
                             (!f[1].value().is_empty()).then(|| SecretText::new(f[1].take()));
                         v.vault_request(
@@ -237,16 +297,20 @@ impl Workbench {
             )
         })
     }
+
     fn vault_security(&mut self, cx: &mut Context<Self>) {
         self.show(
             Dialog::new("安全设置与恢复")
+                .subtitle(self.env.title())
                 .action("edit", "修改主密码", |v, _, _, cx| {
                     v.show(
                         Dialog::new("修改主密码")
                             .secret("当前主密码")
                             .secret("新主密码")
                             .secret("重复新主密码")
-                            .action("save", "保存", |v, f, _, cx| {
+                            .footer()
+                            .danger_action("close", "取消", |v, _, _, cx| v.credentials(cx))
+                            .primary_action("save", "保存", |v, f, _, cx| {
                                 if f[1].value() != f[2].value() {
                                     return v.message("两次输入的主密码不同", cx);
                                 }
@@ -262,13 +326,14 @@ impl Workbench {
                     "用恢复密钥重设主密码",
                     |v, _, _, cx| v.recover_vault(cx),
                 )
-                .action("trash", "清除凭证库…", |v, _, _, cx| {
+                .danger_action("trash", "清除凭证库…", |v, _, _, cx| {
                     v.clear_vault(cx)
                 })
                 .cancel(|v, _, _, cx| v.credentials(cx)),
             cx,
         )
     }
+
     fn clear_vault(&mut self, cx: &mut Context<Self>) {
         self.show(
             Dialog::new(format!("清除{}的凭证库？", self.env.title()))
@@ -276,18 +341,21 @@ impl Workbench {
                     "所有凭证与连接中的凭证引用都将删除，恢复密钥也会失效。此操作不可撤销。",
                 )
                 .field(&format!("输入「{CONFIRM_CLEAR}」"), "")
-                .action("close", "取消", |_, _, _, _| {})
-                .action("trash", "永久清除", |v, f, _, cx| {
+                .footer()
+                .danger_action("close", "取消", |_, _, _, _| {})
+                .danger_filled_action("trash", "永久清除", |v, f, _, cx| {
                     v.vault_request(Action::Clear(f[0].take()), cx)
                 }),
             cx,
         )
     }
+
     fn recover_vault(&mut self, cx: &mut Context<Self>) {
         self.pick_paths(false, false, cx, |v, mut files, cx| {
             v.setup_password(Some(files.remove(0)), None, cx)
         })
     }
+
     fn setup_password(
         &mut self,
         current: Option<PathBuf>,
@@ -308,7 +376,9 @@ impl Workbench {
         } else {
             "设置主密码"
         };
-        let mut form = Dialog::new(format!("{} · {title}", self.env.title())).description(text);
+        let mut form = Dialog::new(format!("{} · {title}", self.env.title()))
+            .description(text)
+            .footer();
         for label in ["主密码", "重复主密码"] {
             form.fields.push(Field::new(
                 label,
@@ -317,7 +387,7 @@ impl Workbench {
             ))
         }
         self.show(
-            form.action("save", "保存恢复密钥并继续", move |v, f, _, cx| {
+            form.primary_action("save", "保存恢复密钥并继续", move |v, f, _, cx| {
                 if f[0].value() != f[1].value() {
                     return v.message("两次输入的主密码不同", cx);
                 }

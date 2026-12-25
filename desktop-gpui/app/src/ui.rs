@@ -1,6 +1,15 @@
 use crate::theme::Theme;
 use gpui::{prelude::*, *};
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ButtonTone {
+    #[default]
+    Default,
+    Primary,
+    Danger,
+    DangerFilled,
+}
+
 pub fn icon(name: &'static str, side: f32, color: u32) -> impl IntoElement {
     svg()
         .path(format!("{name}.svg"))
@@ -8,6 +17,73 @@ pub fn icon(name: &'static str, side: f32, color: u32) -> impl IntoElement {
         .size(px(side))
         .flex_shrink_0()
 }
+
+pub fn badge(label: impl Into<SharedString>, fg: u32, bg: u32, border: u32) -> Div {
+    div()
+        .flex_shrink_0()
+        .px(px(5.))
+        .py(px(1.))
+        .rounded(px(4.))
+        .bg(rgb(bg))
+        .border_1()
+        .border_color(rgb(border))
+        .text_size(px(10.))
+        .line_height(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(fg))
+        .child(label.into())
+}
+
+pub fn action_button(
+    id: impl Into<ElementId>,
+    name: &'static str,
+    label: impl Into<SharedString>,
+    tone: ButtonTone,
+    t: Theme,
+    focused: bool,
+) -> Stateful<Div> {
+    let (bg, fg, border, hover_bg) = match tone {
+        ButtonTone::Default => (t.raised, t.text, t.border, t.hover),
+        ButtonTone::Primary => (
+            t.primary_action,
+            t.primary_action_contrast,
+            t.primary_action,
+            t.primary_action,
+        ),
+        ButtonTone::Danger => (t.surface, t.danger, t.danger, t.danger_bg),
+        ButtonTone::DangerFilled => (t.danger, t.accent_contrast, t.danger, t.danger),
+    };
+    let label = label.into();
+    div()
+        .id(id.into())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .h(px(32.))
+        .px_3()
+        .flex_shrink_0()
+        .rounded_md()
+        .cursor_pointer()
+        .bg(rgb(bg))
+        .border_1()
+        .border_color(rgb(if focused { t.focus } else { border }))
+        .text_size(px(12.))
+        .font_weight(
+            if matches!(tone, ButtonTone::Primary | ButtonTone::DangerFilled) {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::MEDIUM
+            },
+        )
+        .text_color(rgb(fg))
+        .hover(move |s| s.bg(rgb(hover_bg)))
+        .when(!name.is_empty(), |d| d.child(icon(name, 14., fg)))
+        .child(label)
+}
+
 pub fn tool(
     id: impl Into<SharedString>,
     name: &'static str,
@@ -46,7 +122,9 @@ pub fn tool(
                 "workspace" => "工作区",
                 "restore" => "还原",
                 "terminal" => "终端",
-                "network" => "网络",
+                "files" => "文件管理",
+                "git" => "Git 管理",
+                "network" => "网络管理",
                 "unlock" => "解锁",
                 "lock" => "锁定",
                 "expand" => "展开",
@@ -55,6 +133,8 @@ pub fn tool(
                 "up" => "上一个",
                 "down" => "下一个",
                 "check" => "确认",
+                "help" => "关于",
+                "pin" => "置顶窗口",
                 other => other,
             })
         } else {
@@ -63,8 +143,8 @@ pub fn tool(
         .flex()
         .items_center()
         .justify_center()
-        .h(px(28.))
-        .min_w(px(28.))
+        .h(px(26.))
+        .min_w(px(26.))
         .gap_1()
         .flex_shrink_0()
         .rounded_md()
@@ -74,7 +154,7 @@ pub fn tool(
         .when(selected, |d| d.bg(rgb(t.accent_bg)))
         .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text)))
         .when(!name.is_empty(), |d| {
-            d.child(icon(name, 15., if selected { t.accent } else { t.muted }))
+            d.child(icon(name, 14., if selected { t.accent } else { t.icon }))
         })
         .when(!label.is_empty(), |d| d.px_2().child(label))
 }

@@ -1,8 +1,9 @@
-//! Native tokens mirror the three Qterm themes. No runtime stylesheet or web assets.
+//! Native tokens mirror the three Qterm themes from scripts/fixtures/theme-tokens.json.
 mod contrast;
 pub use contrast::Palette;
 use qterm_core::domain::settings::AppTheme;
 use qterm_terminal::Color;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub high_contrast: bool,
@@ -14,18 +15,47 @@ pub struct Theme {
     pub border: u32,
     pub subtle: u32,
     pub text: u32,
+    pub text_strong: u32,
+    pub text_disabled: u32,
     pub muted: u32,
     pub dim: u32,
+    pub icon: u32,
     pub accent: u32,
     pub accent_bg: u32,
+    pub accent_contrast: u32,
+    pub signature: u32,
+    pub signature_contrast: u32,
+    pub primary_action: u32,
+    pub primary_action_contrast: u32,
+    pub selection_marker: u32,
+    pub selection_surface: u32,
     pub danger: u32,
+    pub danger_bg: u32,
+    pub warning: u32,
+    pub warning_bg: u32,
     pub focus: u32,
+    pub block_border: u32,
+    pub block_border_active: u32,
+    pub block_header_bg: u32,
+    pub block_header_active_bg: u32,
+    pub block_header_active_border: u32,
+    pub block_active_endpoint_text: u32,
+    pub workspace_tab_active_border: u32,
+    pub workspace_tab_active_bg: u32,
+    pub file_active_surface: u32,
+    pub file_active_marker: u32,
+    pub file_selection_surface: u32,
+    pub file_selection_fg: u32,
+    pub file_selection_secondary_fg: u32,
+    pub file_selection_marker: u32,
+    pub git_graph_lanes: [u32; 6],
     pub foreground: u32,
     pub cursor: u32,
     pub selection: u32,
     pub selection_foreground: u32,
     pub ansi: [u32; 16],
 }
+
 impl From<AppTheme> for Theme {
     fn from(theme: AppTheme) -> Self {
         match theme {
@@ -39,12 +69,40 @@ impl From<AppTheme> for Theme {
                 border: 0x30343a,
                 subtle: 0x23262b,
                 text: 0xf1f3f5,
+                text_strong: 0xf5faf8,
+                text_disabled: 0x62686d,
                 muted: 0x9da3ad,
                 dim: 0x747b86,
+                icon: 0x858c96,
                 accent: 0x75e6cf,
                 accent_bg: 0x153b35,
+                accent_contrast: 0x08201b,
+                signature: 0x75e6cf,
+                signature_contrast: 0x08201b,
+                primary_action: 0x75e6cf,
+                primary_action_contrast: 0x08201b,
+                selection_marker: 0x75e6cf,
+                selection_surface: 0x153b35,
                 danger: 0xff7b77,
+                danger_bg: 0x2a1918,
+                warning: 0xc4a96e,
+                warning_bg: 0x211c13,
                 focus: 0x5fb3ff,
+                block_border: 0x2a2d33,
+                block_border_active: 0x5cae9e,
+                block_header_bg: 0x16191d,
+                block_header_active_bg: 0x182825,
+                block_header_active_border: 0x36685f,
+                block_active_endpoint_text: 0x75e6cf,
+                workspace_tab_active_border: 0x3a3f46,
+                workspace_tab_active_bg: 0x212429,
+                file_active_surface: 0x162d2a,
+                file_active_marker: 0x75e6cf,
+                file_selection_surface: 0x23394d,
+                file_selection_fg: 0xf5faf8,
+                file_selection_secondary_fg: 0x747b86,
+                file_selection_marker: 0x5fb3ff,
+                git_graph_lanes: [0x68cbd6, 0xead797, 0xff9b96, 0x9fc5fa, 0xd9a8f3, 0x9bf5bd],
                 foreground: 0xf1f3f5,
                 cursor: 0x74e6d1,
                 selection: 0x2a5550,
@@ -64,12 +122,40 @@ impl From<AppTheme> for Theme {
                 border: 0xc9d0cd,
                 subtle: 0xdde2df,
                 text: 0x2b332f,
+                text_strong: 0x202724,
+                text_disabled: 0x6b7671,
                 muted: 0x505b56,
                 dim: 0x626d68,
+                icon: 0x56635e,
                 accent: 0x167b69,
                 accent_bg: 0xdcefe9,
+                accent_contrast: 0xffffff,
+                signature: 0x167b69,
+                signature_contrast: 0xffffff,
+                primary_action: 0x167b69,
+                primary_action_contrast: 0xffffff,
+                selection_marker: 0x167b69,
+                selection_surface: 0xdcefe9,
                 danger: 0xb83a36,
+                danger_bg: 0xfbe8e7,
+                warning: 0x80651f,
+                warning_bg: 0xf7f0d9,
                 focus: 0x126fbb,
+                block_border: 0xb8c2bd,
+                block_border_active: 0x137865,
+                block_header_bg: 0xf2f5f3,
+                block_header_active_bg: 0xd7ece6,
+                block_header_active_border: 0x58a08f,
+                block_active_endpoint_text: 0x167b69,
+                workspace_tab_active_border: 0xb7c2bd,
+                workspace_tab_active_bg: 0xf2f5f3,
+                file_active_surface: 0xe3f0ec,
+                file_active_marker: 0x167b69,
+                file_selection_surface: 0xd3e5f5,
+                file_selection_fg: 0x202724,
+                file_selection_secondary_fg: 0x626d68,
+                file_selection_marker: 0x126fbb,
+                git_graph_lanes: [0x167b83, 0x9a771e, 0xd7544f, 0x347fc5, 0x9861ba, 0x2e955f],
                 foreground: 0x2b332f,
                 cursor: 0x137461,
                 selection: 0xafd8ce,
@@ -89,12 +175,40 @@ impl From<AppTheme> for Theme {
                 border: 0x2a3541,
                 subtle: 0x1d2731,
                 text: 0xdde4e6,
+                text_strong: 0xf5f7f7,
+                text_disabled: 0x758187,
                 muted: 0xa7b2b5,
                 dim: 0x7f8c91,
+                icon: 0x89979d,
                 accent: 0x00ddeb,
                 accent_bg: 0x07383f,
+                accent_contrast: 0x071014,
+                signature: 0xfcee0a,
+                signature_contrast: 0x171500,
+                primary_action: 0xfcee0a,
+                primary_action_contrast: 0x171500,
+                selection_marker: 0xfcee0a,
+                selection_surface: 0x2b2c12,
                 danger: 0xff6b75,
+                danger_bg: 0x35151b,
+                warning: 0xe3a83b,
+                warning_bg: 0x30220f,
                 focus: 0x00ddeb,
+                block_border: 0x2a3541,
+                block_border_active: 0xfcee0a,
+                block_header_bg: 0x151c24,
+                block_header_active_bg: 0x292a14,
+                block_header_active_border: 0x9a951a,
+                block_active_endpoint_text: 0xff6b75,
+                workspace_tab_active_border: 0x00ddeb,
+                workspace_tab_active_bg: 0x0b2a33,
+                file_active_surface: 0x242615,
+                file_active_marker: 0xfcee0a,
+                file_selection_surface: 0x2b2c12,
+                file_selection_fg: 0xff6b75,
+                file_selection_secondary_fg: 0xff6b75,
+                file_selection_marker: 0xfcee0a,
+                git_graph_lanes: [0x00ddeb, 0xfcee0a, 0xff7a83, 0x76beff, 0xe883ff, 0x83e9b2],
                 foreground: 0xdde4e6,
                 cursor: 0xfcee0a,
                 selection: 0x07383f,
@@ -107,6 +221,7 @@ impl From<AppTheme> for Theme {
         }
     }
 }
+
 impl Theme {
     pub fn color(&self, color: Color, default: u32) -> u32 {
         match color {
@@ -122,6 +237,7 @@ impl Theme {
         }
     }
 }
+
 pub fn mono() -> &'static str {
     if cfg!(target_os = "windows") {
         "Consolas"
@@ -129,5 +245,176 @@ pub fn mono() -> &'static str {
         "Menlo"
     } else {
         "DejaVu Sans Mono"
+    }
+}
+
+#[cfg(test)]
+mod parity_tests {
+    use super::Theme;
+    use qterm_core::domain::settings::AppTheme;
+    use serde_json::Value;
+
+    fn hex(value: &Value) -> u32 {
+        let text = value.as_str().expect("hex string");
+        u32::from_str_radix(text.trim_start_matches('#'), 16).expect("valid hex")
+    }
+
+    #[test]
+    fn native_themes_match_shared_theme_tokens_fixture() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../scripts/fixtures/theme-tokens.json"))
+                .expect("theme-tokens.json");
+        for (key, variant) in [
+            ("dark", AppTheme::Dark),
+            ("light", AppTheme::Light),
+            ("cyberpunk", AppTheme::Cyberpunk),
+        ] {
+            let entry = &fixture["themes"][key];
+            let t = Theme::from(variant);
+            assert_eq!(t.chrome, hex(&entry["chrome"]), "{key}.chrome");
+            assert_eq!(t.canvas, hex(&entry["canvas"]), "{key}.canvas");
+            assert_eq!(t.surface, hex(&entry["surface"]), "{key}.surface");
+            assert_eq!(t.raised, hex(&entry["raised"]), "{key}.raised");
+            assert_eq!(t.hover, hex(&entry["hover"]), "{key}.hover");
+            assert_eq!(t.border, hex(&entry["border"]), "{key}.border");
+            assert_eq!(t.subtle, hex(&entry["subtle"]), "{key}.subtle");
+            assert_eq!(t.text, hex(&entry["text"]), "{key}.text");
+            assert_eq!(t.text_strong, hex(&entry["textStrong"]), "{key}.textStrong");
+            assert_eq!(
+                t.text_disabled,
+                hex(&entry["textDisabled"]),
+                "{key}.textDisabled"
+            );
+            assert_eq!(t.muted, hex(&entry["muted"]), "{key}.muted");
+            assert_eq!(t.dim, hex(&entry["dim"]), "{key}.dim");
+            assert_eq!(t.icon, hex(&entry["icon"]), "{key}.icon");
+            assert_eq!(t.accent, hex(&entry["accent"]), "{key}.accent");
+            assert_eq!(t.accent_bg, hex(&entry["accentBg"]), "{key}.accentBg");
+            assert_eq!(
+                t.accent_contrast,
+                hex(&entry["accentContrast"]),
+                "{key}.accentContrast"
+            );
+            assert_eq!(t.signature, hex(&entry["signature"]), "{key}.signature");
+            assert_eq!(
+                t.signature_contrast,
+                hex(&entry["signatureContrast"]),
+                "{key}.signatureContrast"
+            );
+            assert_eq!(
+                t.primary_action,
+                hex(&entry["primaryAction"]),
+                "{key}.primaryAction"
+            );
+            assert_eq!(
+                t.primary_action_contrast,
+                hex(&entry["primaryActionContrast"]),
+                "{key}.primaryActionContrast"
+            );
+            assert_eq!(
+                t.selection_marker,
+                hex(&entry["selectionMarker"]),
+                "{key}.selectionMarker"
+            );
+            assert_eq!(
+                t.selection_surface,
+                hex(&entry["selectionSurface"]),
+                "{key}.selectionSurface"
+            );
+            assert_eq!(t.danger, hex(&entry["danger"]), "{key}.danger");
+            assert_eq!(t.danger_bg, hex(&entry["dangerBg"]), "{key}.dangerBg");
+            assert_eq!(t.warning, hex(&entry["warning"]), "{key}.warning");
+            assert_eq!(t.warning_bg, hex(&entry["warningBg"]), "{key}.warningBg");
+            assert_eq!(t.focus, hex(&entry["focus"]), "{key}.focus");
+            assert_eq!(
+                t.block_border,
+                hex(&entry["blockBorder"]),
+                "{key}.blockBorder"
+            );
+            assert_eq!(
+                t.block_border_active,
+                hex(&entry["blockBorderActive"]),
+                "{key}.blockBorderActive"
+            );
+            assert_eq!(
+                t.block_header_bg,
+                hex(&entry["blockHeaderBg"]),
+                "{key}.blockHeaderBg"
+            );
+            assert_eq!(
+                t.block_header_active_bg,
+                hex(&entry["blockHeaderActiveBg"]),
+                "{key}.blockHeaderActiveBg"
+            );
+            assert_eq!(
+                t.block_header_active_border,
+                hex(&entry["blockHeaderActiveBorder"]),
+                "{key}.blockHeaderActiveBorder"
+            );
+            assert_eq!(
+                t.block_active_endpoint_text,
+                hex(&entry["blockActiveEndpointText"]),
+                "{key}.blockActiveEndpointText"
+            );
+            assert_eq!(
+                t.workspace_tab_active_border,
+                hex(&entry["workspaceTabActiveBorder"]),
+                "{key}.workspaceTabActiveBorder"
+            );
+            assert_eq!(
+                t.workspace_tab_active_bg,
+                hex(&entry["workspaceTabActiveBg"]),
+                "{key}.workspaceTabActiveBg"
+            );
+            assert_eq!(
+                t.file_active_surface,
+                hex(&entry["fileActiveSurface"]),
+                "{key}.fileActiveSurface"
+            );
+            assert_eq!(
+                t.file_active_marker,
+                hex(&entry["fileActiveMarker"]),
+                "{key}.fileActiveMarker"
+            );
+            assert_eq!(
+                t.file_selection_surface,
+                hex(&entry["fileSelectionSurface"]),
+                "{key}.fileSelectionSurface"
+            );
+            assert_eq!(
+                t.file_selection_fg,
+                hex(&entry["fileSelectionForeground"]),
+                "{key}.fileSelectionForeground"
+            );
+            assert_eq!(
+                t.file_selection_secondary_fg,
+                hex(&entry["fileSelectionSecondaryForeground"]),
+                "{key}.fileSelectionSecondaryForeground"
+            );
+            assert_eq!(
+                t.file_selection_marker,
+                hex(&entry["fileSelectionMarker"]),
+                "{key}.fileSelectionMarker"
+            );
+            for (i, lane) in entry["gitGraphLanes"]
+                .as_array()
+                .expect("gitGraphLanes")
+                .iter()
+                .enumerate()
+            {
+                assert_eq!(t.git_graph_lanes[i], hex(lane), "{key}.gitGraphLanes[{i}]");
+            }
+            assert_eq!(t.foreground, hex(&entry["foreground"]), "{key}.foreground");
+            assert_eq!(t.cursor, hex(&entry["cursor"]), "{key}.cursor");
+            assert_eq!(t.selection, hex(&entry["selection"]), "{key}.selection");
+            assert_eq!(
+                t.selection_foreground,
+                hex(&entry["selectionForeground"]),
+                "{key}.selectionForeground"
+            );
+            for (i, color) in entry["ansi"].as_array().expect("ansi").iter().enumerate() {
+                assert_eq!(t.ansi[i], hex(color), "{key}.ansi[{i}]");
+            }
+        }
     }
 }

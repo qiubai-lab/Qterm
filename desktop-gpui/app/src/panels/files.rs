@@ -10,7 +10,7 @@ use gpui::Context;
 use qterm_core::domain::workspace::LayoutNode;
 use qterm_protocol::files::{Directory, Entry};
 use qterm_runtime::tools::files::Mutation;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 #[derive(Default)]
 pub struct Files {
@@ -19,6 +19,7 @@ pub struct Files {
     pub listing: Option<Arc<Directory>>,
     pub editor: Option<Editor>,
     pub filter: String,
+    pub selected: HashSet<String>,
     pub image: Option<preview::Preview>,
 }
 
@@ -32,6 +33,7 @@ fn listed(env: &mut Environment, id: &str, dir: Directory) {
     if let Some(state) = env.tools.get_mut(id) {
         state.files.listing = Some(Arc::new(dir));
         state.files.filter.clear();
+        state.files.selected.clear();
     }
     env.update_leaf(id, move |n| {
         if let LayoutNode::Files { path: p, .. } = n {
@@ -81,6 +83,26 @@ impl Workbench {
             },
             listed,
         )
+    }
+
+    pub(crate) fn select_file_row(
+        &mut self,
+        id: &str,
+        path: String,
+        multi: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(state) = self.env.tools.get_mut(id) {
+            if multi {
+                if !state.files.selected.remove(&path) {
+                    state.files.selected.insert(path);
+                }
+            } else {
+                state.files.selected.clear();
+                state.files.selected.insert(path);
+            }
+            cx.notify();
+        }
     }
 
     pub(crate) fn open_entry(&mut self, id: &str, entry: Entry, cx: &mut Context<Self>) {

@@ -1,7 +1,6 @@
 //! Session events are already ordered by the parser. Apply the device policy
 //! immediately before crossing into the OS, including for parked environments.
 use crate::{
-    dialogs::Dialog,
     workbench::{Environment, Workbench},
     workspace::model,
 };
@@ -189,34 +188,6 @@ impl Workbench {
                 actions: Vec::new(),
             });
         }
-    }
-
-    pub fn notification_settings(&mut self, cx: &mut Context<Self>) {
-        let Preferences { enabled, body } = self.notifications.preferences;
-        self.show(
-            Dialog::new("终端通知")
-                .description("这些选项适用于本设备的所有环境。通知正文可能出现在锁屏上。")
-                .action(
-                    "bell",
-                    if enabled {
-                        "关闭终端通知和未读提示"
-                    } else {
-                        "开启终端通知和未读提示"
-                    },
-                    move |v, _, _, cx| v.save_notifications(Change::Enabled(!enabled), cx),
-                )
-                .action(
-                    "settings",
-                    if body {
-                        "隐藏系统通知正文"
-                    } else {
-                        "显示系统通知正文"
-                    },
-                    move |v, _, _, cx| v.save_notifications(Change::Body(!body), cx),
-                )
-                .cancel(|v, _, _, cx| v.settings(cx)),
-            cx,
-        )
     }
 
     pub(crate) fn save_notifications(&mut self, change: Change, cx: &mut Context<Self>) {

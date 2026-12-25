@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod access;
 mod account;
+mod chrome;
 mod configuration;
 mod dialogs;
 mod icons;
@@ -10,6 +11,7 @@ mod layout;
 mod menus;
 mod panels;
 mod platform;
+mod popover;
 mod profiles;
 mod servers;
 mod settings;

@@ -1,5 +1,4 @@
 use crate::{
-    dialogs::Dialog,
     terminal::{Pane, input},
     workbench::Workbench,
     workspace::model::{self, Action},
@@ -22,7 +21,17 @@ impl Workbench {
             }
             return;
         }
+        if self.popover.is_some() {
+            if self.popover_key(e, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.env.locked {
+            if matches!(e.keystroke.key.as_str(), "enter" | "return" | "space") {
+                self.unlock(cx);
+                cx.stop_propagation();
+            }
             return;
         }
         let key = e.keystroke.key.as_str();
@@ -182,29 +191,68 @@ impl Workbench {
     }
 
     pub fn context_menu(&mut self, cx: &mut Context<Self>) {
-        let mut d = Dialog::new("终端操作");
+        let mut menu = crate::popover::Popover::new(self.last_pointer)
+            .title("终端操作")
+            .width(236.);
+        let mod_key = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl+"
+        };
+        let split_mod = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl+Shift+"
+        };
         if self.env.pane().and_then(Pane::selection).is_some() {
-            d = d.action("copy", "复制", |v, _, _, cx| {
-                v.copy(cx);
-            });
+            menu = menu
+                .item("copy", "复制", |v, _, cx| {
+                    v.copy(cx);
+                })
+                .with_shortcut(if cfg!(target_os = "macos") {
+                    "⌘C"
+                } else {
+                    "Ctrl+C"
+                });
         }
-        self.show(
-            d.action("copy", "粘贴", |v, _, _, cx| v.paste(cx))
-                .action("check", "全选", |v, _, _, _| v.edit(Edit::SelectAll))
-                .action("search", "查找", |v, _, _, cx| v.toggle_search(cx))
-                .action("clear", "清除滚动历史", |v, _, _, _| {
-                    v.edit(Edit::Clear)
-                })
-                .action("splitHorizontal", "左右分割", |v, _, _, cx| {
-                    v.split(SplitDirection::Horizontal, cx)
-                })
-                .action("splitVertical", "上下分割", |v, _, _, cx| {
-                    v.split(SplitDirection::Vertical, cx)
-                })
-                .action("refresh", "重新连接", |v, _, _, cx| v.restart(cx))
-                .action("close", "关闭面板", |v, _, _, cx| v.close_panel(cx)),
-            cx,
-        );
+        menu = menu
+            .item("copy", "粘贴", |v, _, cx| v.paste(cx))
+            .with_shortcut(if cfg!(target_os = "macos") {
+                "⌘V"
+            } else {
+                "Ctrl+V"
+            })
+            .item("check", "全选", |v, _, _| v.edit(Edit::SelectAll))
+            .item("search", "查找", |v, _, cx| v.toggle_search(cx))
+            .with_shortcut(if mod_key == "⌘" { "⌘F" } else { "Ctrl+F" })
+            .item("clear", "清除滚动历史", |v, _, _| v.edit(Edit::Clear))
+            .item("files", "在此目录打开文件管理", |v, _, cx| {
+                v.open_tool("files", cx)
+            })
+            .divider()
+            .item("git", "在此目录打开 Git 管理", |v, _, cx| {
+                v.open_tool("git", cx)
+            })
+            .item("network", "打开网络转发", |v, _, cx| {
+                v.open_tool("network", cx)
+            })
+            .item("splitHorizontal", "左右分屏", |v, _, cx| {
+                v.split(SplitDirection::Horizontal, cx)
+            })
+            .divider()
+            .with_shortcut(if split_mod == "⌘" {
+                "⌘D"
+            } else {
+                "Ctrl+Shift+D"
+            })
+            .item("splitVertical", "上下分屏", |v, _, cx| {
+                v.split(SplitDirection::Vertical, cx)
+            })
+            .item("refresh", "重新连接", |v, _, cx| v.restart(cx))
+            .divider()
+            .item("close", "关闭面板", |v, _, cx| v.close_panel(cx))
+            .danger();
+        self.open_popover(menu, cx);
     }
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         let qterm_core::domain::workspace::LayoutNode::Terminal {

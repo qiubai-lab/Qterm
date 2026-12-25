@@ -81,26 +81,59 @@ impl Theme {
         } else {
             palette.selection
         };
+        let selected_ink = legible(palette.selected_ink, selection);
+        let accent_bg = shade(paper, accent);
+        let danger = legible(self.danger, paper);
+        let warning = legible(self.warning, paper);
+        let hover = shade(paper, ink);
         Self {
             high_contrast: true,
             chrome: paper,
             canvas: paper,
             surface: paper,
             raised: paper,
-            hover: shade(paper, ink),
+            hover,
             border: ink,
             subtle: shade(ink, paper),
             text: ink,
+            text_strong: ink,
+            text_disabled: ink,
             muted: ink,
             dim: ink,
+            icon: ink,
             accent,
-            accent_bg: shade(paper, accent),
-            danger: legible(self.danger, paper),
+            accent_bg,
+            accent_contrast: legible(paper, accent),
+            signature: accent,
+            signature_contrast: legible(paper, accent),
+            primary_action: accent,
+            primary_action_contrast: legible(paper, accent),
+            selection_marker: accent,
+            selection_surface: selection,
+            danger,
+            danger_bg: shade(paper, danger),
+            warning,
+            warning_bg: shade(paper, warning),
             focus: accent,
+            block_border: ink,
+            block_border_active: accent,
+            block_header_bg: paper,
+            block_header_active_bg: accent_bg,
+            block_header_active_border: accent,
+            block_active_endpoint_text: accent,
+            workspace_tab_active_border: accent,
+            workspace_tab_active_bg: accent_bg,
+            file_active_surface: hover,
+            file_active_marker: accent,
+            file_selection_surface: selection,
+            file_selection_fg: selected_ink,
+            file_selection_secondary_fg: selected_ink,
+            file_selection_marker: accent,
+            git_graph_lanes: self.git_graph_lanes.map(|c| legible(c, paper)),
             foreground: ink,
             cursor: ink,
             selection,
-            selection_foreground: legible(palette.selected_ink, selection),
+            selection_foreground: selected_ink,
             ansi: self.ansi,
         }
     }

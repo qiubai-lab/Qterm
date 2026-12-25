@@ -1,15 +1,136 @@
+use super::Field;
 use crate::{
-    ui::{icon, tool},
+    theme::mono,
+    ui::{ButtonTone, action_button, badge, icon, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
 
 impl Workbench {
+    pub(super) fn render_dialog_field(
+        &self,
+        i: usize,
+        field: &Field,
+        active: bool,
+        a11y: bool,
+        in_manager: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        let range = field.range();
+        let mut content = div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap();
+        if active {
+            let pre = field.visible(0..range.start);
+            let marked = if field.secret {
+                "•".repeat(self.marked.chars().count())
+            } else {
+                self.marked.to_string()
+            };
+            let entity = cx.weak_entity();
+            content = content
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .justify_end()
+                        .child(pre),
+                )
+                .when(!range.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .bg(rgb(t.selection))
+                            .child(field.visible(range.clone())),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(rgb(t.accent))
+                        .child(marked),
+                )
+                .child(
+                    canvas(
+                        move |bounds, _, cx| {
+                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
+                        },
+                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
+                    )
+                    .w(px(1.))
+                    .h(px(16.))
+                    .flex_shrink_0(),
+                )
+                .child(field.visible(range.end..field.text.len()));
+        } else {
+            content = content.child(field.visible(0..field.text.len()));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .child(field.label.clone()),
+            )
+            .child(
+                div()
+                    .id(("field", i))
+                    .role(if field.secret {
+                        Role::PasswordInput
+                    } else {
+                        Role::TextInput
+                    })
+                    .aria_label(field.label.clone())
+                    .when(a11y && !field.secret, |d| {
+                        d.aria_value(field.value().to_owned())
+                    })
+                    .when(active, |d| d.aria_active_descendant())
+                    .flex()
+                    .items_center()
+                    .h(px(32.))
+                    .px_2()
+                    .rounded(px(6.))
+                    .bg(rgb(t.canvas))
+                    .border_1()
+                    .border_color(rgb(if active { t.focus } else { t.border }))
+                    .cursor_text()
+                    .text_size(px(12.))
+                    .child(content)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _, _, cx| {
+                            if let Some(d) = view.dialogs.last_mut() {
+                                if in_manager {
+                                    if let Some(m) = d.manager.as_mut() {
+                                        m.field_index = Some(i);
+                                    }
+                                } else {
+                                    d.selected = i;
+                                }
+                            }
+                            view.marked.abandon();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element()
+    }
+
     pub fn dialog_view(&self, a11y: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let Some(d) = self.dialogs.last() else {
             return div().into_any_element();
         };
+        if let Some(manager) = &d.manager {
+            return self.manager_dialog_view(d, manager, a11y, cx);
+        }
         let mut body = div()
             .id("dialog-content")
             .flex()
@@ -17,201 +138,222 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&d.scroll)
-            .gap_2()
+            .gap_3()
             .px_4()
-            .pb_3();
+            .py_3();
         if !d.description.is_empty() {
             body = body.child(
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(t.muted))
-                    .text_sm()
-                    .line_height(px(20.))
+                    .text_size(px(12.))
+                    .line_height(px(19.))
                     .child(d.description.clone()),
+            );
+        }
+        if let Some(card) = &d.detail_card {
+            body = body.child(
+                div()
+                    .flex_shrink_0()
+                    .p_3()
+                    .rounded_md()
+                    .bg(rgb(t.canvas))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .font_family(mono())
+                    .text_size(px(11.5))
+                    .line_height(px(18.))
+                    .text_color(rgb(t.text_strong))
+                    .child(card.clone()),
             );
         }
         for (i, field) in d.fields.iter().enumerate() {
             let active = d.selected == i;
-            let range = field.range();
-            let mut content = div()
-                .flex()
-                .items_center()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap();
-            if active {
-                let pre = field.visible(0..range.start);
-                let marked = if field.secret {
-                    "•".repeat(self.marked.chars().count())
-                } else {
-                    self.marked.to_string()
-                };
-                let entity = cx.weak_entity();
-                content = content
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .flex()
-                            .justify_end()
-                            .child(pre),
-                    )
-                    .when(!range.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .bg(rgb(t.selection))
-                                .child(field.visible(range.clone())),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(rgb(t.accent))
-                            .child(marked),
-                    )
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                            },
-                            move |bounds, _, window, _| {
-                                window.paint_quad(fill(bounds, rgb(t.accent)))
-                            },
-                        )
-                        .w(px(1.))
-                        .h(px(17.))
-                        .flex_shrink_0(),
-                    )
-                    .child(field.visible(range.end..field.text.len()));
-            } else {
-                content = content.child(field.visible(0..field.text.len()))
+            body = body.child(self.render_dialog_field(i, field, active, a11y, false, cx));
+        }
+        let error = d.error.as_ref().or(self.notice.as_ref());
+        if !d.footer_mode {
+            if let Some(error) = error {
+                body = body.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(t.danger))
+                        .child(error.clone()),
+                );
             }
-            body = body.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(t.muted))
-                            .child(field.label.clone()),
+            for (i, choice) in d.choices.iter().enumerate() {
+                let active = i + d.fields.len() == d.selected;
+                let primary = choice.tone == ButtonTone::Primary
+                    || (choice.tone == ButtonTone::Default && i == 0 && !d.fields.is_empty());
+                let danger = matches!(choice.tone, ButtonTone::Danger | ButtonTone::DangerFilled);
+                let (bg, fg, border_col) = if choice.tone == ButtonTone::Primary {
+                    (
+                        t.primary_action,
+                        t.primary_action_contrast,
+                        t.primary_action,
                     )
-                    .child(
+                } else if choice.tone == ButtonTone::DangerFilled {
+                    (t.danger, t.accent_contrast, t.danger)
+                } else if danger {
+                    (t.surface, t.danger, t.danger)
+                } else if active || primary {
+                    (t.accent_bg, t.accent, t.focus)
+                } else {
+                    (t.raised, t.text, t.subtle)
+                };
+                body =
+                    body.child(
                         div()
-                            .id(("field", i))
-                            .role(if field.secret {
-                                Role::PasswordInput
-                            } else {
-                                Role::TextInput
-                            })
-                            .aria_label(field.label.clone())
-                            .when(a11y && !field.secret, |d| {
-                                d.aria_value(field.value().to_owned())
-                            })
+                            .id(("choice", i))
+                            .role(Role::Button)
+                            .aria_label(choice.label.clone())
                             .when(active, |d| d.aria_active_descendant())
                             .flex()
+                            .flex_shrink_0()
+                            .gap_2()
                             .items_center()
-                            .h(px(34.))
-                            .px_2()
+                            .min_h(px(32.))
+                            .px_3()
+                            .py_1()
                             .rounded_md()
-                            .bg(rgb(t.canvas))
+                            .cursor_pointer()
                             .border_1()
-                            .border_color(rgb(if active { t.focus } else { t.border }))
-                            .cursor_text()
-                            .child(content)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |view, _, _, cx| {
-                                    if let Some(d) = view.dialogs.last_mut() {
-                                        d.selected = i;
-                                    }
-                                    view.marked.abandon();
-                                    cx.notify();
-                                }),
-                            ),
-                    ),
-            );
+                            .border_color(rgb(if active { t.focus } else { border_col }))
+                            .bg(rgb(bg))
+                            .text_size(px(12.))
+                            .text_color(rgb(fg))
+                            .hover(move |style| {
+                                style.bg(rgb(if danger {
+                                    t.danger_bg
+                                } else if choice.tone == ButtonTone::Primary {
+                                    t.primary_action
+                                } else {
+                                    t.hover
+                                }))
+                            })
+                            .child(icon(choice.icon, 14., fg))
+                            .child(div().flex_1().min_w_0().child(choice.label.clone()))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.finish(Some(i), window, cx)
+                            })),
+                    );
+            }
         }
-        if let Some(error) = d.error.as_ref().or(self.notice.as_ref()) {
-            body = body.child(div().text_color(rgb(t.danger)).child(error.clone()));
-        }
-        for (i, choice) in d.choices.iter().enumerate() {
-            let active = i + d.fields.len() == d.selected;
-            let primary = i == 0 && !d.fields.is_empty();
-            body = body.child(
-                div()
-                    .id(("choice", i))
-                    .role(Role::Button)
-                    .aria_label(choice.label.clone())
-                    .when(active, |d| d.aria_active_descendant())
-                    .flex()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .items_center()
-                    .min_h(px(32.))
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .border_1()
-                    .border_color(rgb(if active { t.focus } else { t.subtle }))
-                    .bg(rgb(if active || primary {
-                        t.accent_bg
-                    } else {
-                        t.raised
-                    }))
-                    .text_color(rgb(if active || primary { t.accent } else { t.text }))
-                    .hover(move |style| style.bg(rgb(t.hover)))
-                    .child(icon(
-                        choice.icon,
-                        15.,
-                        if active || primary { t.accent } else { t.muted },
-                    ))
-                    .child(div().flex_1().min_w_0().child(choice.label.clone()))
-                    .on_click(
-                        cx.listener(move |view, _, window, cx| view.finish(Some(i), window, cx)),
-                    ),
-            );
-        }
-        let panel =
+        let header =
             div()
-                .id("dialog")
-                .role(Role::Dialog)
-                .aria_label(d.title.clone())
                 .flex()
-                .flex_col()
-                .w(px(d.width))
-                .max_w(relative(0.92))
-                .max_h(relative(0.86))
-                .rounded_lg()
-                .bg(rgb(t.surface))
-                .border_1()
-                .border_color(rgb(t.border))
-                .shadow_lg()
+                .flex_shrink_0()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_4()
+                .py_3()
+                .border_b_1()
+                .border_color(rgb(t.subtle))
                 .child(
                     div()
                         .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_between()
-                        .h(px(48.))
-                        .px_4()
+                        .flex_col()
+                        .min_w_0()
+                        .gap(px(2.))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(15.))
-                                .min_w_0()
+                                .text_color(rgb(t.text_strong))
                                 .truncate()
                                 .child(d.title.clone()),
                         )
+                        .when_some(d.subtitle.clone(), |col, sub| {
+                            col.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(t.muted))
+                                    .truncate()
+                                    .child(sub),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .when_some(d.status_pill.clone(), |bar, (text, positive)| {
+                            bar.child(badge(
+                                text,
+                                if positive { t.accent } else { t.muted },
+                                if positive { t.accent_bg } else { t.raised },
+                                if positive { t.accent } else { t.border },
+                            ))
+                        })
                         .when(!d.persistent, |bar| {
                             bar.child(tool("dialog-dismiss", "close", "", t, false).on_click(
                                 cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
                             ))
                         }),
-                )
-                .child(body);
+                );
+        let mut panel = div()
+            .id("dialog")
+            .role(Role::Dialog)
+            .aria_label(d.title.clone())
+            .flex()
+            .flex_col()
+            .w(px(d.width))
+            .max_w(relative(0.92))
+            .max_h(relative(0.86))
+            .overflow_hidden()
+            .rounded(px(13.))
+            .bg(rgb(t.surface))
+            .border_1()
+            .border_color(rgb(t.border))
+            .shadow_lg()
+            .child(header)
+            .child(body);
+        if d.footer_mode {
+            let mut footer = div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_4()
+                .py_3()
+                .border_t_1()
+                .border_color(rgb(t.subtle))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.))
+                        .text_color(rgb(t.danger))
+                        .truncate()
+                        .child(error.cloned().unwrap_or_default()),
+                );
+            let mut buttons = div().flex().items_center().gap_2();
+            for (i, choice) in d.choices.iter().enumerate() {
+                let active = i + d.fields.len() == d.selected;
+                buttons = buttons.child(
+                    action_button(
+                        ("choice", i),
+                        choice.icon,
+                        choice.label.clone(),
+                        choice.tone,
+                        t,
+                        active,
+                    )
+                    .when(active, |btn| btn.aria_active_descendant())
+                    .on_click(
+                        cx.listener(move |view, _, window, cx| view.finish(Some(i), window, cx)),
+                    ),
+                );
+            }
+            footer = footer.child(buttons);
+            panel = panel.child(footer);
+        }
         div()
             .absolute()
             .inset_0()
