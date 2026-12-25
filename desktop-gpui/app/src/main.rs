@@ -111,7 +111,7 @@ fn run() -> anyhow::Result<()> {
                 }
             })
             .detach();
-            theme::configure_terminal_font(cx);
+            theme::configure_fonts(cx);
             platform::window::setup(cx);
             let bounds = platform::window::restore(&host, cx);
             let options = WindowOptions {
@@ -120,7 +120,7 @@ fn run() -> anyhow::Result<()> {
                 titlebar: Some(TitlebarOptions {
                     title: Some("Qterm GPUI".into()),
                     appears_transparent: cfg!(any(windows, target_os = "macos")),
-                    traffic_light_position: Some(point(px(14.), px(14.))),
+                    traffic_light_position: Some(point(px(13.), px(12.))),
                 }),
                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
                 app_id: Some(APP_ID.into()),

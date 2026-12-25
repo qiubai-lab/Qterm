@@ -12,6 +12,7 @@ mod accessibility;
 mod closing;
 mod drag;
 mod editor;
+mod layout_stability;
 pub mod metrics;
 mod notifications;
 mod parity;
@@ -63,6 +64,10 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
     }
     if mode == "closing" {
         closing::run(handle, this, cx).await;
+        return;
+    }
+    if mode == "layout_stability" {
+        layout_stability::run(handle, this, cx).await;
         return;
     }
     if mode == "ssh" {

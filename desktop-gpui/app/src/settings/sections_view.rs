@@ -40,16 +40,13 @@ impl Workbench {
                         .aria_label(format!("{title} · {label}"))
                         .aria_selected(selected)
                         .h(px(22.))
-                        .px(px(7.5))
-                        .rounded(px(5.))
+                        .px(px(8.))
+                        .rounded(px(4.))
                         .flex()
                         .items_center()
                         .text_size(px(10.))
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
+                        .line_height(px(14.))
+                        .font_weight(FontWeight::MEDIUM)
                         .bg(rgb(if selected { t.accent_bg } else { t.raised }))
                         .border_1()
                         .border_color(rgb(if selected {
@@ -121,7 +118,7 @@ impl Workbench {
                                         .gap(px(6.))
                                         .child(
                                             div()
-                                                .text_size(px(11.5))
+                                                .text_size(px(12.))
                                                 .line_height(px(15.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(t.text_strong))
@@ -138,7 +135,7 @@ impl Workbench {
                                                     t.raised
                                                 }))
                                                 .font_family(mono())
-                                                .text_size(px(9.5))
+                                                .text_size(px(10.))
                                                 .line_height(px(13.))
                                                 .text_color(rgb(if enabled {
                                                     t.accent
@@ -192,7 +189,7 @@ impl Workbench {
                                         )
                                         .child(
                                             div()
-                                                .text_size(px(9.5))
+                                                .text_size(px(10.))
                                                 .text_color(rgb(t.dim))
                                                 .child("秒"),
                                         ),
@@ -383,7 +380,7 @@ impl Workbench {
                                     .rounded_full()
                                     .bg(rgb(t.accent_bg))
                                     .font_family(mono())
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.accent))
                                     .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
@@ -415,7 +412,7 @@ impl Workbench {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(rgb(t.muted))
                             .child("运行环境"),
                     )
@@ -437,14 +434,14 @@ impl Workbench {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(rgb(t.muted))
                             .child("工作区协议"),
                     )
                     .child(
                         div()
                             .font_family(mono())
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(rgb(t.text))
                             .child("schemaVersion 10 · 双向兼容"),
                     ),

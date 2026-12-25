@@ -239,26 +239,86 @@ impl Theme {
     }
 }
 
+// Font stacks: the first installed family wins; CJK falls back per platform.
+// Windows 11 ships Cascadia Mono and Segoe UI Variable; older systems keep
+// Consolas and Segoe UI. See the design skill's typography reference.
+const MONO_STACK: &[&str] = if cfg!(target_os = "windows") {
+    &["Cascadia Mono", "Consolas"]
+} else if cfg!(target_os = "macos") {
+    &["SF Mono", "SFMono-Regular", "Menlo", "Monaco"]
+} else {
+    &["JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono"]
+};
+const UI_STACK: &[&str] = if cfg!(target_os = "windows") {
+    &["Segoe UI Variable Text", "Segoe UI"]
+} else if cfg!(target_os = "macos") {
+    &[".SystemUIFont"]
+} else {
+    &["Inter", "Cantarell", "Noto Sans", "DejaVu Sans"]
+};
+const CJK_FALLBACKS: &[&str] = if cfg!(target_os = "windows") {
+    &["Microsoft YaHei UI", "Microsoft YaHei", "SimSun"]
+} else if cfg!(target_os = "macos") {
+    &["PingFang SC", "Hiragino Sans GB"]
+} else {
+    &[
+        "Noto Sans CJK SC",
+        "Source Han Sans SC",
+        "WenQuanYi Micro Hei",
+    ]
+};
+
 static TERMINAL_FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-pub(crate) fn configure_terminal_font(cx: &gpui::App) {
-    if cfg!(target_os = "macos") {
-        let families = cx.text_system().all_font_names();
-        for name in ["SF Mono", "SFMono-Regular", "Menlo", "Monaco"] {
-            if families.iter().any(|s| s == name) {
-                let _ = TERMINAL_FONT.set(name);
-                break;
-            }
-        }
-    }
+static UI_FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+static FALLBACKS: std::sync::OnceLock<gpui::FontFallbacks> = std::sync::OnceLock::new();
+
+fn first_installed(families: &[String], stack: &'static [&'static str]) -> Option<&'static str> {
+    stack
+        .iter()
+        .copied()
+        .find(|name| name.starts_with('.') || families.iter().any(|s| s == name))
 }
-pub fn mono() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "Consolas"
-    } else if cfg!(target_os = "macos") {
-        TERMINAL_FONT.get().copied().unwrap_or("Menlo")
-    } else {
-        "DejaVu Sans Mono"
+
+/// Resolve the UI and monospace stacks once, before the first window opens.
+pub(crate) fn configure_fonts(cx: &gpui::App) {
+    let families = cx.text_system().all_font_names();
+    if let Some(name) = first_installed(&families, MONO_STACK) {
+        let _ = TERMINAL_FONT.set(name);
     }
+    if let Some(name) = first_installed(&families, UI_STACK) {
+        let _ = UI_FONT.set(name);
+    }
+    let fallbacks = CJK_FALLBACKS
+        .iter()
+        .filter(|name| families.iter().any(|s| s == *name))
+        .map(|name| (*name).to_owned())
+        .collect();
+    let _ = FALLBACKS.set(gpui::FontFallbacks::from_fonts(fallbacks));
+}
+
+/// Monospace family for the terminal, paths, hashes and numeric inputs.
+pub fn mono() -> &'static str {
+    TERMINAL_FONT
+        .get()
+        .copied()
+        .unwrap_or(MONO_STACK[MONO_STACK.len() - 1])
+}
+
+/// Proportional UI family applied once at the workbench root.
+pub fn ui_font() -> gpui::Font {
+    let mut font = gpui::font(
+        UI_FONT
+            .get()
+            .copied()
+            .unwrap_or(UI_STACK[UI_STACK.len() - 1]),
+    );
+    font.fallbacks = FALLBACKS.get().cloned();
+    font
+}
+
+/// Tabular figures keep counters, sizes and timers from jittering in width.
+pub fn tabular_figures() -> gpui::FontFeatures {
+    gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }
 
 #[cfg(test)]

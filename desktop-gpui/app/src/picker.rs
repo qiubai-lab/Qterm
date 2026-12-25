@@ -1,6 +1,7 @@
 //! One target selector for terminal, files, Git and forwarding. Profiles come from
 //! the active environment. A delayed directory response may only decorate its own picker.
 use crate::{
+    design::{Type, Typography, radius, size, space},
     dialogs::{Dialog, Field},
     popover::{Popover, clamp_origin},
     ui::{icon, tip},
@@ -372,17 +373,20 @@ impl Workbench {
                 .flex()
                 .items_center()
                 .flex_shrink_0()
-                .gap(px(7.))
-                .h(px(if detail.is_empty() { 28. } else { 40. }))
-                .px_2()
-                .rounded(px(5.))
+                .gap(px(space::MD))
+                .h(px(if detail.is_empty() {
+                    size::MENU_ROW
+                } else {
+                    size::MENU_ROW_DETAIL
+                }))
+                .px(px(space::MD))
+                .rounded(px(radius::MD))
                 .cursor_pointer()
                 .text_color(rgb(fg))
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .typo(Type::BODY)
                 .when(active, |d| d.bg(rgb(t.selection_surface)))
                 .hover(move |s| s.bg(rgb(t.hover)))
-                .child(icon(name, 14., if checked { fg } else { t.icon }))
+                .child(icon(name, size::ICON_SM, if checked { fg } else { t.icon }))
                 .child(
                     div()
                         .flex_1()
@@ -395,20 +399,22 @@ impl Workbench {
                                 div()
                                     .truncate()
                                     .font_family(crate::theme::mono())
-                                    .text_size(px(10.))
+                                    .typo(Type::CAPTION)
                                     .text_color(rgb(t.muted))
                                     .child(detail),
                             )
                         }),
                 )
-                .when(checked, |d| d.child(icon("check", 13., fg)))
+                .when(checked, |d| d.child(icon("check", size::ICON_SM, fg)))
                 .when_some(group, |d, g| {
                     d.child(
                         div()
+                            .typo(Type::CAPTION)
+                            .font_features(crate::theme::tabular_figures())
                             .text_color(rgb(t.dim))
                             .child(p.groups[g].members.len().to_string()),
                     )
-                    .child(icon("forward", 12., t.muted))
+                    .child(icon("forward", size::ICON_XS, t.muted))
                 })
                 .on_mouse_move(cx.listener(move |v, _, _, cx| {
                     if let Some(p) = v.popover.as_mut().and_then(|m| m.picker.as_mut()) {
@@ -446,11 +452,11 @@ impl Workbench {
                         .flex_shrink_0()
                         .child(
                             div()
-                                .px_2()
-                                .h(px(22.))
+                                .px(px(space::MD))
+                                .h(px(20.))
                                 .flex()
                                 .items_center()
-                                .text_size(px(10.))
+                                .typo(Type::LABEL)
                                 .text_color(rgb(t.muted))
                                 .child(title),
                         )
@@ -503,7 +509,7 @@ impl Workbench {
                 .h(px(h))
                 .flex()
                 .flex_col()
-                .rounded(px(9.))
+                .rounded(px(radius::LG))
                 .bg(t.floating_bg())
                 .shadow(t.floating_shadow())
                 .border_1()

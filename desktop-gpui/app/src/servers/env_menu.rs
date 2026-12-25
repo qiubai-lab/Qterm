@@ -103,7 +103,7 @@ impl Workbench {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(if connected_summary {
                                 t.accent
@@ -116,7 +116,7 @@ impl Workbench {
                     .child(
                         div()
                             .font_family(mono())
-                            .text_size(px(8.))
+                            .text_size(px(9.))
                             .text_color(rgb(t.dim))
                             .truncate()
                             .child(summary_sub),
@@ -128,7 +128,7 @@ impl Workbench {
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(4.))
-                    .text_size(px(8.5))
+                    .text_size(px(9.))
                     .text_color(rgb(status_color))
                     .child(div().size(px(5.)).rounded_full().bg(rgb(status_color)))
                     .child(status_text),
@@ -191,7 +191,7 @@ impl Workbench {
                     div()
                         .px(px(7.))
                         .py(px(3.))
-                        .text_size(px(8.5))
+                        .text_size(px(9.))
                         .text_color(rgb(t.dim))
                         .child("已打开环境"),
                 );
@@ -231,13 +231,13 @@ impl Workbench {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(px(9.5))
+                                            .text_size(px(10.))
                                             .text_color(rgb(if ok { t.accent } else { t.text }))
                                             .truncate()
                                             .child(name),
                                     )
                                     .child(
-                                        div().text_size(px(8.)).text_color(rgb(t.dim)).child(st),
+                                        div().text_size(px(9.)).text_color(rgb(t.dim)).child(st),
                                     ),
                             )
                             .on_click(cx.listener(move |v, _, _, cx| {
@@ -273,7 +273,7 @@ impl Workbench {
                         .justify_between()
                         .px(px(7.))
                         .py(px(3.))
-                        .text_size(px(8.5))
+                        .text_size(px(9.))
                         .text_color(rgb(t.dim))
                         .child("最近服务器")
                         .child(recent.len().to_string()),
@@ -302,7 +302,7 @@ impl Workbench {
                                 .flex_col()
                                 .child(
                                     div()
-                                        .text_size(px(9.5))
+                                        .text_size(px(10.))
                                         .text_color(rgb(t.text))
                                         .truncate()
                                         .child(entry.name.clone()),
@@ -310,7 +310,7 @@ impl Workbench {
                                 .child(
                                     div()
                                         .font_family(mono())
-                                        .text_size(px(8.))
+                                        .text_size(px(9.))
                                         .text_color(rgb(t.dim))
                                         .truncate()
                                         .child(entry.origin.clone()),
@@ -458,7 +458,7 @@ impl Workbench {
             .flex()
             .items_center()
             .gap(px(7.))
-            .text_size(px(9.5))
+            .text_size(px(10.))
             .text_color(rgb(if danger { t.danger } else { t.text }))
             .child(icon(glyph, 12., if danger { t.danger } else { t.icon }))
             .child(div().flex_1().min_w_0().truncate().child(label))

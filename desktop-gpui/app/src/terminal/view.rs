@@ -136,10 +136,10 @@ impl Workbench {
                     ))
                     .flex()
                     .items_center()
-                    .gap(px(5.))
-                    .h(px(23.))
-                    .px(px(3.))
-                    .rounded(px(4.))
+                    .gap(px(design::space::XS))
+                    .h(px(design::size::CONTROL_XS + 2.))
+                    .px(px(design::space::XS))
+                    .rounded(px(design::radius::SM))
                     .cursor_pointer()
                     .min_w_0()
                     .max_w(px(if layout.compact {
@@ -155,12 +155,13 @@ impl Workbench {
                         } else {
                             "terminal"
                         },
-                        13.,
+                        design::size::ICON_XS,
                         trigger_color,
                     ))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(design::Type::BODY_SM.size))
+                            .line_height(px(design::Type::BODY_SM.line))
                             .min_w_0()
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
@@ -176,7 +177,7 @@ impl Workbench {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(5.))
+                    .gap(px(design::space::XS))
                     .min_w_0()
                     .flex_1()
                     .overflow_hidden()
@@ -187,7 +188,9 @@ impl Workbench {
                                 .min_w_0()
                                 .truncate()
                                 .font_family(mono())
-                                .text_size(px(9.5))
+                                .font_features(crate::theme::tabular_figures())
+                                .text_size(px(design::Type::CAPTION.size))
+                                .line_height(px(design::Type::CAPTION.line))
                                 .text_color(rgb(endpoint_color))
                                 .child(endpoint_meta),
                         )
@@ -214,9 +217,9 @@ impl Workbench {
                                     })
                                     .into()
                                 })
-                                .h(px(13.))
-                                .px(px(4.))
-                                .rounded(px(3.))
+                                .h(px(14.))
+                                .px(px(design::space::XS))
+                                .rounded(px(design::radius::XS))
                                 .border_1()
                                 .border_color(rgb(tag_border))
                                 .when(ready && active, |d| d.bg(rgb(t.selection_surface)))
@@ -228,25 +231,28 @@ impl Workbench {
                                 .flex()
                                 .items_center()
                                 .font_family(mono())
-                                .text_size(px(7.5))
-                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(design::Type::MICRO.size))
+                                .line_height(px(design::Type::MICRO.line))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(tag_text))
-                                .child("osc"),
+                                .child("OSC"),
                         )
                     })
                     .when(history_free && width >= 470., |row| {
                         row.child(
                             div()
                                 .flex_shrink_0()
-                                .h(px(13.))
-                                .px(px(4.))
-                                .rounded(px(3.))
+                                .h(px(14.))
+                                .px(px(design::space::XS))
+                                .rounded(px(design::radius::XS))
                                 .border_1()
                                 .border_color(rgb(t.border))
                                 .flex()
                                 .items_center()
                                 .font_family(mono())
-                                .text_size(px(7.5))
+                                .text_size(px(design::Type::MICRO.size))
+                                .line_height(px(design::Type::MICRO.line))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(t.warning))
                                 .child("NOHIST"),
                         )

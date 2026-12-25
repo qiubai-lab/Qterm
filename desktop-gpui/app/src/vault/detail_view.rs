@@ -128,7 +128,7 @@ impl Workbench {
                     .child(title_row)
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.dim))
                             .child("此凭证可由多个连接安全引用。"),
                     ),
@@ -146,10 +146,10 @@ impl Workbench {
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(div().text_size(px(8.5)).text_color(rgb(t.dim)).child(label))
+                .child(div().text_size(px(9.)).text_color(rgb(t.dim)).child(label))
                 .child(
                     div()
-                        .text_size(px(10.5))
+                        .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.text))
                         .truncate()
@@ -214,7 +214,7 @@ impl Workbench {
                     .pb(px(10.))
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.muted))
                             .child("凭证密码"),
@@ -311,7 +311,7 @@ impl Workbench {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(9.5))
+                        .text_size(px(10.))
                         .line_height(px(15.))
                         .text_color(rgb(t.muted))
                         .child("删除凭证会解除连接引用，但不会删除连接本身。"),
@@ -354,7 +354,7 @@ impl Workbench {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(8.5))
+                                            .text_size(px(9.))
                                             .text_color(rgb(t.dim))
                                             .truncate()
                                             .child("可直接添加到服务器 authorized_keys"),
@@ -394,7 +394,7 @@ impl Workbench {
                             .border_1()
                             .border_color(rgb(t.border))
                             .font_family(mono())
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .line_height(px(15.))
                             .text_color(rgb(if pk_text.is_some() { t.text } else { t.dim }))
                             .child(if let Some(val) = pk_text {

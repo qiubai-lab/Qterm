@@ -120,7 +120,7 @@ impl Workbench {
                         .justify_center()
                         .gap(px(6.))
                         .p(px(20.))
-                        .text_size(px(10.5))
+                        .text_size(px(11.))
                         .text_color(rgb(t.dim))
                         .child(icon(
                             if state.tab == Tab::Changes {

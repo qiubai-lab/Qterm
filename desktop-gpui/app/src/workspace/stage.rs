@@ -365,7 +365,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                 ))
                 .child(
                     div()
-                        .text_size(px(10.5))
+                        .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .truncate()
                         .text_color(rgb(trigger_color))
@@ -374,7 +374,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                 .child(
                     div()
                         .font_family(mono())
-                        .text_size(px(9.5))
+                        .text_size(px(10.))
                         .truncate()
                         .text_color(rgb(t.dim))
                         .child(endpoint.clone()),
@@ -387,7 +387,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                             .rounded(px(3.))
                             .border_1()
                             .border_color(rgb(t.osc_tag_border(active)))
-                            .text_size(px(8.))
+                            .text_size(px(9.))
                             .line_height(px(10.))
                             .font_family(mono())
                             .font_weight(FontWeight::SEMIBOLD)

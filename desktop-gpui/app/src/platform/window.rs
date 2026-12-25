@@ -75,7 +75,7 @@ impl Placement {
             self.x >= f32::from(d.origin.x)
                 && self.x + 120. <= f32::from(d.right())
                 && self.y >= f32::from(d.origin.y) - 12.
-                && self.y + 40. <= f32::from(d.bottom())
+                && self.y + crate::design::size::TITLEBAR <= f32::from(d.bottom())
         })?;
         let width = px(self.width).min(area.size.width);
         let height = px(self.height).min(area.size.height);

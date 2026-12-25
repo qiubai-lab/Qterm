@@ -134,7 +134,7 @@ impl Workbench {
                                         .child(
                                             div()
                                                 .font_family(mono())
-                                                .text_size(px(7.5))
+                                                .text_size(px(9.))
                                                 .line_height(px(8.))
                                                 .text_color(rgb(tab_bar_accent))
                                                 .child("›"),
@@ -174,7 +174,7 @@ impl Workbench {
                                         .child(
                                             div()
                                                 .font_family(mono())
-                                                .text_size(px(7.5))
+                                                .text_size(px(9.))
                                                 .line_height(px(8.))
                                                 .text_color(rgb(sample.dim))
                                                 .child("›"),
@@ -240,11 +240,7 @@ impl Workbench {
                                 div()
                                     .text_size(px(11.))
                                     .line_height(px(14.))
-                                    .font_weight(if selected {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::MEDIUM
-                                    })
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(if selected { t.text_strong } else { t.text }))
                                     .child(label),
                             )
@@ -330,12 +326,9 @@ impl Workbench {
                     ))
                     .child(
                         div()
-                            .text_size(px(11.5))
-                            .font_weight(if selected {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
+                            .text_size(px(11.))
+                            .line_height(px(16.))
+                            .font_weight(FontWeight::MEDIUM)
                             .child(label)
                             .with_spring(
                                 ("appearance-font-tab-tone", i),
@@ -424,7 +417,7 @@ impl Workbench {
                             .justify_center()
                             .border_r_1()
                             .border_color(rgb(t.subtle))
-                            .text_size(px(12.5))
+                            .text_size(px(12.))
                             .text_color(rgb(if can_dec { t.text } else { t.text_disabled }))
                             .when(can_dec, |d| {
                                 d.cursor_pointer()
@@ -452,7 +445,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_family(mono())
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .text_color(rgb(t.dim))
                                     .child("px"),
                             ),
@@ -470,7 +463,7 @@ impl Workbench {
                             .justify_center()
                             .border_l_1()
                             .border_color(rgb(t.subtle))
-                            .text_size(px(12.5))
+                            .text_size(px(12.))
                             .text_color(rgb(if can_inc { t.text } else { t.text_disabled }))
                             .when(can_inc, |d| {
                                 d.cursor_pointer()
@@ -500,7 +493,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .text_color(rgb(if is_default { t.text_disabled } else { t.muted }))
                     .when(!is_default, |d| {
                         d.cursor_pointer()
@@ -618,7 +611,7 @@ impl Workbench {
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .line_height(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
@@ -627,7 +620,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_family(mono())
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .line_height(px(13.))
                                     .text_color(rgb(t.dim))
                                     .child(spec.range),

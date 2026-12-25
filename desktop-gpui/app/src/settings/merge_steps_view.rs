@@ -29,7 +29,7 @@ impl Workbench {
             .justify_between()
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .line_height(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(t.text_strong))
@@ -51,7 +51,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(t.accent))
                     .child(icon("eye", 11., t.accent))
@@ -186,7 +186,7 @@ impl Workbench {
                         .gap(px(1.5))
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .line_height(px(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(t.text_strong))
@@ -195,7 +195,7 @@ impl Workbench {
                         .child(
                             div()
                                 .text_size(px(10.))
-                                .line_height(px(13.5))
+                                .line_height(px(14.))
                                 .text_color(rgb(if status.error.is_some() {
                                     t.danger
                                 } else {
@@ -387,7 +387,7 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .gap(px(4.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(rgb(t.text))
                             .child(icon("back", 11., t.icon))
                             .child("返回")
@@ -492,7 +492,7 @@ impl Workbench {
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.muted))
                             .child(category),
                     )
@@ -514,7 +514,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .line_height(px(13.))
                                     .text_color(rgb(t.dim))
                                     .truncate()
@@ -528,7 +528,7 @@ impl Workbench {
                             .rounded_full()
                             .bg(rgb(outcome_bg))
                             .flex_shrink_0()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(outcome_color))
                             .child(outcome),

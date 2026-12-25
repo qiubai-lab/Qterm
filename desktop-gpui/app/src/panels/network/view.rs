@@ -30,7 +30,7 @@ impl Workbench {
                 .child(icon("network", 28., t.accent))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.muted))
                         .child("选择远程连接"),
@@ -39,7 +39,7 @@ impl Workbench {
                     div()
                         .max_w(px(330.))
                         .text_center()
-                        .text_size(px(9.5))
+                        .text_size(px(10.))
                         .line_height(px(15.))
                         .text_color(rgb(t.dim))
                         .child(
@@ -90,14 +90,14 @@ impl Workbench {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text))
                             .child("网络实例"),
                     )
                     .child(
                         div()
-                            .text_size(px(8.5))
+                            .text_size(px(9.))
                             .text_color(rgb(t.dim))
                             .truncate()
                             .child(summary),
@@ -143,7 +143,7 @@ impl Workbench {
                             div()
                                 .max_w(px(300.))
                                 .text_center()
-                                .text_size(px(9.5))
+                                .text_size(px(10.))
                                 .text_color(rgb(t.dim))
                                 .child("创建本地、远程端口转发或 SOCKS5 动态代理。"),
                         ),
@@ -220,7 +220,7 @@ impl Workbench {
                                 .h(px(16.))
                                 .flex()
                                 .items_center()
-                                .text_size(px(6.5))
+                                .text_size(px(9.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(t.accent))
                                 .opacity(if running { 1.0 } else { 0.0 })
@@ -234,7 +234,7 @@ impl Workbench {
                                 .h(px(16.))
                                 .flex()
                                 .items_center()
-                                .text_size(px(6.5))
+                                .text_size(px(9.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(t.dim))
                                 .opacity(if running { 0.0 } else { 1.0 })
@@ -271,7 +271,7 @@ impl Workbench {
                         .items_center()
                         .justify_center()
                         .gap(px(4.))
-                        .text_size(px(8.5))
+                        .text_size(px(9.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.muted))
                         .hover(move |s| {
@@ -349,7 +349,7 @@ impl Workbench {
                                     .gap(px(3.))
                                     .child(
                                         div()
-                                            .text_size(px(10.5))
+                                            .text_size(px(11.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(t.text_strong))
                                             .truncate()
@@ -371,14 +371,14 @@ impl Workbench {
                                                     .child(icon(src_icon, 11., t.muted))
                                                     .child(
                                                         div()
-                                                            .text_size(px(8.))
+                                                            .text_size(px(9.))
                                                             .text_color(rgb(t.dim))
                                                             .child(src_label),
                                                     )
                                                     .child(
                                                         div()
                                                             .font_family(mono())
-                                                            .text_size(px(8.5))
+                                                            .text_size(px(9.))
                                                             .text_color(rgb(t.muted))
                                                             .truncate()
                                                             .child(src_addr),
@@ -399,14 +399,14 @@ impl Workbench {
                                                     .child(icon(dst_icon, 11., t.muted))
                                                     .child(
                                                         div()
-                                                            .text_size(px(8.))
+                                                            .text_size(px(9.))
                                                             .text_color(rgb(t.dim))
                                                             .child(dst_label),
                                                     )
                                                     .child(
                                                         div()
                                                             .font_family(mono())
-                                                            .text_size(px(8.5))
+                                                            .text_size(px(9.))
                                                             .text_color(rgb(t.muted))
                                                             .truncate()
                                                             .child(dst_addr),
@@ -415,7 +415,7 @@ impl Workbench {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(8.))
+                                            .text_size(px(9.))
                                             .text_color(rgb(t.dim))
                                             .truncate()
                                             .child(subtitle),

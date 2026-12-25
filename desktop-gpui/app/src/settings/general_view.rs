@@ -58,7 +58,7 @@ impl Workbench {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .line_height(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
@@ -66,7 +66,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .line_height(px(13.))
                                     .text_color(rgb(t.dim))
                                     .child("全部配置、设备状态与缓存的根目录"),
@@ -88,7 +88,7 @@ impl Workbench {
                                     .border_color(rgb(t.group_heading_border()))
                                     .flex()
                                     .items_center()
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(t.accent))
                                     .child("重启后更新"),
@@ -160,7 +160,7 @@ impl Workbench {
                                     .gap(px(4.))
                                     .border_r_1()
                                     .border_color(rgb(t.subtle))
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.))
                                     .text_color(rgb(if editable {
                                         t.text
                                     } else {
@@ -191,7 +191,7 @@ impl Workbench {
                                     .flex()
                                     .items_center()
                                     .gap(px(4.))
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.))
                                     .text_color(rgb(if can_reset {
                                         t.text
                                     } else {
@@ -278,7 +278,7 @@ impl Workbench {
                     )
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .line_height(px(13.))
                             .text_color(rgb(t.dim))
                             .child("随配置目录整体切换"),
@@ -312,8 +312,8 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(9.5))
-                                    .line_height(px(12.5))
+                                    .text_size(px(10.))
+                                    .line_height(px(14.))
                                     .text_color(rgb(t.dim))
                                     .child(desc),
                             ),
@@ -325,7 +325,7 @@ impl Workbench {
                             .flex_1()
                             .min_w_0()
                             .font_family(mono())
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .line_height(px(14.))
                             .text_color(rgb(t.text))
                             .truncate()
@@ -351,7 +351,7 @@ impl Workbench {
                     .child(icon("help", 12., t.warning))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .line_height(px(14.))
                             .text_color(rgb(t.warning))
                             .truncate()

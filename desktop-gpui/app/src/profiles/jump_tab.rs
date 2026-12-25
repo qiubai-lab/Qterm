@@ -80,7 +80,7 @@ impl Workbench {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.))
                                     .line_height(px(14.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
@@ -88,7 +88,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(8.5))
+                                    .text_size(px(9.))
                                     .line_height(px(12.))
                                     .text_color(rgb(t.dim))
                                     .truncate()
@@ -98,7 +98,7 @@ impl Workbench {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(8.5))
+                            .text_size(px(9.))
                             .line_height(px(12.))
                             .text_color(rgb(t.dim))
                             .child(format!("最多 {MAX_JUMP_PROFILES} 个跃点")),
@@ -125,7 +125,7 @@ impl Workbench {
                     .gap(px(4.))
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.muted))
                             .child(format!("跃点 {}", index + 1)),
@@ -164,8 +164,8 @@ impl Workbench {
                                             .gap(px(1.5))
                                             .child(
                                                 div()
-                                                    .text_size(px(10.5))
-                                                    .line_height(px(13.5))
+                                                    .text_size(px(11.))
+                                                    .line_height(px(14.))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(t.text))
                                                     .truncate()
@@ -236,7 +236,7 @@ impl Workbench {
             .items_center()
             .justify_center()
             .gap(px(5.))
-            .text_size(px(9.5))
+            .text_size(px(10.))
             .text_color(rgb(if can_add { t.muted } else { t.text_disabled }))
             .when(!can_add, |d| d.opacity(0.45))
             .when(can_add, |d| {
@@ -298,7 +298,7 @@ fn flow_node(glyph: &'static str, label: &str, value: &str, t: Theme) -> Div {
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(8.))
+                        .text_size(px(9.))
                         .line_height(px(10.))
                         .text_color(rgb(t.dim))
                         .truncate()
@@ -307,7 +307,7 @@ fn flow_node(glyph: &'static str, label: &str, value: &str, t: Theme) -> Div {
                 .child(
                     div()
                         .font_family(mono())
-                        .text_size(px(8.5))
+                        .text_size(px(9.))
                         .line_height(px(11.))
                         .text_color(rgb(t.muted))
                         .truncate()

@@ -1,7 +1,8 @@
 use super::Field;
 use crate::{
+    design::{Type, Typography, motion, opacity, radius, size, space},
     theme::mono,
-    ui::{ButtonTone, action_button, badge, icon, tool},
+    ui::{ButtonTone, action_button, badge, feedback_slot, icon, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -72,20 +73,18 @@ impl Workbench {
         div()
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(px(space::XS))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(3.))
-                    .text_size(px(9.5))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .gap(px(space::XXS))
+                    .typo(Type::LABEL)
                     .text_color(rgb(t.muted))
                     .when(field.required, |row| {
                         row.child(
                             div()
-                                .text_size(px(10.5))
-                                .font_weight(FontWeight::BOLD)
+                                .typo(Type::LABEL.weight(FontWeight::BOLD))
                                 .text_color(rgb(t.danger))
                                 .child("∗"),
                         )
@@ -107,14 +106,14 @@ impl Workbench {
                     .when(active, |d| d.aria_active_descendant())
                     .flex()
                     .items_center()
-                    .h(px(crate::design::CONTROL_HEIGHT))
-                    .px(px(9.))
-                    .rounded(px(crate::design::CONTROL_RADIUS))
+                    .h(px(size::CONTROL_MD))
+                    .px(px(space::MD))
+                    .rounded(px(radius::MD))
                     .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
                     .cursor_text()
-                    .text_size(px(11.))
+                    .typo(Type::BODY_SM)
                     .text_color(rgb(t.text))
                     .child(content)
                     .on_mouse_down(
@@ -184,8 +183,7 @@ impl Workbench {
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(t.muted))
-                    .text_size(px(12.))
-                    .line_height(px(19.))
+                    .typo(Type::BODY)
                     .child(d.description.clone()),
             );
         }
@@ -193,14 +191,13 @@ impl Workbench {
             body = body.child(
                 div()
                     .flex_shrink_0()
-                    .p_3()
-                    .rounded_md()
+                    .p(px(space::LG))
+                    .rounded(px(radius::MD))
                     .bg(rgb(t.canvas))
                     .border_1()
                     .border_color(rgb(t.border))
                     .font_family(mono())
-                    .text_size(px(11.5))
-                    .line_height(px(18.))
+                    .typo(Type::BODY_SM)
                     .text_color(rgb(t.text_strong))
                     .child(card.clone()),
             );
@@ -211,13 +208,10 @@ impl Workbench {
         }
         let error = d.error.as_ref().or(self.notice.as_ref());
         if !d.footer_mode {
-            if let Some(error) = error {
-                body = body.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(t.danger))
-                        .child(error.clone()),
-                );
+            // Reserve a fixed-height error line on form dialogs so validation
+            // messages never push the choice buttons down.
+            if !d.fields.is_empty() || error.is_some() {
+                body = body.child(feedback_slot(error.map(String::as_str), true, t));
             }
             for (i, choice) in d.choices.iter().enumerate() {
                 let active = i + d.fields.len() == d.selected;
@@ -248,17 +242,16 @@ impl Workbench {
                             .when(active, |d| d.aria_active_descendant())
                             .flex()
                             .flex_shrink_0()
-                            .gap_2()
+                            .gap(px(space::MD))
                             .items_center()
-                            .min_h(px(32.))
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
+                            .h(px(size::CONTROL_MD))
+                            .px(px(space::LG))
+                            .rounded(px(radius::MD))
                             .cursor_pointer()
                             .border_1()
                             .border_color(rgb(if active { t.focus } else { border_col }))
                             .bg(rgb(bg))
-                            .text_size(px(12.))
+                            .typo(Type::BODY_STRONG)
                             .text_color(rgb(fg))
                             .hover(move |style| {
                                 style.bg(rgb(if danger {
@@ -269,8 +262,14 @@ impl Workbench {
                                     t.hover
                                 }))
                             })
-                            .child(icon(choice.icon, 14., fg))
-                            .child(div().flex_1().min_w_0().child(choice.label.clone()))
+                            .child(icon(choice.icon, size::ICON_SM, fg))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(choice.label.clone()),
+                            )
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.finish(Some(i), window, cx)
                             })),
@@ -283,9 +282,9 @@ impl Workbench {
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
-                .gap_3()
-                .px_4()
-                .py_3()
+                .gap(px(space::LG))
+                .px(px(space::XL))
+                .py(px(space::LG))
                 .border_b_1()
                 .border_color(rgb(t.subtle))
                 .child(
@@ -293,11 +292,10 @@ impl Workbench {
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .gap(px(2.))
+                        .gap(px(space::XXS))
                         .child(
                             div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(15.))
+                                .typo(Type::TITLE)
                                 .text_color(rgb(t.text_strong))
                                 .truncate()
                                 .child(d.title.clone()),
@@ -305,7 +303,7 @@ impl Workbench {
                         .when_some(d.subtitle.clone(), |col, sub| {
                             col.child(
                                 div()
-                                    .text_size(px(11.))
+                                    .typo(Type::BODY_SM)
                                     .text_color(rgb(t.muted))
                                     .truncate()
                                     .child(sub),
@@ -316,7 +314,7 @@ impl Workbench {
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(px(space::MD))
                         .when_some(d.status_pill.clone(), |bar, (text, positive)| {
                             bar.child(badge(
                                 text,
@@ -341,7 +339,7 @@ impl Workbench {
             .max_w(relative(0.92))
             .max_h(relative(0.86))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(radius::XL))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -354,24 +352,13 @@ impl Workbench {
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
-                .gap_3()
-                .px_4()
-                .py_3()
+                .gap(px(space::LG))
+                .h(px(size::DIALOG_FOOTER))
+                .px(px(space::XL))
                 .border_t_1()
                 .border_color(rgb(t.subtle))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(20.))
-                        .flex()
-                        .items_center()
-                        .text_size(px(11.))
-                        .text_color(rgb(t.danger))
-                        .truncate()
-                        .child(error.cloned().unwrap_or_default()),
-                );
-            let mut buttons = div().flex().items_center().gap_2();
+                .child(feedback_slot(error.map(String::as_str), true, t).flex_1());
+            let mut buttons = div().flex().items_center().gap(px(space::MD));
             for (i, choice) in d.choices.iter().enumerate() {
                 let active = i + d.fields.len() == d.selected;
                 buttons = buttons.child(
@@ -392,19 +379,20 @@ impl Workbench {
             footer = footer.child(buttons);
             panel = panel.child(footer);
         }
+        let enter_duration = motion::duration(motion::BASE, cx.reduce_motion());
         div()
             .absolute()
             .inset_0()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(t.scrim_bg())
             .occlude()
-            .child(panel.with_animation(
-                "dialog-in",
-                Animation::new(std::time::Duration::from_millis(120)),
-                |d, p| d.opacity(0.65 + 0.35 * p),
-            ))
+            .child(
+                panel.with_animation("dialog-in", Animation::new(enter_duration), |d, p| {
+                    d.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
+                }),
+            )
             .into_any_element()
     }
 }

@@ -81,7 +81,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(15.))
+                                    .text_size(px(14.))
                                     .line_height(px(19.))
                                     .text_color(rgb(t.text_strong))
                                     .child("服务器管理"),
@@ -102,7 +102,7 @@ impl Workbench {
                     .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.dim))
                             .child(count_text),
                     )
@@ -126,7 +126,7 @@ impl Workbench {
             .h(px(494.))
             .max_h(relative(0.88))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(10.))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -140,7 +140,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(t.scrim_bg())
             .occlude()
             .child(panel.with_animation(
                 "server-mgr-in",
@@ -270,7 +270,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_family(mono())
-                                    .text_size(px(8.))
+                                    .text_size(px(9.))
                                     .line_height(px(11.))
                                     .text_color(rgb(t.dim))
                                     .truncate()
@@ -317,7 +317,7 @@ impl Workbench {
                         )
                         .child(
                             div()
-                                .text_size(px(8.5))
+                                .text_size(px(9.))
                                 .text_color(rgb(t.dim))
                                 .text_center()
                                 .child("保存常用地址，快速切换"),
@@ -350,7 +350,7 @@ impl Workbench {
                     .pt(px(5.))
                     .border_t_1()
                     .border_color(rgb(t.subtle))
-                    .text_size(px(8.5))
+                    .text_size(px(9.))
                     .text_color(rgb(t.dim))
                     .child(icon("computer", 12., t.dim))
                     .child("地址仅保存在此设备"),

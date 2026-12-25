@@ -43,7 +43,7 @@ impl Workbench {
                     } else {
                         t.border
                     }))
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if unlocked { t.accent } else { t.muted }))
                     .child(div().size(px(5.)).rounded_full().bg(rgb(if unlocked {
                         t.accent
@@ -66,14 +66,14 @@ impl Workbench {
                     )
                     .h(px(26.))
                     .px(px(9.))
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .on_click(cx.listener(|v, _, _, cx| v.show_change_master_dialog(cx))),
                 )
                 .child(
                     action_button("cred-lock", "lock", "锁定", ButtonTone::Default, t, false)
                         .h(px(26.))
                         .px(px(9.))
-                        .text_size(px(9.5))
+                        .text_size(px(10.))
                         .on_click(cx.listener(|v, _, _, cx| v.vault_request(Action::Lock, cx))),
                 );
         }
@@ -89,7 +89,7 @@ impl Workbench {
                 )
                 .h(px(26.))
                 .px(px(9.))
-                .text_size(px(9.5))
+                .text_size(px(10.))
                 .on_click(cx.listener(|v, _, _, cx| v.recover_vault(cx))),
             );
         }
@@ -105,7 +105,7 @@ impl Workbench {
                 )
                 .h(px(26.))
                 .px(px(9.))
-                .text_size(px(9.5))
+                .text_size(px(10.))
                 .on_click(cx.listener(|v, _, _, cx| v.clear_vault(cx))),
             );
         }
@@ -138,7 +138,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(15.))
+                                    .text_size(px(14.))
                                     .line_height(px(19.))
                                     .text_color(rgb(t.text_strong))
                                     .child("凭证管理"),
@@ -175,7 +175,7 @@ impl Workbench {
             .h(px(590.))
             .max_h(relative(0.88))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(10.))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -189,7 +189,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(t.scrim_bg())
             .occlude()
             .child(panel.with_animation(
                 "credentials-in",
@@ -364,7 +364,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(8.))
+                                    .text_size(px(9.))
                                     .line_height(px(10.))
                                     .text_color(rgb(t.dim))
                                     .truncate()
@@ -522,7 +522,7 @@ impl Workbench {
                     .max_w(px(390.))
                     .text_center()
                     .text_size(px(10.))
-                    .line_height(px(16.5))
+                    .line_height(px(16.))
                     .text_color(rgb(t.dim))
                     .child(desc),
             );
@@ -547,7 +547,7 @@ impl Workbench {
                             .rounded_full()
                             .border_1()
                             .border_color(rgb(t.border))
-                            .text_size(px(8.5))
+                            .text_size(px(9.))
                             .text_color(rgb(t.dim))
                             .child(tag),
                     );
@@ -625,7 +625,7 @@ impl Workbench {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if is_err { t.danger } else { t.accent }))
                     .truncate()
                     .child(msg),

@@ -62,7 +62,7 @@ impl Workbench {
                                         .map_or_else(|| "新服务器".to_owned(), |e| e.name.clone()),
                                 ),
                         )
-                        .child(div().text_size(px(9.5)).text_color(rgb(t.muted)).child(
+                        .child(div().text_size(px(10.)).text_color(rgb(t.muted)).child(
                             if connected {
                                 "正在使用此运行环境"
                             } else {
@@ -152,7 +152,7 @@ impl Workbench {
                     .border_color(rgb(if active { t.focus } else { t.border }))
                     .flex()
                     .items_center()
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .text_color(rgb(if disabled { t.text_disabled } else { t.text }))
                     .when(disabled, |d| d.opacity(0.6))
                     .when(!disabled, |d| {
@@ -206,7 +206,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(8.5))
+                                    .text_size(px(9.))
                                     .text_color(rgb(t.dim))
                                     .child("HTTP / HTTPS"),
                             ),
@@ -243,7 +243,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(8.5))
+                                    .text_size(px(9.))
                                     .text_color(rgb(t.dim))
                                     .child("可选，便于识别"),
                             ),
@@ -279,7 +279,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(8.5))
+                                    .text_size(px(9.))
                                     .text_color(rgb(t.dim))
                                     .child("登录密码不会保存在服务器列表中"),
                             ),
@@ -308,7 +308,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(8.5))
+                                    .text_size(px(9.))
                                     .text_color(rgb(t.dim))
                                     .child("终端、文件与网络转发使用远程环境"),
                             ),
@@ -441,7 +441,7 @@ impl Workbench {
                     .h(px(18.))
                     .flex()
                     .items_center()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if status_err { t.danger } else { t.accent }))
                     .truncate()
                     .child(status_msg),

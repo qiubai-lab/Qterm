@@ -3,6 +3,7 @@ use super::{
     *,
 };
 use crate::{
+    design::{Type, Typography, radius, size, space},
     ui::{icon, tip},
     workspace::drag::Item,
 };
@@ -164,8 +165,8 @@ impl Workbench {
                     .left(px(pill_x - visual_offset))
                     .top(px(5.))
                     .w(px(pill_w))
-                    .h(px(30.))
-                    .rounded(px(7.))
+                    .h(px(size::TAB))
+                    .rounded(px(radius::MD))
                     .border_1()
                     .border_color(rgb(t.workspace_tab_active_border))
                     .bg(rgb(t.workspace_tab_active_bg))
@@ -209,8 +210,8 @@ impl Workbench {
                 .role(Role::Button)
                 .aria_label(label)
                 .tooltip(tip(label, t))
-                .size(px(26.))
-                .rounded(px(6.))
+                .size(px(size::CONTROL_SM))
+                .rounded(px(radius::MD))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -221,7 +222,7 @@ impl Workbench {
                 })
                 .child(icon(
                     "plus",
-                    14.,
+                    size::ICON_SM,
                     if disabled { t.text_disabled } else { t.icon },
                 )),
         )
@@ -250,8 +251,8 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.workspace_picker(cx)),
             )
-            .size(px(26.))
-            .rounded(px(5.))
+            .size(px(size::CONTROL_SM))
+            .rounded(px(radius::MD))
             .flex()
             .items_center()
             .justify_center()
@@ -265,7 +266,7 @@ impl Workbench {
             })
             .child(icon(
                 glyph,
-                13.,
+                size::ICON_XS,
                 if enabled { t.icon } else { t.text_disabled },
             ))
             .into_any_element()
@@ -305,9 +306,9 @@ impl Workbench {
             .block_mouse_except_scroll()
             .left(px(card.x))
             .top(px(5.))
-            .h(px(30.))
+            .h(px(size::TAB))
             .w(px(card.width))
-            .rounded(px(7.))
+            .rounded(px(radius::MD))
             .flex()
             .items_center()
             .overflow_hidden()
@@ -331,7 +332,7 @@ impl Workbench {
                 d.hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
             })
             .text_color(rgb(if current { t.text_strong } else { t.muted }))
-            .text_size(px(11.))
+            .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
                 if *over {
                     v.tab_ui.hover = Some(hover.clone());
@@ -392,11 +393,11 @@ impl Workbench {
             .items_center()
             .cursor_pointer()
             .tooltip(tip(tooltip, t))
-            .pl(px(29.))
-            .pr(px(if can_close {
-                1.
+            .pl(px(26.))
+            .pr(px(if card.expanded && card.width >= 90. {
+                26.
             } else {
-                (card.width - 85.).clamp(0., 29.)
+                space::SM
             }))
             .when(card.expanded, |d| d.justify_center())
             .child(title_label)
@@ -470,16 +471,17 @@ impl Workbench {
                     .role(Role::Button)
                     .aria_label(label.clone())
                     .tooltip(tip(label, t))
-                    .flex_shrink_0()
-                    .mr(px(2.))
-                    .size(px(26.))
-                    .rounded(px(5.))
+                    .absolute()
+                    .right(px(space::XXS))
+                    .top(px(space::XXS))
+                    .size(px(size::CONTROL_XS))
+                    .rounded(px(radius::SM))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
                     .hover(move |s| s.bg(rgb(t.danger_bg)))
-                    .child(icon("close", 12., t.icon))
+                    .child(icon("close", size::ICON_XS, t.icon))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
                         v.switch(key.env, cx);
@@ -493,7 +495,7 @@ impl Workbench {
                 div()
                     .absolute()
                     .left(px(19.))
-                    .top(px(5.))
+                    .top(px(4.))
                     .size(px(5.))
                     .rounded_full()
                     .bg(rgb(t.danger)),

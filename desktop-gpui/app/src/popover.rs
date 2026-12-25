@@ -1,5 +1,10 @@
 //! Anchored floating popover menus for target pickers, tab menus, and terminal context menus.
-use crate::{theme::mono, ui::icon, workbench::Workbench};
+use crate::{
+    design::{Type, Typography, motion, opacity, radius, size, space},
+    theme::mono,
+    ui::{hairline, icon},
+    workbench::Workbench,
+};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 
@@ -107,17 +112,29 @@ impl Popover {
     }
 
     pub fn estimated_height(&self) -> f32 {
-        let header = if self.title.is_some() { 30. } else { 0. };
+        let header = if self.title.is_some() {
+            size::MENU_HEADER
+        } else {
+            0.
+        };
         let rows: f32 = self
             .items
             .iter()
             .map(|item| {
-                let h = if item.secondary.is_some() { 40. } else { 30. };
-                let sep = if item.divider_before { 9. } else { 0. };
+                let h = if item.secondary.is_some() {
+                    size::MENU_ROW_DETAIL
+                } else {
+                    size::MENU_ROW
+                };
+                let sep = if item.divider_before {
+                    size::MENU_DIVIDER
+                } else {
+                    0.
+                };
                 h + sep
             })
             .sum();
-        (header + rows + 12.).min(400.)
+        (header + rows + size::MENU_PADDING * 2. + 4.).min(size::MENU_MAX_HEIGHT)
     }
 }
 
@@ -225,12 +242,12 @@ impl Workbench {
             .track_scroll(&pop.scroll)
             .flex()
             .flex_col()
-            .p(px(5.))
-            .gap(px(2.));
+            .p(px(size::MENU_PADDING))
+            .gap(px(space::XXS));
 
         for (i, item) in pop.items.iter().enumerate() {
             if item.divider_before {
-                list = list.child(div().h(px(1.)).my(px(3.)).mx(px(4.)).bg(rgb(t.subtle)));
+                list = list.child(hairline(t).my(px(space::XS)));
             }
             let active = pop.selected == i;
             let danger = item.danger;
@@ -257,11 +274,14 @@ impl Workbench {
                     .aria_label(item.label.clone())
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .min_h(px(if item.secondary.is_some() { 36. } else { 28. }))
-                    .px_2()
-                    .py(px(3.))
-                    .rounded(px(5.))
+                    .gap(px(space::MD))
+                    .h(px(if item.secondary.is_some() {
+                        size::MENU_ROW_DETAIL
+                    } else {
+                        size::MENU_ROW
+                    }))
+                    .px(px(space::MD))
+                    .rounded(px(radius::MD))
                     .cursor_pointer()
                     .bg(rgb(bg))
                     .hover(move |s| {
@@ -270,7 +290,7 @@ impl Workbench {
                     })
                     .child(icon(
                         item.icon,
-                        13.,
+                        size::ICON_SM,
                         if danger {
                             t.danger
                         } else if active {
@@ -287,7 +307,7 @@ impl Workbench {
                             .flex_col()
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .typo(Type::BODY)
                                     .text_color(rgb(fg))
                                     .truncate()
                                     .child(item.label.clone()),
@@ -295,7 +315,7 @@ impl Workbench {
                             .when_some(item.secondary.clone(), |col, sec| {
                                 col.child(
                                     div()
-                                        .text_size(px(10.))
+                                        .typo(Type::CAPTION)
                                         .font_family(mono())
                                         .text_color(rgb(t.dim))
                                         .truncate()
@@ -306,7 +326,7 @@ impl Workbench {
                     .when_some(item.shortcut, |row, sc| {
                         row.child(
                             div()
-                                .text_size(px(10.))
+                                .typo(Type::CAPTION)
                                 .text_color(rgb(t.dim))
                                 .flex_shrink_0()
                                 .child(sc),
@@ -330,7 +350,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(8.))
+            .rounded(px(radius::LG))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -341,13 +361,14 @@ impl Workbench {
         if let Some(title) = &pop.title {
             card = card.child(
                 div()
-                    .px_3()
-                    .py(px(6.))
+                    .h(px(size::MENU_HEADER))
+                    .px(px(space::LG))
+                    .flex()
+                    .items_center()
                     .flex_shrink_0()
                     .border_b_1()
                     .border_color(rgb(t.subtle))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .typo(Type::LABEL)
                     .text_color(rgb(t.muted))
                     .truncate()
                     .child(title.clone()),
@@ -355,6 +376,7 @@ impl Workbench {
         }
         card = card.child(list);
 
+        let enter_duration = motion::duration(motion::FAST, cx.reduce_motion());
         div()
             .id("popover-backdrop")
             .occlude()
@@ -368,11 +390,11 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.close_popover(cx)),
             )
-            .child(card.with_animation(
-                "menu-in",
-                Animation::new(std::time::Duration::from_millis(105)),
-                |d, p| d.opacity(0.55 + p * 0.45),
-            ))
+            .child(
+                card.with_animation("menu-in", Animation::new(enter_duration), |d, p| {
+                    d.opacity(opacity::ENTER_FROM + p * (1. - opacity::ENTER_FROM))
+                }),
+            )
             .into_any_element()
     }
 }

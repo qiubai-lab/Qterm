@@ -147,7 +147,7 @@ impl Workbench {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(9.5))
+                        .text_size(px(10.))
                         .line_height(px(13.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(t.accent))
@@ -165,7 +165,7 @@ impl Workbench {
                         .bg(rgb(t.accent_bg))
                         .border_1()
                         .border_color(rgb(t.group_heading_border()))
-                        .text_size(px(8.))
+                        .text_size(px(9.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.accent))
                         .child(count.to_string()),
@@ -198,7 +198,7 @@ impl Workbench {
                         div()
                             .px(px(16.))
                             .py(px(3.))
-                            .text_size(px(8.))
+                            .text_size(px(9.))
                             .text_color(rgb(t.text_disabled))
                             .child("暂无连接"),
                     );
@@ -285,7 +285,7 @@ impl Workbench {
                                                         .flex_1()
                                                         .min_w_0()
                                                         .font_family(mono())
-                                                        .text_size(px(7.5))
+                                                        .text_size(px(9.))
                                                         .line_height(px(10.))
                                                         .text_color(rgb(t.muted))
                                                         .truncate()
@@ -298,7 +298,7 @@ impl Workbench {
                                                         .pl(px(6.))
                                                         .border_l_1()
                                                         .border_color(rgb(t.border))
-                                                        .text_size(px(7.))
+                                                        .text_size(px(9.))
                                                         .line_height(px(9.))
                                                         .text_color(rgb(t.dim))
                                                         .child(auth_tag),

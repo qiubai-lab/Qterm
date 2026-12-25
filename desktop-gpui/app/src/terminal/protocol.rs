@@ -122,7 +122,7 @@ impl Render for ProtocolTooltip {
                             div()
                                 .pl(px(56.))
                                 .font_family(mono())
-                                .text_size(px(8.5))
+                                .text_size(px(9.))
                                 .line_height(px(13.))
                                 .text_color(rgb(t.dim))
                                 .truncate()

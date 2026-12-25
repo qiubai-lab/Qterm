@@ -50,7 +50,7 @@ impl Workbench {
                     )
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.dim))
                             .child("密码使用主密码保护，不写入连接配置。"),
                     ),
@@ -212,7 +212,7 @@ impl Workbench {
                     )
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.dim))
                             .child("选择本地私钥文件，或在安全的 Rust 后端生成新密钥。"),
                     ),
@@ -278,7 +278,7 @@ impl Workbench {
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text))
                             .truncate()
@@ -286,7 +286,7 @@ impl Workbench {
                     )
                     .child(
                         div()
-                            .text_size(px(8.5))
+                            .text_size(px(9.))
                             .text_color(rgb(t.dim))
                             .truncate()
                             .child(file_sub),
@@ -343,7 +343,7 @@ impl Workbench {
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text))
                             .truncate()
@@ -351,7 +351,7 @@ impl Workbench {
                     )
                     .child(
                         div()
-                            .text_size(px(8.5))
+                            .text_size(px(9.))
                             .text_color(rgb(t.dim))
                             .truncate()
                             .child(gen_sub),
@@ -419,7 +419,7 @@ impl Workbench {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if d.error.is_some() { t.danger } else { t.dim }))
                     .truncate()
                     .child(

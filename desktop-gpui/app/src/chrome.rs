@@ -1,5 +1,6 @@
-//! Top chrome bar, right utility rail, and workspace lock overlay aligned with Tauri UI spec.
+//! Top chrome bar, right utility rail, and workspace lock overlay.
 use crate::{
+    design::{Type, Typography, radius, size, space},
     platform::window::{bind_maximize, titlebar_drag_region},
     ui::{ButtonTone, action_button, icon, tip},
     workbench::Workbench,
@@ -13,8 +14,8 @@ impl Workbench {
         let width = f32::from(window.viewport_size().width);
         let t = self.theme();
         let mac = cfg!(target_os = "macos");
-        let brand = if mac { 158. } else { 92. };
-        let controls = if cfg!(windows) { 172. } else { 52. };
+        let brand = if mac { 154. } else { 88. };
+        let controls = if cfg!(windows) { 164. } else { 48. };
         // On Windows at minimum width, keep the history action in the server menu
         // so the selected workspace can still expand between both arrows.
         let history = !self.parked.is_empty() && (!cfg!(windows) || width >= 552.);
@@ -24,9 +25,9 @@ impl Workbench {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.access == qterm_client::Access::Ready);
-        let server_width = 32.;
-        let environment_controls = if history { 64. } else { 32. };
-        let available = width - brand - controls - environment_controls - 29. - 10.;
+        let server_width = 28.;
+        let environment_controls = if history { 58. } else { 28. };
+        let available = width - brand - controls - environment_controls - 28. - 10.;
         let tabs = self.workspace_tabs(available, cx);
         let server = self.env.title();
         let status = if self.env.locked {
@@ -39,9 +40,9 @@ impl Workbench {
             .items_center()
             .flex_shrink_0()
             .w(px(controls))
-            .pl(px(10.))
-            .pr(px(4.))
-            .gap(px(2.));
+            .pl(px(space::MD))
+            .pr(px(space::XS))
+            .gap(px(space::XXS));
         let pinned = self.tab_ui.pinned;
         let maximize = if cfg!(windows) && window.is_maximized() {
             ("win-max", "windowRestore", "还原窗口")
@@ -76,16 +77,18 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .w(px(38.))
-                    .h(px(30.))
-                    .rounded(px(5.))
+                    .w(px(size::WINDOW_BUTTON_WIDTH))
+                    .h(px(size::TAB))
+                    .rounded(px(radius::MD))
+                    .border_1()
+                    .border_color(if active {
+                        rgb(t.accent).into()
+                    } else {
+                        transparent_black()
+                    })
                     .cursor_pointer()
                     .when(id == "win-pin", |d| d.aria_toggled(active.into()))
-                    .when(active, |d| {
-                        d.bg(rgb(t.accent_bg))
-                            .border_1()
-                            .border_color(rgb(t.accent))
-                    })
+                    .when(active, |d| d.bg(rgb(t.accent_bg)))
                     .hover(move |s| {
                         s.bg(rgb(if id == "win-close" {
                             t.danger_bg
@@ -95,7 +98,11 @@ impl Workbench {
                     })
                     .child(icon(
                         glyph,
-                        if id == "win-max" { 12. } else { 14. },
+                        if id == "win-max" {
+                            size::ICON_XS
+                        } else {
+                            size::ICON_SM
+                        },
                         if active { t.accent } else { t.icon },
                     ))
                     .when_else(id == "win-max", bind_maximize, |button| {
@@ -111,7 +118,7 @@ impl Workbench {
         div()
             .flex()
             .items_center()
-            .h(px(40.))
+            .h(px(size::TITLEBAR))
             .flex_shrink_0()
             .bg(rgb(t.chrome))
             .border_b_1()
@@ -126,22 +133,21 @@ impl Workbench {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(if mac { 6. } else { 7. }))
+                            .gap(px(space::SM))
                             .when(mac, |d| {
-                                d.h(px(30.))
-                                    .ml(px(7.))
-                                    .pl(px(75.))
-                                    .pr(px(8.))
-                                    .rounded(px(7.))
+                                d.h(px(size::TAB))
+                                    .ml(px(space::SM))
+                                    .pl(px(72.))
+                                    .pr(px(space::MD))
+                                    .rounded(px(radius::MD))
                                     .bg(t.brand_plate_bg())
                                     .border_1()
                                     .border_color(t.brand_plate_border())
                             })
-                            .when(!mac, |d| d.px(px(13.)))
+                            .when(!mac, |d| d.px(px(space::LG)))
                             .text_color(rgb(if mac { t.muted } else { t.text_strong }))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(icon("terminal", if mac { 14. } else { 15. }, t.signature))
+                            .typo(Type::BODY_STRONG.weight(FontWeight::SEMIBOLD))
+                            .child(icon("terminal", size::ICON_SM, t.signature))
                             .child("Qterm"),
                     ),
             )
@@ -161,15 +167,15 @@ impl Workbench {
                             },
                             t,
                         ))
-                        .w(px(32.))
-                        .h(px(29.))
-                        .rounded(px(6.))
+                        .w(px(server_width))
+                        .h(px(size::TAB))
+                        .rounded(px(radius::MD))
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(icon(
                             "history",
-                            14.,
+                            size::ICON_SM,
                             if log_enabled { t.icon } else { t.text_disabled },
                         ))
                         .when(log_enabled, |d| {
@@ -186,21 +192,23 @@ impl Workbench {
                     .aria_label(format!("服务环境 · {server}"))
                     .tooltip(tip(format!("{status} · {server}"), t))
                     .w(px(server_width))
-                    .h(px(29.))
-                    .rounded(px(6.))
+                    .h(px(size::TAB))
+                    .rounded(px(radius::MD))
+                    .border_1()
+                    .border_color(if self.env.remote.is_some() {
+                        rgb(t.group_heading_border()).into()
+                    } else {
+                        transparent_black()
+                    })
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .px(px(6.))
-                    .gap(px(5.))
-                    .text_size(px(11.))
-                    .text_color(rgb(t.muted))
                     .when(self.env.remote.is_some(), |d| d.bg(rgb(t.accent_bg)))
                     .hover(move |s| s.bg(rgb(t.hover)))
                     .child(icon(
                         "server",
-                        14.,
+                        size::ICON_SM,
                         if self.env.remote.is_some() {
                             t.accent
                         } else {
@@ -221,13 +229,15 @@ impl Workbench {
             .flex_col()
             .items_center()
             .flex_shrink_0()
-            .w(px(66.))
-            .gap(px(4.))
-            .py(px(8.))
+            .w(px(size::RAIL_WIDTH))
+            .gap(px(space::XS))
+            .py(px(space::MD))
             .bg(rgb(t.chrome))
             .border_l_1()
             .border_color(rgb(t.subtle));
-        let item_height = ((height - 86.) / 9.).clamp(40., 54.);
+        // Keep rail buttons at a steady compact height across normal window
+        // sizes; only compress when the viewport gets very short.
+        let item_height = ((height - 84.) / 9.).clamp(size::RAIL_ITEM_MIN, size::RAIL_ITEM_MAX);
         for (id, icon_name, label) in [
             ("connect", "computer", "连接管理"),
             ("key", "key", "凭证管理"),
@@ -273,12 +283,12 @@ impl Workbench {
                     .when(active, |d| d.bg(rgb(t.accent_bg)))
                     .flex()
                     .flex_col()
-                    .gap(px(5.))
+                    .gap(px(space::XS))
                     .items_center()
                     .justify_center()
-                    .w(px(54.))
+                    .w(px(size::RAIL_ITEM_WIDTH))
                     .h(px(item_height))
-                    .rounded(px(9.))
+                    .rounded(px(radius::LG))
                     .when(!locked, |d| {
                         d.cursor_pointer().hover(move |s| {
                             if active {
@@ -288,15 +298,9 @@ impl Workbench {
                             }
                         })
                     })
-                    .text_size(px(9.))
-                    .line_height(px(11.))
-                    .font_weight(if active {
-                        FontWeight::MEDIUM
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .typo(Type::MICRO)
                     .text_color(rgb(button_color))
-                    .child(icon(icon_name, 19., icon_color))
+                    .child(icon(icon_name, size::ICON_LG, icon_color))
                     .child(label)
                     .when(!locked, |d| {
                         d.on_click(cx.listener(move |v, _, _, cx| match id {
@@ -369,9 +373,9 @@ impl Workbench {
             .bg(rgb(t.canvas))
             .child(
                 div()
-                    .w(px(420.))
+                    .w(px(400.))
                     .max_w(relative(0.92))
-                    .rounded(px(13.))
+                    .rounded(px(radius::XL))
                     .bg(t.floating_bg())
                     .border_1()
                     .border_color(t.floating_border())
@@ -380,48 +384,46 @@ impl Workbench {
                     .flex_col()
                     .child(
                         div()
-                            .px_5()
-                            .pt_4()
-                            .pb_3()
+                            .px(px(space::XL))
+                            .py(px(space::LG))
                             .border_b_1()
-                            .border_color(rgb(t.border))
+                            .border_color(rgb(t.subtle))
                             .flex()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(space::XXS))
                             .child(
                                 div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .typo(Type::TITLE)
                                     .text_color(rgb(t.text_strong))
                                     .child(title),
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .typo(Type::BODY_SM)
                                     .text_color(rgb(t.dim))
                                     .child(subtitle),
                             ),
                     )
                     .child(
                         div()
-                            .p_5()
+                            .p(px(space::XL))
                             .flex()
                             .flex_col()
-                            .gap_4()
+                            .gap(px(space::LG))
                             .child(
                                 div()
-                                    .p_3()
-                                    .rounded(px(8.))
+                                    .p(px(space::LG))
+                                    .rounded(px(radius::LG))
                                     .bg(rgb(t.panel_bg()))
                                     .border_1()
-                                    .border_color(rgb(t.border))
+                                    .border_color(rgb(t.subtle))
                                     .flex()
                                     .items_center()
-                                    .gap_3()
+                                    .gap(px(space::LG))
                                     .child(
                                         div()
-                                            .size(px(36.))
-                                            .rounded(px(8.))
+                                            .size(px(34.))
+                                            .rounded(px(radius::MD))
                                             .bg(rgb(t.accent_bg))
                                             .border_1()
                                             .border_color(rgb(t.group_heading_border()))
@@ -429,24 +431,23 @@ impl Workbench {
                                             .items_center()
                                             .justify_center()
                                             .flex_shrink_0()
-                                            .child(icon("lock", 17., t.accent)),
+                                            .child(icon("lock", size::ICON_MD, t.accent)),
                                     )
                                     .child(
                                         div()
                                             .flex()
                                             .flex_col()
-                                            .gap(px(3.))
+                                            .gap(px(space::XXS))
                                             .min_w_0()
                                             .child(
                                                 div()
-                                                    .text_size(px(11.5))
-                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .typo(Type::BODY_STRONG)
                                                     .text_color(rgb(t.text_strong))
                                                     .child(self.server_status()),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(9.5))
+                                                    .typo(Type::CAPTION)
                                                     .text_color(rgb(t.muted))
                                                     .child("顶部工作区与窗口控制仍可使用；终端和文件会话继续在后台运行。"),
                                             ),

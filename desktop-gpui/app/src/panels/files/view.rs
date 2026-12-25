@@ -409,11 +409,6 @@ impl Workbench {
                                                         .flex_1()
                                                         .min_w_0()
                                                         .truncate()
-                                                        .font_weight(if is_selected {
-                                                            FontWeight::MEDIUM
-                                                        } else {
-                                                            FontWeight::NORMAL
-                                                        })
                                                         .child(entry.name.clone()),
                                                 )
                                                 .when(entry.is_symlink, |d| {
@@ -425,7 +420,7 @@ impl Workbench {
                                                             .bg(rgb(t.raised))
                                                             .border_1()
                                                             .border_color(rgb(t.border))
-                                                            .text_size(px(8.))
+                                                            .text_size(px(9.))
                                                             .text_color(rgb(secondary_fg))
                                                             .child("链接"),
                                                     )
@@ -524,7 +519,7 @@ impl Workbench {
                 .bg(rgb(t.block_header_bg))
                 .border_t_1()
                 .border_color(rgb(t.subtle))
-                .text_size(px(9.5))
+                .text_size(px(10.))
                 .text_color(rgb(t.dim))
                 .child(summary),
         )

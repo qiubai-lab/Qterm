@@ -1,4 +1,5 @@
 use crate::{
+    design::{Type, Typography, radius, size, space},
     ui::tool,
     workbench::Workbench,
     workspace::model::{self, Action},
@@ -54,7 +55,8 @@ impl Workbench {
                             .flex_basis(relative(*ratio as f32))
                             .child(a),
                     )
-                    .child(
+                    .child({
+                        let dragging_this = self.divider.as_ref().is_some_and(|d| d.id == *id);
                         div()
                             .id(SharedString::from(format!("divider-{id}")))
                             .flex_shrink_0()
@@ -63,7 +65,14 @@ impl Workbench {
                             .justify_center()
                             .when(horizontal, |d| d.w(px(5.)).h_full().cursor_col_resize())
                             .when(!horizontal, |d| d.h(px(5.)).w_full().cursor_row_resize())
+                            .when(dragging_this, |d| d.bg(rgb(t.accent_bg)))
                             .hover(move |s| s.bg(rgb(t.accent_bg)))
+                            .child(
+                                div()
+                                    .when(horizontal, |d| d.w(px(1.)).h_full())
+                                    .when(!horizontal, |d| d.h(px(1.)).w_full())
+                                    .bg(rgb(if dragging_this { t.accent } else { t.subtle })),
+                            )
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {
@@ -78,8 +87,8 @@ impl Workbench {
                                     }
                                     cx.stop_propagation();
                                 }),
-                            ),
-                    )
+                            )
+                    })
                     .child(
                         div()
                             .min_h_0()
@@ -169,9 +178,9 @@ impl Render for Workbench {
             .size_full()
             .overflow_hidden()
             .bg(rgb(t.canvas))
+            .font(crate::theme::ui_font())
             .text_color(rgb(t.text))
-            .text_size(px(13.))
-            .line_height(px(19.))
+            .typo(Type::BODY)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|v, e, w, cx| v.key(e, w, cx)))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
@@ -232,7 +241,7 @@ impl Render for Workbench {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .p(px(5.))
+                .p(px(size::STAGE_GUTTER))
                 .child(layout)
                 .into_any_element()
         };
@@ -251,20 +260,28 @@ impl Render for Workbench {
             root = root.child(
                 div()
                     .absolute()
-                    .bottom_3()
-                    .left_3()
-                    .right(px(74.))
+                    .bottom(px(space::LG))
+                    .left(px(space::LG))
+                    .right(px(size::RAIL_WIDTH + space::LG))
+                    .min_h(px(size::NOTICE_HEIGHT))
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .px_3()
-                    .py_2()
-                    .bg(rgb(t.raised))
+                    .gap(px(space::LG))
+                    .px(px(space::LG))
+                    .py(px(space::SM))
+                    .bg(t.floating_bg())
                     .border_1()
-                    .border_color(rgb(t.border))
-                    .rounded_md()
-                    .shadow_md()
-                    .child(div().flex_1().text_color(rgb(t.text)).child(text.clone()))
+                    .border_color(t.floating_border())
+                    .rounded(px(radius::LG))
+                    .shadow(t.tooltip_shadow())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .typo(Type::BODY)
+                            .text_color(rgb(t.text_strong))
+                            .child(text.clone()),
+                    )
                     .when(
                         self.env.queue.as_ref().is_some_and(|q| q.error.is_some()),
                         |d| {

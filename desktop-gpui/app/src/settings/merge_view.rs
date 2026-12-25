@@ -56,7 +56,7 @@ impl Workbench {
                     .gap(px(1.))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(px(13.))
                             .line_height(px(17.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_strong))
@@ -66,7 +66,7 @@ impl Workbench {
                         col.child(
                             div()
                                 .text_size(px(10.))
-                                .line_height(px(13.5))
+                                .line_height(px(14.))
                                 .text_color(rgb(t.muted))
                                 .child(sub),
                         )
@@ -102,7 +102,7 @@ impl Workbench {
             .h(px(452.))
             .max_h(relative(0.88))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(10.))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -118,7 +118,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(t.scrim_bg())
             .occlude()
             .child(panel.with_animation(
                 "merge-wizard-in",
@@ -188,7 +188,7 @@ impl Workbench {
                             } else {
                                 div()
                                     .font_family(mono())
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(if active { t.accent } else { t.dim }))
                                     .child((i + 1).to_string())
@@ -198,11 +198,8 @@ impl Workbench {
                     .child(
                         div()
                             .text_size(px(11.))
-                            .font_weight(if active {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
+                            .line_height(px(14.))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(if active || complete {
                                 t.text_strong
                             } else {
@@ -233,7 +230,7 @@ impl Workbench {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .line_height(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_strong))
@@ -245,7 +242,7 @@ impl Workbench {
                             .py(px(1.5))
                             .rounded_full()
                             .bg(rgb(t.raised))
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.muted))
                             .child("保留现有数据"),
                     ),
@@ -259,7 +256,7 @@ impl Workbench {
                     .border_1()
                     .border_color(rgb(t.border))
                     .font_family(mono())
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .text_color(rgb(t.muted))
                     .truncate()
                     .child(w.target.clone()),
@@ -295,7 +292,7 @@ impl Workbench {
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .line_height(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
@@ -303,7 +300,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .line_height(px(13.))
                                     .text_color(rgb(t.dim))
                                     .child("选择包含 data 目录的 Qterm 配置根或备份目录"),
@@ -337,7 +334,7 @@ impl Workbench {
                     .border_1()
                     .border_color(rgb(t.border))
                     .font_family(mono())
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .text_color(rgb(if source_path.is_empty() {
                         t.dim
                     } else {
@@ -441,7 +438,7 @@ impl Workbench {
                     .gap(px(4.))
                     .child(
                         div()
-                            .text_size(px(14.5))
+                            .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_strong))
                             .child("配置已合并"),
@@ -623,7 +620,7 @@ impl Workbench {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .text_color(rgb(status_color))
                     .truncate()
                     .child(status_text),

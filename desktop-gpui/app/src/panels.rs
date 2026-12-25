@@ -330,12 +330,9 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(10.5))
-                    .font_weight(if active {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .text_size(px(crate::design::Type::BODY_SM.size))
+                    .line_height(px(crate::design::Type::BODY_SM.line))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(if active { t.selection_marker } else { t.muted }))
                     .cursor_pointer()
                     .on_click(
@@ -371,6 +368,7 @@ impl Workbench {
         let static_ring = active && !self.focus_ring.is_animating();
         let mut body = div()
             .id(SharedString::from(format!("panel-{id}")))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -391,17 +389,28 @@ impl Workbench {
                 cx.listener(move |v, _, _, cx| v.change(Action::Focus(focus.clone()), cx)),
             )
             .child(head);
-        if let Some(err) = &state.error {
-            let clear = id.to_owned();
-            body = body.child(
+        let error_banner =
+            state.error.as_ref().map(|err| {
+                let clear = id.to_owned();
                 div()
+                    .absolute()
+                    .bottom(px(crate::design::space::MD))
+                    .left(px(crate::design::space::MD))
+                    .right(px(crate::design::space::MD))
                     .flex()
                     .items_center()
-                    .px_2()
-                    .bg(rgb(t.raised))
+                    .gap(px(crate::design::space::MD))
+                    .px(px(crate::design::space::MD))
+                    .py(px(crate::design::space::XS))
+                    .rounded(px(crate::design::radius::MD))
+                    .bg(t.floating_bg())
+                    .border_1()
+                    .border_color(rgb(t.danger))
+                    .shadow(t.tooltip_shadow())
                     .text_color(rgb(t.danger))
-                    .text_size(px(12.))
-                    .child(div().flex_1().min_w_0().child(err.clone()))
+                    .text_size(px(crate::design::Type::BODY_SM.size))
+                    .line_height(px(crate::design::Type::BODY_SM.line))
+                    .child(div().flex_1().min_w_0().truncate().child(err.clone()))
                     .child(tool(format!("clear-{id}"), "close", "", t, false).on_click(
                         cx.listener(move |v, _, _, cx| {
                             if let Some(t) = v.env.tools.get_mut(&clear) {
@@ -409,12 +418,12 @@ impl Workbench {
                                 cx.notify()
                             }
                         }),
-                    )),
-            );
-        }
+                    ))
+            });
         if phase != Phase::Ready {
             return body
                 .child(self.phase_view(id, phase, cx))
+                .when_some(error_banner, |d, banner| d.child(banner))
                 .into_any_element();
         }
         if matches!(node, LayoutNode::Files { .. }) && self.env.remote.is_some() {
@@ -435,7 +444,9 @@ impl Workbench {
                 if state.files.draft.error.is_none() {
                     body = body.child(div().p_3().child("正在读取服务端草稿"))
                 }
-                return body.into_any_element();
+                return body
+                    .when_some(error_banner, |d, banner| d.child(banner))
+                    .into_any_element();
             }
         }
         body.child(match node {
@@ -444,6 +455,7 @@ impl Workbench {
             LayoutNode::Network { profile_id, .. } => self.network_view(id, profile_id, cx),
             _ => div().into_any_element(),
         })
+        .when_some(error_banner, |d, banner| d.child(banner))
         .into_any_element()
     }
 }

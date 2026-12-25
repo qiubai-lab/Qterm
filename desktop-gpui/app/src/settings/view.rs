@@ -81,7 +81,7 @@ impl Workbench {
                         )
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(t.text_strong))
                                 .child(d.title.clone()),
@@ -155,7 +155,7 @@ impl Workbench {
             .h(px(452.))
             .max_h(relative(0.90))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(10.))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -169,7 +169,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(t.scrim_bg())
             .occlude()
             .child(panel.with_animation(
                 "settings-dialog-in",
@@ -222,7 +222,7 @@ impl Workbench {
                         .px(px(8.))
                         .flex()
                         .items_center()
-                        .text_size(px(9.5))
+                        .text_size(px(10.))
                         .line_height(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.dim))
@@ -284,13 +284,9 @@ impl Workbench {
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
-                                    .line_height(px(14.5))
-                                    .font_weight(if selected {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::MEDIUM
-                                    })
+                                    .text_size(px(12.))
+                                    .line_height(px(16.))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .truncate()
                                     .child(label)
                                     .with_spring(
@@ -307,7 +303,7 @@ impl Workbench {
                             )
                             .child(
                                 div()
-                                    .text_size(px(9.5))
+                                    .text_size(px(10.))
                                     .line_height(px(12.))
                                     .text_color(rgb(t.dim))
                                     .truncate()
@@ -353,13 +349,13 @@ impl Workbench {
                     .child(
                         div()
                             .font_family(mono())
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.dim))
                             .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
                     )
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .text_color(rgb(t.dim))
                             .child("GPUI"),
                     ),
@@ -416,7 +412,7 @@ impl Workbench {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(12.))
                             .line_height(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_strong))
@@ -481,7 +477,7 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .gap(px(5.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(rgb(if on { t.accent } else { t.muted }))
                             .child(icon("eye", 12., if on { t.accent } else { t.icon }))
                             .child("高对比度")
@@ -626,7 +622,7 @@ impl Workbench {
                         ))
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.))
                                 .text_color(rgb(if is_error { t.danger } else { t.accent }))
                                 .truncate()
                                 .child(msg),

@@ -93,7 +93,7 @@ impl Workbench {
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(if muted { t.muted } else { t.text_strong }))
                                     .child(title),
@@ -115,7 +115,7 @@ impl Workbench {
                     .child(
                         div()
                             .text_size(px(10.))
-                            .line_height(px(14.5))
+                            .line_height(px(14.))
                             .text_color(rgb(t.muted))
                             .child(subtitle),
                     ),
@@ -191,6 +191,7 @@ impl Workbench {
             .justify_center()
             .cursor_text()
             .font_family(mono())
+            .font_features(crate::theme::tabular_figures())
             .text_size(px(11.))
             .text_color(rgb(t.text_strong))
             .child(content)
@@ -285,7 +286,7 @@ impl Workbench {
             .flex()
             .items_center()
             .font_family(mono())
-            .text_size(px(10.5))
+            .text_size(px(11.))
             .text_color(rgb(if editable { t.text_strong } else { t.muted }))
             .when(editable, |d| {
                 d.cursor_text().on_mouse_down(

@@ -123,24 +123,35 @@ impl Theme {
         }
         match self.kind() {
             AppTheme::Cyberpunk => vec![
-                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0xfcee0a2a)))
-                    .blur_radius(px(14.))
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0xfcee0a26)))
+                    .blur_radius(px(10.))
                     .spread_radius(px(0.)),
-                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0xfcee0a33)))
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0xfcee0a38)))
                     .spread_radius(px(1.))
                     .inset(),
             ],
             AppTheme::Dark => vec![
-                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf20))).blur_radius(px(14.)),
-                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf1f)))
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf18))).blur_radius(px(10.)),
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf22)))
                     .spread_radius(px(1.))
                     .inset(),
             ],
             AppTheme::Light => vec![
-                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x1378652e)))
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x13786526)))
                     .spread_radius(px(1.))
                     .inset(),
             ],
+        }
+    }
+
+    pub fn scrim_bg(&self) -> Rgba {
+        if self.high_contrast {
+            return rgba(0x000000cc);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0x020408b0),
+            AppTheme::Dark => rgba(0x0203049c),
+            AppTheme::Light => rgba(0x141b1848),
         }
     }
 
@@ -150,19 +161,19 @@ impl Theme {
         }
         match self.kind() {
             AppTheme::Cyberpunk => linear_gradient(
-                145.,
-                linear_color_stop(rgba(0x1c232ef7), 0.),
-                linear_color_stop(rgba(0x0c1017f5), 1.),
+                160.,
+                linear_color_stop(rgba(0x18202bf7), 0.),
+                linear_color_stop(rgba(0x0b0f16f7), 1.),
             ),
             AppTheme::Dark => linear_gradient(
-                145.,
-                linear_color_stop(rgba(0x22252af2), 0.),
-                linear_color_stop(rgba(0x131519f0), 1.),
+                160.,
+                linear_color_stop(rgba(0x1f2227f5), 0.),
+                linear_color_stop(rgba(0x131519f5), 1.),
             ),
             AppTheme::Light => linear_gradient(
-                145.,
-                linear_color_stop(rgba(0xfffffff5), 0.),
-                linear_color_stop(rgba(0xf5f8f6f0), 1.),
+                160.,
+                linear_color_stop(rgba(0xfffffff8), 0.),
+                linear_color_stop(rgba(0xf6f9f7f5), 1.),
             ),
         }
     }
@@ -172,9 +183,9 @@ impl Theme {
             return with_alpha(self.border, 0xff);
         }
         match self.kind() {
-            AppTheme::Cyberpunk => rgba(0x00ddeb66),
-            AppTheme::Dark => rgba(0xffffff2c),
-            AppTheme::Light => rgba(0x84948d6b),
+            AppTheme::Cyberpunk => rgba(0x00ddeb5c),
+            AppTheme::Dark => rgba(0xffffff24),
+            AppTheme::Light => rgba(0x76878052),
         }
     }
 
@@ -184,16 +195,39 @@ impl Theme {
         }
         match self.kind() {
             AppTheme::Cyberpunk => vec![
-                BoxShadow::new(px(0.), px(22.), Hsla::from(rgba(0x000000cc))).blur_radius(px(64.)),
-                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00ddeb24))).inset(),
+                BoxShadow::new(px(0.), px(16.), Hsla::from(rgba(0x000000c4))).blur_radius(px(40.)),
+                BoxShadow::new(px(0.), px(4.), Hsla::from(rgba(0x0000007a))).blur_radius(px(12.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00ddeb26))).inset(),
             ],
             AppTheme::Dark => vec![
-                BoxShadow::new(px(0.), px(22.), Hsla::from(rgba(0x000000bf))).blur_radius(px(64.)),
-                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff18))).inset(),
+                BoxShadow::new(px(0.), px(16.), Hsla::from(rgba(0x000000b5))).blur_radius(px(40.)),
+                BoxShadow::new(px(0.), px(4.), Hsla::from(rgba(0x00000070))).blur_radius(px(12.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff1a))).inset(),
             ],
             AppTheme::Light => vec![
-                BoxShadow::new(px(0.), px(18.), Hsla::from(rgba(0x25322e42))).blur_radius(px(48.)),
-                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffffe8))).inset(),
+                BoxShadow::new(px(0.), px(14.), Hsla::from(rgba(0x1b26222e))).blur_radius(px(32.)),
+                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x1b26221c))).blur_radius(px(8.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xfffffff0))).inset(),
+            ],
+        }
+    }
+
+    pub fn tooltip_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => vec![
+                BoxShadow::new(px(0.), px(6.), Hsla::from(rgba(0x000000aa))).blur_radius(px(16.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00ddeb22))).inset(),
+            ],
+            AppTheme::Dark => vec![
+                BoxShadow::new(px(0.), px(6.), Hsla::from(rgba(0x00000099))).blur_radius(px(16.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff14))).inset(),
+            ],
+            AppTheme::Light => vec![
+                BoxShadow::new(px(0.), px(5.), Hsla::from(rgba(0x1b262224))).blur_radius(px(14.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xfffffff0))).inset(),
             ],
         }
     }
@@ -285,7 +319,13 @@ mod tests {
             assert_ne!(t.panel_bg(), 0);
             assert_ne!(t.control_bg(), 0);
             assert!(!t.floating_shadow().is_empty());
+            assert!(!t.tooltip_shadow().is_empty());
             assert!(!t.block_active_shadow().is_empty());
+            assert!(t.scrim_bg().a > 0.);
+            let hc = t.contrasting(t.contrast_palette());
+            assert!(hc.floating_shadow().is_empty());
+            assert!(hc.tooltip_shadow().is_empty());
+            assert!(hc.block_active_shadow().is_empty());
         }
     }
 }

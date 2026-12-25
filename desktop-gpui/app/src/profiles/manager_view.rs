@@ -52,7 +52,7 @@ impl Workbench {
                     } else {
                         t.border
                     }))
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if unlocked { t.accent } else { t.muted }))
                     .hover(move |s| s.bg(rgb(t.hover)))
                     .child(div().size(px(5.)).rounded_full().bg(rgb(if unlocked {
@@ -81,7 +81,7 @@ impl Workbench {
                     .bg(rgb(t.panel_bg()))
                     .border_1()
                     .border_color(rgb(t.border))
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(if remote { t.text_disabled } else { t.text }))
                     .when(!remote, |d| {
                         d.cursor_pointer()
@@ -124,7 +124,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(15.))
+                                    .text_size(px(14.))
                                     .line_height(px(19.))
                                     .text_color(rgb(t.text_strong))
                                     .child("连接管理"),
@@ -161,7 +161,7 @@ impl Workbench {
             .h(px(548.))
             .max_h(relative(0.88))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(10.))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -182,7 +182,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(t.scrim_bg())
             .occlude()
             .child(panel.with_animation(
                 "connections-in",
@@ -279,7 +279,7 @@ impl Workbench {
                                 .bg(rgb(t.warning_bg))
                                 .border_1()
                                 .border_color(rgb(t.warning))
-                                .text_size(px(7.5))
+                                .text_size(px(9.))
                                 .line_height(px(10.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(t.warning))

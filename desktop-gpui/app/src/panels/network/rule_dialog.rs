@@ -108,7 +108,7 @@ impl Workbench {
                         .gap(px(1.))
                         .child(
                             div()
-                                .text_size(px(8.))
+                                .text_size(px(9.))
                                 .text_color(rgb(t.dim))
                                 .truncate()
                                 .child(label),
@@ -116,7 +116,7 @@ impl Workbench {
                         .child(
                             div()
                                 .font_family(mono())
-                                .text_size(px(8.5))
+                                .text_size(px(9.))
                                 .text_color(rgb(t.muted))
                                 .truncate()
                                 .child(val),
@@ -154,7 +154,7 @@ impl Workbench {
                     )
                     .child(
                         div()
-                            .text_size(px(8.5))
+                            .text_size(px(9.))
                             .text_color(rgb(t.dim))
                             .child(if editing {
                                 "规则类型不可修改"
@@ -299,8 +299,8 @@ impl Workbench {
                 } else {
                     t.group_heading_border()
                 }))
-                .text_size(px(9.5))
-                .line_height(px(14.5))
+                .text_size(px(10.))
+                .line_height(px(14.))
                 .text_color(rgb(if draft.exposed { t.warning } else { t.muted }))
                 .child(exposure_note),
         );
@@ -323,7 +323,7 @@ impl Workbench {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .text_color(rgb(t.danger))
                     .truncate()
                     .child(err.unwrap_or_default()),

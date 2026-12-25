@@ -58,7 +58,7 @@ impl Render for ProfileDrag {
             .child(
                 div()
                     .font_family(crate::theme::mono())
-                    .text_size(px(8.))
+                    .text_size(px(9.))
                     .line_height(px(11.))
                     .text_color(rgb(t.muted))
                     .truncate()

@@ -23,7 +23,7 @@ impl Workbench {
             .child(icon("git", 28., t.accent))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(t.muted))
                     .child("选择工作区仓库"),
@@ -32,7 +32,7 @@ impl Workbench {
                 div()
                     .max_w(px(300.))
                     .text_center()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .line_height(px(15.))
                     .text_color(rgb(t.dim))
                     .child("Git Block 一次管理一个本机或 SSH 工作区仓库。"),
@@ -129,7 +129,7 @@ impl Workbench {
                     }))
                     .max_w(relative(0.38))
                     .truncate()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(t.accent))
                     .child(format!(
@@ -151,7 +151,7 @@ impl Workbench {
                     )
                     .h(px(23.))
                     .px(px(8.))
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .on_click(cx.listener(move |v, _, _, cx| v.git_primary(quick.clone(), cx))),
                 )
             })
@@ -233,11 +233,9 @@ impl Workbench {
                     .justify_center()
                     .gap(px(5.))
                     .text_size(px(10.))
-                    .font_weight(if active {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .line_height(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .font_features(crate::theme::tabular_figures())
                     .text_color(rgb(if active { t.text_strong } else { t.muted }))
                     .child(icon(
                         name,

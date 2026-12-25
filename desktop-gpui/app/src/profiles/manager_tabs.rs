@@ -54,7 +54,7 @@ impl Workbench {
             .gap(px(4.))
             .child(
                 div()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(t.muted))
                     .child("分组"),
@@ -107,7 +107,7 @@ impl Workbench {
             .gap(px(4.))
             .child(
                 div()
-                    .text_size(px(9.5))
+                    .text_size(px(10.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(t.muted))
                     .child("认证方式"),
@@ -153,7 +153,7 @@ impl Workbench {
                             .bg(rgb(t.panel_bg()))
                             .border_1()
                             .border_color(rgb(t.subtle))
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .line_height(px(16.))
                             .text_color(rgb(t.muted))
                             .child(format!(
@@ -174,7 +174,7 @@ impl Workbench {
                                     .gap(px(4.))
                                     .child(
                                         div()
-                                            .text_size(px(9.5))
+                                            .text_size(px(10.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(t.muted))
                                             .child("引用凭证"),
@@ -259,7 +259,7 @@ impl Workbench {
                         .child(
                             div()
                                 .text_size(px(10.))
-                                .line_height(px(15.5))
+                                .line_height(px(16.))
                                 .text_color(rgb(t.muted))
                                 .child("应用只请求 Agent 完成签名，不读取、不扫描也不保存私钥。"),
                         ),
@@ -286,7 +286,7 @@ impl Workbench {
                         .child(
                             div()
                                 .text_size(px(10.))
-                                .line_height(px(15.5))
+                                .line_height(px(16.))
                                 .text_color(rgb(t.muted))
                                 .child("连接前选择一次性密码、凭证库凭证或 SSH Agent，本次选择不会保存。"),
                         ),

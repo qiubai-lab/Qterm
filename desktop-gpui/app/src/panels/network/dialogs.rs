@@ -226,14 +226,14 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_family(mono())
-                                    .text_size(px(7.5))
+                                    .text_size(px(9.))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(rgb(t.dim))
                                     .child(badge_text),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text_strong))
                                     .child(title),
@@ -243,7 +243,7 @@ impl Workbench {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
-                                    .text_size(px(8.5))
+                                    .text_size(px(9.))
                                     .text_color(rgb(t.muted))
                                     .child(
                                         div()
@@ -352,8 +352,8 @@ impl Workbench {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(9.5))
-                            .line_height(px(14.5))
+                            .text_size(px(10.))
+                            .line_height(px(14.))
                             .text_color(rgb(t.muted))
                             .child(desc),
                     ),
@@ -369,7 +369,7 @@ impl Workbench {
                     .gap(px(5.))
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(10.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.dim))
                             .child(label),
@@ -392,7 +392,7 @@ impl Workbench {
                                     .flex()
                                     .items_center()
                                     .font_family(mono())
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.))
                                     .text_color(rgb(t.text_strong))
                                     .truncate()
                                     .child(value),
@@ -553,7 +553,7 @@ impl Workbench {
                     .bg(rgb(t.warning_bg))
                     .border_1()
                     .border_color(rgb(t.warning))
-                    .text_size(px(8.5))
+                    .text_size(px(9.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(t.warning))
                     .child(tag),
@@ -573,7 +573,7 @@ impl Workbench {
             .w(px(width))
             .max_w(relative(0.92))
             .overflow_hidden()
-            .rounded(px(13.))
+            .rounded(px(10.))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -597,7 +597,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(15.))
+                                    .text_size(px(14.))
                                     .text_color(rgb(t.text_strong))
                                     .truncate()
                                     .child(title.to_owned()),
@@ -621,7 +621,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x020304b8))
+            .bg(self.theme().scrim_bg())
             .occlude()
             .child(panel.with_animation(
                 id,
