@@ -221,6 +221,7 @@ async fn sftp(e: Endpoint) {
             path: remote.path,
             destination: dest.clone(),
             directory: false,
+            overwrite: false,
         },
     )
     .await;

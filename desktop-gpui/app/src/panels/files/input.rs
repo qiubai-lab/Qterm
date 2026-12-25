@@ -7,7 +7,7 @@ use crate::{
     workspace::model::Action,
 };
 use gpui::{prelude::*, *};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target {
@@ -62,7 +62,9 @@ impl Workbench {
             Target::Search => "搜索文件内容",
         };
         let mut field = Field::new(label, value, false);
-        field.anchor = 0;
+        if target != Target::Path {
+            field.anchor = 0;
+        }
         state.files.input = Some(Input { target, field });
         cx.notify();
     }
@@ -165,6 +167,8 @@ impl Workbench {
         let entity = cx.weak_entity();
         let hit = Rc::new(RefCell::new(None));
         let measured = hit.clone();
+        let caret_rect = Rc::new(RefCell::new(None::<Bounds<Pixels>>));
+        let measured_caret = caret_rect.clone();
         let line = canvas(
             move |bounds, w, cx| {
                 let run = w.text_style().to_run(value.len());
@@ -175,15 +179,16 @@ impl Workbench {
                 let x = bounds.left() - (caret + px(3.) - bounds.size.width).max(px(0.));
                 let rect = Bounds::new(
                     point(x + caret, bounds.top()),
-                    size(px(1.), bounds.size.height),
+                    size(px(1.5), bounds.size.height),
                 );
                 if active {
                     let _ = entity.update(cx, |view, _| view.caret = Some(rect));
                 }
                 *measured.borrow_mut() = Some((x, line.clone()));
-                (line, x, rect)
+                *measured_caret.borrow_mut() = Some(rect);
+                (line, x)
             },
-            move |bounds, (line, x, caret), w, cx| {
+            move |bounds, (line, x), w, cx| {
                 w.with_content_mask(Some(ContentMask { bounds }), |w| {
                     if !range.is_empty() {
                         let selection = Bounds::from_corners(
@@ -200,14 +205,44 @@ impl Workbench {
                         w,
                         cx,
                     );
-                    if active {
-                        w.paint_quad(fill(caret, rgb(t.cursor)))
-                    }
                 });
             },
         )
         .w_full()
         .h(px(line_h));
+        let reduced_motion = cx.reduce_motion();
+        let caret_overlay = active.then(|| {
+            let caret_color = t.file_active_marker;
+            let blink_id = SharedString::from(format!(
+                "file-input-caret-{id}-{}-{}",
+                field.cursor,
+                field.value().len()
+            ));
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, w, _| {
+                            if let Some(rect) = *caret_rect.borrow() {
+                                w.with_content_mask(Some(ContentMask { bounds }), |w| {
+                                    w.paint_quad(fill(rect, rgb(caret_color)));
+                                });
+                            }
+                        },
+                    )
+                    .size_full(),
+                )
+                .with_animation(
+                    blink_id,
+                    Animation::new(Duration::from_millis(1060)).repeat(),
+                    move |el, delta| {
+                        let visible = reduced_motion || delta < 0.54;
+                        el.opacity(if visible { 1.0 } else { 0.0 })
+                    },
+                )
+        });
         let block = id.to_owned();
         let button_key = id.to_owned();
         let mut bar = div()
@@ -239,6 +274,7 @@ impl Workbench {
                     .role(Role::TextInput)
                     .aria_label(field.label.clone())
                     .aria_value(field.value().to_owned())
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -251,6 +287,7 @@ impl Workbench {
                     .text_size(px(font_px))
                     .line_height(px(line_h))
                     .child(line)
+                    .when_some(caret_overlay, |d, overlay| d.child(overlay))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |v, e: &MouseDownEvent, _, cx| {

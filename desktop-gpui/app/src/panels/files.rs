@@ -3,7 +3,7 @@ mod drafts;
 pub(crate) mod editor;
 mod input;
 mod preview;
-mod transfers;
+pub(crate) mod transfers;
 mod view;
 use super::{Environment, Workbench};
 use crate::{dialogs::Dialog, popover::Popover, workspace::model::Action};
@@ -23,10 +23,20 @@ pub(super) struct RowMeta {
     pub(super) tooltip: gpui::SharedString,
 }
 
+#[derive(Default, Clone)]
+pub(super) struct TransferStats {
+    pub(super) started: Option<std::time::Instant>,
+    pub(super) last_sample: Option<(std::time::Instant, u64)>,
+    pub(super) done: u64,
+    pub(super) total: u64,
+    pub(super) speed_bps: f64,
+}
+
 #[derive(Default)]
 pub struct Files {
     pub draft: drafts::Draft,
     transfer_label: String,
+    pub(super) transfer_stats: TransferStats,
     pub ticket: Option<qterm_runtime::tools::transfers::Ticket>,
     pub listing: Option<Arc<Directory>>,
     pub(super) row_meta: Vec<RowMeta>,
@@ -38,6 +48,8 @@ pub struct Files {
     sort: Option<(browser::Column, bool)>,
     rows: Vec<usize>,
     scroll: gpui::UniformListScrollHandle,
+    pub(crate) scroll_reveal: crate::ui::ScrollReveal,
+    pub(crate) editor_scroll_reveal: crate::ui::ScrollReveal,
     anchor: Option<String>,
     current: Option<String>,
     pub selected: HashSet<String>,
@@ -70,7 +82,23 @@ impl Files {
         self.anchor.hash(&mut h);
         self.forward_paths.len().hash(&mut h);
         self.transfer_label.hash(&mut h);
-        self.ticket.is_some().hash(&mut h);
+        self.ticket.as_ref().map(|t| t.id).hash(&mut h);
+        if let Some(ticket) = &self.ticket {
+            std::mem::discriminant(&ticket.state).hash(&mut h);
+            if let qterm_runtime::tools::transfers::State::Active { done, total } = ticket.state {
+                done.hash(&mut h);
+                total.hash(&mut h);
+            }
+        }
+        self.transfer_stats.done.hash(&mut h);
+        self.transfer_stats.total.hash(&mut h);
+        (self.transfer_stats.speed_bps as u64).hash(&mut h);
+        self.scroll_reveal.visible.hash(&mut h);
+        self.scroll_reveal.fading.hash(&mut h);
+        self.scroll_reveal.fade_seq.hash(&mut h);
+        self.editor_scroll_reveal.visible.hash(&mut h);
+        self.editor_scroll_reveal.fading.hash(&mut h);
+        self.editor_scroll_reveal.fade_seq.hash(&mut h);
         self.image.is_some().hash(&mut h);
         self.draft.loaded.hash(&mut h);
         self.draft.error.hash(&mut h);

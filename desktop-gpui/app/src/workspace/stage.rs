@@ -17,8 +17,8 @@ use qterm_terminal::Frame;
 use std::{sync::Arc, time::Instant};
 use uuid::Uuid;
 
-/// Critically damped silky page-glide spring (~230ms settle, zero text-jitter bounce).
-const STAGE_SPRING: SpringConfig = SpringConfig::new(340.0, 35.0, 1.0);
+/// Critically damped silky page-glide spring (~280ms settle, zero text-jitter bounce).
+const STAGE_SPRING: SpringConfig = SpringConfig::new(240.0, 31.0, 1.0);
 const SETTLE_EPSILON: f32 = 0.002;
 const INCOMING_TRAVEL: f32 = 34.0;
 const OUTGOING_PARALLAX: f32 = 22.0;

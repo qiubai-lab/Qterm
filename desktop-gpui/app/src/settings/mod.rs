@@ -393,6 +393,20 @@ impl Workbench {
         .detach();
     }
 
+    pub(crate) fn apply_settings_typography(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.dialogs.last_mut() else {
+            return;
+        };
+        let Some(ed) = dialog.settings_editor.as_mut() else {
+            return;
+        };
+        let preset = ed.font_preset;
+        crate::theme::set_font_preset(preset);
+        crate::theme::save_font_preset(&self.host.root, preset);
+        ed.set_feedback("已保存字体设置", false);
+        cx.notify();
+    }
+
     pub(crate) fn apply_settings_appearance(&mut self, cx: &mut Context<Self>) {
         let Some(dialog) = self.dialogs.last_mut() else {
             return;

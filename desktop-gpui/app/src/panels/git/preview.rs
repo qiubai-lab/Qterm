@@ -1,16 +1,16 @@
 //! Modal side-by-side Git change preview dialog matching src/git/GitChangePreview.tsx.
 use super::{Resolution, StatusTone, Workbench, present_status};
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, opacity, radius, size, space},
     panels::files::editor::syntax::{self, Language},
     theme::{Theme, mono, tabular_figures},
-    ui::{ButtonTone, action_button, icon, status_badge, tip},
+    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge},
 };
 use gpui::{
-    AnimationExt, AnyElement, Bounds, ContentMask, Context, FontWeight, Hsla, IntoElement,
-    ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder,
-    Pixels, Role, SharedString, StyledText, canvas, div, fill, list, point, prelude::*, px,
-    relative, rgb, size as gpui_size, transparent_black,
+    AnyElement, Bounds, ContentMask, Context, FontWeight, Hsla, IntoElement, ListAlignment,
+    ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels, Role,
+    SharedString, StyledText, canvas, div, fill, list, point, prelude::*, px, relative, rgb,
+    size as gpui_size, transparent_black,
 };
 use qterm_runtime::tools::git::{Diff, Kind};
 use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc};
@@ -442,6 +442,7 @@ impl Workbench {
 
     pub(crate) fn git_preview_dialog_view(
         &self,
+        closing: bool,
         preview: &GitPreviewDialog,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -532,7 +533,7 @@ impl Workbench {
                             .id("git-preview-close")
                             .role(Role::Button)
                             .aria_label("关闭预览")
-                            .tooltip(tip("关闭 (Esc)", t))
+                            .hover_tip("关闭 (Esc)", t)
                             .size(px(size::CONTROL_SM))
                             .flex()
                             .items_center()
@@ -577,7 +578,7 @@ impl Workbench {
                     } else {
                         "展开更改文件"
                     })
-                    .tooltip(tip(format!("更改文件列表 ({total})"), t))
+                    .hover_tip(format!("更改文件列表 ({total})"), t)
                     .size(px(size::CONTROL_SM))
                     .flex_shrink_0()
                     .flex()
@@ -691,7 +692,7 @@ impl Workbench {
                             .id("git-preview-prev")
                             .role(Role::Button)
                             .aria_label("上一个更改")
-                            .tooltip(tip("上一个更改 (←)", t))
+                            .hover_tip("上一个更改 (←)", t)
                             .size(px(size::CONTROL_SM))
                             .flex()
                             .items_center()
@@ -735,7 +736,7 @@ impl Workbench {
                             .id("git-preview-next")
                             .role(Role::Button)
                             .aria_label("下一个更改")
-                            .tooltip(tip("下一个更改 (→)", t))
+                            .hover_tip("下一个更改 (→)", t)
                             .size(px(size::CONTROL_SM))
                             .flex()
                             .items_center()
@@ -1134,30 +1135,45 @@ impl Workbench {
             .child(header)
             .child(toolbar)
             .when_some(conflict_bar, |d, bar| d.child(bar))
-            .child(stage)
-            .with_animation(
-                "git-preview-dialog-enter",
-                gpui::Animation::new(motion::duration(motion::DIALOG, cx.reduce_motion()))
-                    .with_easing(gpui::ease_out_quint()),
-                |el, delta| el.opacity(0.65 + 0.35 * delta),
-            );
+            .child(stage);
 
-        div()
-            .id("git-preview-backdrop")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-            )
-            .child(card)
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        crate::ui::animate_backdrop(
+            div()
+                .id("git-preview-backdrop")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .when(!closing, |el| {
+                    el.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                    )
+                })
+                .child(crate::ui::animate_modal_panel(
+                    card,
+                    if closing {
+                        "git-preview-dialog-exit"
+                    } else {
+                        "git-preview-dialog-enter"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "git-preview-scrim-out"
+            } else {
+                "git-preview-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 }
 
@@ -1302,7 +1318,7 @@ fn render_overview_ruler(
 
     div()
         .id("git-preview-overview-ruler")
-        .tooltip(tip(hint, t))
+        .hover_tip(hint, t)
         .w(px(15.))
         .h_full()
         .flex_shrink_0()

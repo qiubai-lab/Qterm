@@ -53,6 +53,8 @@ impl Workbench {
         self.report_focus(false);
         self.host.credentials.lock(LockReason::Manual);
         self.dialogs.clear();
+        self.lock_password.take();
+        self.lock_error = None;
         self.popover = None;
         self.tab_ui.cancel_edit();
         self.marked.abandon();
@@ -109,6 +111,88 @@ impl Workbench {
         })
         .detach();
     }
+    pub fn lock_screen_accepts_password(&self) -> bool {
+        self.env.locked
+            && self.dialogs.is_empty()
+            && self.popover.is_none()
+            && self
+                .env
+                .remote
+                .as_ref()
+                .is_none_or(|r| r.access == qterm_client::Access::Locked)
+    }
+
+    pub fn submit_lock_unlock(&mut self, cx: &mut Context<Self>) {
+        if !self.lock_screen_accepts_password() {
+            self.unlock(cx);
+            return;
+        }
+        let raw = self.lock_password.take();
+        if raw.is_empty() {
+            self.lock_error = Some("请输入主密码".into());
+            cx.notify();
+            return;
+        }
+        self.lock_error = None;
+        cx.notify();
+        if let Some(client) = self.remote_client() {
+            let password = zeroize::Zeroizing::new(raw);
+            let job = self
+                .host
+                .handle
+                .spawn(async move { client.unlock(password).await });
+            let id = self.env.id;
+            cx.spawn(async move |view, cx| {
+                let result = job.await.unwrap_or(Err(qterm_client::Error::Disconnected));
+                let _ = view.update(cx, |v, cx| {
+                    if v.env.id != id {
+                        return;
+                    }
+                    if let Err(error) = result {
+                        v.lock_error = Some(error.to_string());
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+        let password = SecretText::new(raw);
+        let settings = self.env.settings.security;
+        let id = self.env.id;
+        let host = self.host.clone();
+        let job = self.host.handle.spawn(async move {
+            let schedule = host
+                .credentials
+                .unlock(password, settings)
+                .map_err(credential_error)?;
+            host.schedule_lock(schedule);
+            Ok::<(), String>(())
+        });
+        cx.spawn(async move |view, cx| {
+            let result = job.await.unwrap_or_else(|_| Err("解锁任务中断".into()));
+            let _ = view.update(cx, |v, cx| {
+                if v.env.id != id {
+                    return;
+                }
+                match result {
+                    Ok(()) => {
+                        v.env.locked = false;
+                        v.lock_error = None;
+                        v.last_input = Instant::now();
+                        v.clear_unread();
+                        v.report_focus(true);
+                    }
+                    Err(error) => {
+                        v.lock_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn unlock(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = self.remote_client() {
             self.server_unlock(c, cx);

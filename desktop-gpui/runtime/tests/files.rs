@@ -164,6 +164,7 @@ async fn streaming_tree_upload_and_download_are_cancellable_and_never_clobber() 
         path: remote.join(name).display().to_string(),
         destination: out.path().join("report.dat"),
         directory: false,
+        overwrite: false,
     };
     assert!(matches!(
         execute(&files, download(), true).await,
@@ -182,10 +183,22 @@ async fn streaming_tree_upload_and_download_are_cancellable_and_never_clobber() 
         std::fs::read(out.path().join("report.dat")).unwrap(),
         b"keep"
     );
+    let replace = Plan::Download {
+        path: remote.join(name).display().to_string(),
+        destination: out.path().join("report.dat"),
+        directory: false,
+        overwrite: true,
+    };
+    assert!(matches!(
+        execute(&files, replace, false).await,
+        State::Complete
+    ));
+    assert_eq!(std::fs::read(out.path().join("report.dat")).unwrap(), data);
     let archive = Plan::Download {
         path: remote.display().to_string(),
         destination: out.path().join("files.tar"),
         directory: true,
+        overwrite: false,
     };
     assert!(matches!(
         execute(&files, archive, false).await,

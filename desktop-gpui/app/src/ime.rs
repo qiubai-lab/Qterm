@@ -81,6 +81,9 @@ impl EntityInputHandler for Workbench {
             if let Some(field) = dialog.current_field() {
                 field.insert(text)
             }
+        } else if self.lock_screen_accepts_password() {
+            self.lock_password.insert(text);
+            self.lock_error = None;
         } else if !self.env.locked {
             if self.tab_rename_text(text, cx)
                 || self.network_text(text, cx)
@@ -107,7 +110,7 @@ impl EntityInputHandler for Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.popover.as_ref().is_some_and(|p| p.picker.is_none())
-            || (self.env.locked && self.dialogs.is_empty())
+            || (self.env.locked && self.dialogs.is_empty() && !self.lock_screen_accepts_password())
         {
             return;
         }

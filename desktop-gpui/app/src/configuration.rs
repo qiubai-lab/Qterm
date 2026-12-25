@@ -1,9 +1,9 @@
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     dialogs::Dialog,
     settings::controls::spring_switch,
     theme::{Theme, mono, tabular_figures},
-    ui::{ButtonTone, action_button, badge, icon, status_badge, tip, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, badge, icon, status_badge, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -203,69 +203,76 @@ impl Workbench {
         // 2. Environment & Config Metadata Card
         let path_for_reveal = root_path.clone();
         let path_for_copy = root_display.clone();
-        let config_row =
-            div()
-                .h(px(38.))
-                .px(px(space::LG))
-                .border_b_1()
-                .border_color(rgb(t.subtle))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(space::MD))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(space::MD))
-                        .min_w_0()
-                        .flex_1()
-                        .child(icon("files", size::ICON_SM, t.icon))
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .typo(Type::LABEL)
-                                .text_color(rgb(t.muted))
-                                .child("配置目录"),
-                        )
-                        .child(
-                            div()
-                                .id("about-config-path")
-                                .tooltip(tip(root_display.clone(), t))
-                                .min_w_0()
-                                .flex_1()
-                                .font_family(mono())
-                                .typo(Type::CAPTION)
-                                .text_color(rgb(t.text_strong))
-                                .truncate()
-                                .child(root_display),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(space::XS))
-                        .flex_shrink_0()
-                        .child(
-                            tool("about-copy-path", "copy", "", t, false).on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        path_for_copy.clone(),
-                                    ));
-                                    if let Some(top) = v.dialogs.last_mut() {
-                                        top.error = Some("已复制配置目录路径".into());
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .child(tool("about-open-path", "expand", "", t, false).on_click(
-                            cx.listener(move |_, _, _, cx| {
-                                cx.reveal_path(&path_for_reveal);
-                            }),
+        let config_row = div()
+            .h(px(38.))
+            .px(px(space::LG))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .min_w_0()
+                    .flex_1()
+                    .child(icon("files", size::ICON_SM, t.icon))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .typo(Type::LABEL)
+                            .text_color(rgb(t.muted))
+                            .child("配置目录"),
+                    )
+                    .child(
+                        div()
+                            .id("about-config-path")
+                            .hover_tip(root_display.clone(), t)
+                            .min_w_0()
+                            .flex_1()
+                            .font_family(mono())
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.text_strong))
+                            .truncate()
+                            .child(root_display),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::XS))
+                    .flex_shrink_0()
+                    .child(
+                        tool("about-copy-path", "copy", "", t, false).on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    path_for_copy.clone(),
+                                ));
+                                if let Some(top) = v.dialogs.last_mut() {
+                                    top.error = Some("已复制配置目录路径".into());
+                                }
+                                cx.notify();
+                            },
                         )),
-                );
+                    )
+                    .child(
+                        crate::ui::tool_with_hint(
+                            "about-open-path",
+                            "externalLink",
+                            "",
+                            t,
+                            false,
+                            "在文件管理器中打开",
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.reveal_path(&path_for_reveal);
+                        })),
+                    ),
+            );
 
         let update_row = div()
             .id("about-update-toggle")
@@ -336,7 +343,6 @@ impl Workbench {
             .id("about-repo-link")
             .role(Role::Link)
             .aria_label("打开项目主页 github.com/qiubai-lab/Qterm")
-            .tooltip(tip("在浏览器中打开 https://github.com/qiubai-lab/Qterm", t))
             .cursor_pointer()
             .flex()
             .items_center()
@@ -504,25 +510,42 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        let enter_duration = motion::duration(motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-            )
-            .child(panel.with_animation(
-                "about-dialog-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .when(!closing, |el| {
+                    el.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                    )
+                })
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "about-dialog-out"
+                    } else {
+                        "about-dialog-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "about-scrim-out"
+            } else {
+                "about-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     pub fn guide(&mut self, cx: &mut Context<Self>) {

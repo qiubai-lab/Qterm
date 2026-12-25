@@ -1,6 +1,6 @@
 use crate::{
     popover::Popover,
-    ui::{icon, tip},
+    ui::{HoverTipExt, icon},
     workbench::Workbench,
     workspace::{
         close::closable,
@@ -127,7 +127,7 @@ impl Workbench {
                     .id(SharedString::from(format!("{block}-{name}")))
                     .role(Role::Button)
                     .aria_label(label)
-                    .tooltip(tip(hint, t))
+                    .hover_tip(hint, t)
                     .size(px(23.))
                     .rounded(px(5.))
                     .flex()

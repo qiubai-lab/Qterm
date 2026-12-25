@@ -30,6 +30,7 @@ pub struct Dialog {
     cancel: Option<Callback>,
     pub error: Option<String>,
     pub persistent: bool,
+    pub closing: bool,
     pub close_after_save: bool,
     pub connection_editor: Option<crate::profiles::manager::ConnectionEditor>,
     pub credential_manager: Option<crate::vault::editor::CredentialManager>,
@@ -43,6 +44,8 @@ pub struct Dialog {
     pub git_preview_dialog: Option<crate::panels::git::preview::GitPreviewDialog>,
     pub workspace_origin_dialog: Option<crate::workspace::tabs::OriginPicker>,
     pub access_log_dialog: Option<crate::servers::log::AccessLogDialog>,
+    pub host_info_dialog: Option<crate::picker::HostInfoDialog>,
+    pub upload_confirm_dialog: Option<crate::panels::files::transfers::UploadConfirmDialog>,
     pub about_dialog: bool,
 }
 
@@ -62,6 +65,7 @@ impl Dialog {
             cancel: None,
             error: None,
             persistent: false,
+            closing: false,
             close_after_save: false,
             connection_editor: None,
             credential_manager: None,
@@ -75,6 +79,8 @@ impl Dialog {
             git_preview_dialog: None,
             workspace_origin_dialog: None,
             access_log_dialog: None,
+            host_info_dialog: None,
+            upload_confirm_dialog: None,
             about_dialog: false,
             scroll: Default::default(),
         }
@@ -124,6 +130,17 @@ impl Dialog {
     }
     pub fn access_log_dialog(mut self, log: crate::servers::log::AccessLogDialog) -> Self {
         self.access_log_dialog = Some(log);
+        self
+    }
+    pub fn host_info_dialog(mut self, info: crate::picker::HostInfoDialog) -> Self {
+        self.host_info_dialog = Some(info);
+        self
+    }
+    pub fn upload_confirm_dialog(
+        mut self,
+        upload: crate::panels::files::transfers::UploadConfirmDialog,
+    ) -> Self {
+        self.upload_confirm_dialog = Some(upload);
         self
     }
     pub fn connection_editor(mut self, editor: crate::profiles::manager::ConnectionEditor) -> Self {
@@ -268,9 +285,40 @@ impl Workbench {
         self.tab_ui.cancel_edit();
         self.cancel_pointer();
         self.notice = None;
+        self.closing_dialogs.clear();
         self.dialogs.push(dialog);
         cx.notify();
     }
+    pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(mut d) = self.dialogs.pop() else {
+            return;
+        };
+        self.marked.abandon();
+        if self.dialogs.is_empty() && !cx.reduce_motion() {
+            d.closing = true;
+            self.closing_dialog_seq = self.closing_dialog_seq.wrapping_add(1);
+            let seq = self.closing_dialog_seq;
+            self.closing_dialogs.clear();
+            self.closing_dialogs.push((seq, d));
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(
+                        crate::design::motion::DIALOG_EXIT,
+                    ))
+                    .await;
+                let _ = this.update(cx, |v, cx| {
+                    let before = v.closing_dialogs.len();
+                    v.closing_dialogs.retain(|(id, _)| *id != seq);
+                    if v.closing_dialogs.len() != before {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialogs.last().is_some_and(|d| d.persistent) {
             return;
@@ -295,10 +343,33 @@ impl Workbench {
         let run = match selected {
             Some(index) if index < d.choices.len() => Some(d.choices.remove(index).run),
             Some(_) => None,
-            None => d.cancel,
+            None => d.cancel.take(),
         };
         if let Some(run) = run {
             run(self, &mut d.fields, window, cx)
+        }
+        // Only play exit transition when no replacement dialog was pushed by `run`
+        if self.dialogs.is_empty() && !cx.reduce_motion() {
+            d.closing = true;
+            self.closing_dialog_seq = self.closing_dialog_seq.wrapping_add(1);
+            let seq = self.closing_dialog_seq;
+            self.closing_dialogs.clear();
+            self.closing_dialogs.push((seq, d));
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(
+                        crate::design::motion::DIALOG_EXIT,
+                    ))
+                    .await;
+                let _ = this.update(cx, |v, cx| {
+                    let before = v.closing_dialogs.len();
+                    v.closing_dialogs.retain(|(id, _)| *id != seq);
+                    if v.closing_dialogs.len() != before {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
         self.last_input = Instant::now();
         window.focus(&self.focus, cx);
@@ -319,6 +390,26 @@ impl Workbench {
         };
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
+        if dialog.host_info_dialog.is_some() {
+            if key == "escape" {
+                self.dismiss(window, cx);
+                return true;
+            }
+            return false;
+        }
+        if dialog.upload_confirm_dialog.is_some() {
+            match key {
+                "escape" => {
+                    self.dismiss(window, cx);
+                    return true;
+                }
+                "enter" | "return" => {
+                    self.submit_upload_confirm(cx);
+                    return true;
+                }
+                _ => return false,
+            }
+        }
         if let Some(login) = dialog.server_login_dialog.as_ref() {
             let locked = login.address_locked;
             if locked {

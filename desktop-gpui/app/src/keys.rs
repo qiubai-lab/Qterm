@@ -28,7 +28,22 @@ impl Workbench {
             return;
         }
         if self.env.locked {
-            if matches!(e.keystroke.key.as_str(), "enter" | "return" | "space") {
+            if self.lock_screen_accepts_password() {
+                let key = e.keystroke.key.as_str();
+                let m = e.keystroke.modifiers;
+                match key {
+                    "enter" | "return" => {
+                        self.submit_lock_unlock(cx);
+                        cx.stop_propagation();
+                    }
+                    _ if !e.prefer_character_input && self.lock_password.key(key, m, cx) => {
+                        self.lock_error = None;
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            } else if matches!(e.keystroke.key.as_str(), "enter" | "return" | "space") {
                 self.unlock(cx);
                 cx.stop_propagation();
             }

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     design::{Type, Typography, radius, size, space},
-    ui::{icon, tip},
+    ui::{HoverTipExt, icon},
     workspace::drag::Item,
 };
 
@@ -209,7 +209,7 @@ impl Workbench {
                 .id("add-tab")
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip(label, t))
+                .hover_tip(label, t)
                 .size(px(size::CONTROL_SM))
                 .rounded(px(radius::MD))
                 .flex()
@@ -246,7 +246,7 @@ impl Workbench {
             .id(id)
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(tip(format!("{label} · 右键切换工作区"), t))
+            .hover_tip(format!("{label} · 右键切换工作区"), t)
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|v, _, _, cx| v.workspace_picker(cx)),
@@ -392,7 +392,10 @@ impl Workbench {
             .flex()
             .items_center()
             .cursor_pointer()
-            .tooltip(tip(tooltip, t))
+            .when(
+                !card.expanded || card.width < 110. || tab.title.chars().count() > 12,
+                |d| d.hover_tip(tooltip, t),
+            )
             .pl(px(26.))
             .pr(px(if card.expanded && card.width >= 90. {
                 26.
@@ -470,7 +473,7 @@ impl Workbench {
                     .id(SharedString::from(format!("{id}-close")))
                     .role(Role::Button)
                     .aria_label(label.clone())
-                    .tooltip(tip(label, t))
+                    .hover_tip(label, t)
                     .absolute()
                     .right(px(space::XXS))
                     .top(px(space::XXS))

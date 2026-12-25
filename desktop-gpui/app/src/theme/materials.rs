@@ -416,19 +416,70 @@ impl Theme {
         match self.kind() {
             AppTheme::Cyberpunk => linear_gradient(
                 90.,
-                linear_color_stop(rgba(0x07383fe6), 0.),
-                linear_color_stop(rgba(0x10151c80), 1.),
+                linear_color_stop(rgba(0xfcee0a26), 0.),
+                linear_color_stop(rgba(0xfcee0a0b), 1.),
             ),
             AppTheme::Dark => linear_gradient(
                 90.,
-                linear_color_stop(rgba(0x153b35e6), 0.),
-                linear_color_stop(rgba(0x15181c70), 1.),
+                linear_color_stop(rgba(0x75e6cf24), 0.),
+                linear_color_stop(rgba(0x75e6cf0a), 1.),
             ),
             AppTheme::Light => linear_gradient(
                 90.,
-                linear_color_stop(rgba(0xdcefe9ff), 0.),
-                linear_color_stop(rgba(0xf3f7f5a8), 1.),
+                linear_color_stop(rgba(0x167b6920), 0.),
+                linear_color_stop(rgba(0x167b690a), 1.),
             ),
+        }
+    }
+
+    /// Subtle theme-tinted border for active/selected list & menu rows.
+    pub fn active_row_border(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.selection_marker, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0xfcee0a4a),
+            AppTheme::Dark => rgba(0x75e6cf3d),
+            AppTheme::Light => rgba(0x167b693d),
+        }
+    }
+
+    /// Theme-tinted hover surface for list & menu rows.
+    pub fn row_hover_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.hover).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0xfcee0a18).into(),
+            AppTheme::Dark => rgba(0x75e6cf16).into(),
+            AppTheme::Light => rgba(0x167b6914).into(),
+        }
+    }
+
+    /// Subtle theme-tinted hover border for list & menu rows.
+    pub fn row_hover_border(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.border, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0xfcee0a33),
+            AppTheme::Dark => rgba(0x75e6cf29),
+            AppTheme::Light => rgba(0x167b6929),
+        }
+    }
+
+    /// Sleek overlay scrollbar thumb tint for all workspace blocks.
+    pub fn scrollbar_thumb(&self, active: bool) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(if active { self.accent } else { self.border }, 0xff);
+        }
+        match (self.kind(), active) {
+            (AppTheme::Cyberpunk, true) => rgba(0x00ddebcc),
+            (AppTheme::Cyberpunk, false) => rgba(0x88a2b899),
+            (AppTheme::Dark, true) => rgba(0x75e6cfcc),
+            (AppTheme::Dark, false) => rgba(0x94a3ad8c),
+            (AppTheme::Light, true) => rgba(0x167b69bf),
+            (AppTheme::Light, false) => rgba(0x5c6e6680),
         }
     }
 

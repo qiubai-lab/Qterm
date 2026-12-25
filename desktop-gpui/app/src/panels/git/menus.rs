@@ -1,10 +1,10 @@
 use super::Action;
 use super::*;
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, opacity, radius, size, space},
     popover::Popover,
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, action_button, icon, status_badge, tip, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge, tool},
 };
 use gpui::{prelude::*, *};
 use qterm_protocol::git::{GitBranchDto, GitBranchKindDto, GitCommitDto};
@@ -1122,7 +1122,7 @@ impl Workbench {
                     .id(btn_id)
                     .role(Role::Button)
                     .aria_label(label)
-                    .tooltip(tip(label, t))
+                    .hover_tip(label, t)
                     .size(px(size::CONTROL_SM))
                     .flex()
                     .items_center()
@@ -1268,7 +1268,7 @@ impl Workbench {
                             .id("git-folder-go")
                             .role(Role::Button)
                             .aria_label("前往此路径")
-                            .tooltip(tip("前往此路径 (Enter)", t))
+                            .hover_tip("前往此路径 (Enter)", t)
                             .size(px(22.))
                             .flex()
                             .items_center()
@@ -1604,25 +1604,42 @@ impl Workbench {
             .child(footnote)
             .child(footer);
 
-        let enter_duration = motion::duration(motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-            )
-            .child(panel.with_animation(
-                "git-repo-dialog-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .when(!closing, |el| {
+                    el.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                    )
+                })
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "git-repo-dialog-out"
+                    } else {
+                        "git-repo-dialog-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "git-repo-scrim-out"
+            } else {
+                "git-repo-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 }

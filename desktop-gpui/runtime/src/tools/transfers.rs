@@ -29,6 +29,7 @@ pub enum Plan {
         path: String,
         destination: PathBuf,
         directory: bool,
+        overwrite: bool,
     },
 }
 #[derive(Clone, Debug)]
@@ -145,10 +146,13 @@ impl Endpoint {
                 path,
                 destination,
                 directory,
+                overwrite,
             } => {
-                if !destination.is_absolute()
-                    || fs::try_exists(&destination).await.map_err(file_error)?
-                {
+                if !destination.is_absolute() {
+                    return Err("无效下载路径".into());
+                }
+                let exists = fs::try_exists(&destination).await.map_err(file_error)?;
+                if exists && !overwrite {
                     return Err("下载目标已存在或路径无效，请选择一个新名称".into());
                 }
                 if let Host::Desktop(h) = &self.host
@@ -160,6 +164,9 @@ impl Endpoint {
                         local_path: destination,
                     };
                     return ssh_transfer(&h.ssh, session, request, cancel, progress).await;
+                }
+                if exists && fs::metadata(&destination).await.is_ok_and(|m| m.is_dir()) {
+                    return Err("下载目标是现有文件夹，请选择文件名".into());
                 }
                 let parent = destination.parent().ok_or("无效下载路径")?;
                 let tmp = tempfile::NamedTempFile::new_in(parent)
@@ -193,8 +200,12 @@ impl Endpoint {
                 if cancel.is_cancelled() {
                     return Err(CANCELLED.into());
                 }
-                tmp.persist_noclobber(destination)
-                    .map_err(|e| file_error(e.error))
+                if overwrite {
+                    tmp.persist(destination).map_err(|e| file_error(e.error))
+                } else {
+                    tmp.persist_noclobber(destination)
+                        .map_err(|e| file_error(e.error))
+                }
             }
         }
     }

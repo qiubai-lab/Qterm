@@ -60,7 +60,7 @@ impl SettingsTab {
                 "字体",
                 "界面与终端字体",
                 "字体",
-                "切换全局界面与终端字体风格，点击即实时生效并自动保存。",
+                "切换全局界面与终端字体风格，点击右下角保存后应用生效。",
             ),
             Self::Security => (
                 "lock",
@@ -156,6 +156,7 @@ pub struct SettingsEditor {
     pub prev_direction: f32,
     pub transition_seq: u64,
     pub theme: AppTheme,
+    pub font_preset: crate::theme::FontPreset,
     /// Fields: 0..3 = font sizes, 3..5 = security lock seconds, 5 = config root path.
     pub fields: Vec<Field>,
     pub active_field: Option<usize>,
@@ -206,6 +207,7 @@ impl SettingsEditor {
             prev_direction: 0.0,
             transition_seq: 0,
             theme: a.theme,
+            font_preset: crate::theme::current_font_preset(),
             fields,
             active_field: None,
             feedback: None,

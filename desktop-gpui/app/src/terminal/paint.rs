@@ -194,7 +194,6 @@ impl Paint<'_> {
                 }
             }
             self.cursor(window, cx, face);
-            self.scrollbar(window);
         });
     }
 
@@ -250,31 +249,6 @@ impl Paint<'_> {
                 }),
             ));
         }
-    }
-
-    fn scrollbar(&self, window: &mut Window) {
-        if self.frame.history == 0 {
-            return;
-        }
-        let b = self.grid.bounds;
-        let rows = self.frame.size.rows as f32;
-        let height = (b.size.height * (rows / (self.frame.history as f32 + rows)))
-            .max(px(16.))
-            .min(b.size.height);
-        let top =
-            (b.size.height - height) * (1. - self.frame.offset as f32 / self.frame.history as f32);
-        let thumb = Bounds::new(
-            point(b.right() - px(3.), b.top() + top),
-            size(px(3.), height),
-        );
-        window.paint_quad(fill(
-            thumb,
-            rgb(if self.frame.offset == 0 {
-                self.theme.border
-            } else {
-                self.theme.accent
-            }),
-        ));
     }
 }
 

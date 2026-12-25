@@ -1,14 +1,14 @@
 use super::env_menu::EnvMenu;
 use crate::{
-    design::{Type, Typography, motion, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     dialogs::{Dialog, Field},
     theme::mono,
-    ui::{ButtonTone, action_button, feedback_slot, icon, status_badge, tip},
+    ui::{ButtonTone, HoverTipExt, action_button, feedback_slot, icon, status_badge},
     workbench::Workbench,
 };
 use gpui::{
-    Animation, AnimationExt, AnyElement, Context, FontWeight, IntoElement, MouseButton, Role,
-    canvas, div, ease_out_quint, fill, prelude::*, px, rgb, transparent_black,
+    AnyElement, Context, FontWeight, IntoElement, MouseButton, Role, canvas, div, fill, prelude::*,
+    px, rgb, transparent_black,
 };
 use qterm_client::{Access, Client, Error};
 use std::sync::Arc;
@@ -198,7 +198,7 @@ impl Workbench {
                     .id("server-login-close")
                     .role(Role::Button)
                     .aria_label("关闭")
-                    .tooltip(tip("关闭 (Esc)", t))
+                    .hover_tip("关闭 (Esc)", t)
                     .size(px(size::CONTROL_SM))
                     .flex()
                     .items_center()
@@ -371,7 +371,6 @@ impl Workbench {
                     ),
             );
 
-        let duration = motion::duration(motion::DIALOG, cx.reduce_motion());
         let card = div()
             .id("server-login-card")
             .role(Role::Dialog)
@@ -388,42 +387,59 @@ impl Workbench {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
             .child(body)
-            .child(footer)
-            .with_animation(
-                "server-login-enter",
-                Animation::new(duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.65 + 0.35 * p),
-            );
+            .child(footer);
 
-        div()
-            .id("server-login-backdrop")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|v, _, _, cx| {
-                    if let Some(login) = v
-                        .dialogs
-                        .last_mut()
-                        .and_then(|d| d.server_login_dialog.as_mut())
-                        && login.reveal_password
-                    {
-                        login.reveal_password = false;
-                        cx.notify();
-                    }
-                }),
-            )
-            .child(card)
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .id("server-login-backdrop")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .when(!closing, |el| {
+                    el.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                    )
+                })
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|v, _, _, cx| {
+                        if let Some(login) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.server_login_dialog.as_mut())
+                            && login.reveal_password
+                        {
+                            login.reveal_password = false;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(crate::ui::animate_modal_panel(
+                    card,
+                    if closing {
+                        "server-login-exit"
+                    } else {
+                        "server-login-enter"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "server-login-scrim-out"
+            } else {
+                "server-login-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -508,7 +524,7 @@ impl Workbench {
                 .id("server-login-reveal-password")
                 .role(Role::Button)
                 .aria_label("按住显示明文密码")
-                .tooltip(tip("按住显示明文密码", t))
+                .hover_tip("按住显示明文密码", t)
                 .size(px(24.))
                 .flex_shrink_0()
                 .flex()
@@ -806,6 +822,7 @@ impl Workbench {
             Access::Locked => self.show(
                 Dialog::new("解锁服务端工作区")
                     .subtitle(client.origin())
+                    .description("输入主密码以同时解锁终端和凭证库。终端和文件会话继续在后台运行。")
                     .secret("服务器凭证库主密码")
                     .footer()
                     .action("close", "取消", |_, _, _, _| {})

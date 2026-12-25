@@ -1,7 +1,7 @@
 use super::{Target, Workbench, browser::Column};
 use crate::{
     theme::mono,
-    ui::{icon, tool, tool_with_hint},
+    ui::{HoverTipExt, icon, tool, tool_with_hint},
 };
 use gpui::{prelude::*, *};
 use std::ops::Range;
@@ -217,6 +217,7 @@ impl Workbench {
         let folder = path.to_owned();
         let mut view = div()
             .id(SharedString::from(format!("file-drop-{id}")))
+            .relative()
             .flex_1()
             .min_h_0()
             .flex()
@@ -227,8 +228,7 @@ impl Workbench {
                     .on_drop(cx.listener(move |v, paths: &ExternalPaths, _, cx| {
                         v.confirm_upload(key.clone(), folder.clone(), paths.paths().to_vec(), cx)
                     }))
-            })
-            .children(self.progress_view(id, cx));
+            });
         if let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Filter) {
             view = view.child(
                 div()
@@ -257,7 +257,7 @@ impl Workbench {
             );
         }
         let Some(dir) = &files.listing else {
-            return view.into_any_element();
+            return view.children(self.progress_view(id, cx)).into_any_element();
         };
         let mut head = div()
             .flex()
@@ -370,12 +370,12 @@ impl Workbench {
                             let row_bg = if is_selected {
                                 t.file_selection_surface
                             } else {
-                                t.surface
+                                t.canvas
                             };
                             let row_border = if is_selected {
                                 t.file_selection_marker
                             } else {
-                                t.surface
+                                t.canvas
                             };
                             let hover_bg = if is_selected {
                                 t.file_selection_surface
@@ -400,7 +400,9 @@ impl Workbench {
                                 .role(Role::ListItem)
                                 .aria_selected(is_selected)
                                 .aria_label(name_text.clone())
-                                .tooltip(crate::ui::tip(tooltip_text, t))
+                                .when(name_text.len() > 26 || entry.is_symlink, |d| {
+                                    d.hover_tip(tooltip_text, t)
+                                })
                                 .h(px(size + 16.))
                                 .w_full()
                                 .px(px(4.))
@@ -513,7 +515,31 @@ impl Workbench {
             .track_scroll(&files.scroll)
             .flex_1()
             .min_h_0();
-            view = view.child(list);
+            let scroll_block = id.to_owned();
+            let reduced = cx.reduce_motion();
+            view = view.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .on_scroll(cx.listener(move |v, _, _, cx| {
+                        v.poke_scroll(
+                            scroll_block.clone(),
+                            crate::workbench::ScrollSlot::Files,
+                            cx,
+                        )
+                    }))
+                    .child(list)
+                    .child(crate::ui::overlay_scrollbar(
+                        format!("files-{id}"),
+                        crate::ui::ScrollMetrics::UniformList(files.scroll.clone()),
+                        files.scroll_reveal,
+                        t,
+                        reduced,
+                    )),
+            );
         }
         let folder_count = files.folder_count;
         let file_count = total.saturating_sub(folder_count);
@@ -538,6 +564,7 @@ impl Workbench {
                 .text_color(rgb(t.dim))
                 .child(summary),
         )
+        .children(self.progress_view(id, cx))
         .into_any_element()
     }
 }

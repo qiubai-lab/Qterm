@@ -165,12 +165,25 @@ impl Workbench {
                     ),
                 )
             })
-            .child(
+            .child({
+                let scroll_block = id.to_owned();
+                let reduced = cx.reduce_motion();
+                let editor_reveal = self.env.tools[id].files.editor_scroll_reveal;
+                let editor_scroll = doc.scroll.clone();
+                let is_code = doc.markdown.is_none();
                 div()
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
+                    .on_scroll(cx.listener(move |v, _, _, cx| {
+                        v.poke_scroll(
+                            scroll_block.clone(),
+                            crate::workbench::ScrollSlot::Editor,
+                            cx,
+                        )
+                    }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |v, e: &MouseDownEvent, _, cx| {
@@ -187,8 +200,17 @@ impl Workbench {
                             cx,
                         ),
                         None => code_list.into_any_element(),
-                    }),
-            )
+                    })
+                    .when(is_code, |d| {
+                        d.child(crate::ui::overlay_scrollbar(
+                            format!("editor-{id}"),
+                            crate::ui::ScrollMetrics::List(editor_scroll),
+                            editor_reveal,
+                            t,
+                            reduced,
+                        ))
+                    })
+            })
             .when(doc.markdown.is_none(), |d| {
                 d.child(
                     div()

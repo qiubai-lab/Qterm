@@ -2,7 +2,7 @@
 use crate::{
     design::{Type, Typography, radius, size, space},
     platform::window::{bind_maximize, titlebar_drag_region},
-    ui::{ButtonTone, action_button, icon, tip},
+    ui::{ButtonTone, HoverTipExt, action_button, icon},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -72,7 +72,7 @@ impl Workbench {
                     .id(id)
                     .role(Role::Button)
                     .aria_label(label)
-                    .tooltip(tip(label, t))
+                    .hover_tip(label, t)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -158,14 +158,14 @@ impl Workbench {
                         .id("access-log")
                         .role(Role::Button)
                         .aria_label("访问记录")
-                        .tooltip(tip(
+                        .hover_tip(
                             if log_enabled {
                                 "访问记录"
                             } else {
                                 "连接服务器后可查看访问记录"
                             },
                             t,
-                        ))
+                        )
                         .w(px(server_width))
                         .h(px(size::TAB))
                         .rounded(px(radius::MD))
@@ -189,7 +189,7 @@ impl Workbench {
                     .id("environments")
                     .role(Role::Button)
                     .aria_label(format!("服务环境 · {server}"))
-                    .tooltip(tip(format!("{status} · {server}"), t))
+                    .hover_tip(format!("{status} · {server}"), t)
                     .w(px(server_width))
                     .h(px(size::TAB))
                     .rounded(px(radius::MD))
@@ -272,7 +272,7 @@ impl Workbench {
                     .role(Role::Button)
                     .aria_label(label)
                     .aria_toggled(active.into())
-                    .tooltip(tip(if locked { "解锁后可用" } else { label }, t))
+                    .when(locked, |d| d.hover_tip("解锁后可用", t))
                     .border_1()
                     .border_color(if active {
                         rgb(t.workspace_tab_active_border).into()
@@ -336,26 +336,242 @@ impl Workbench {
 
     pub(crate) fn lock_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
+        // When an unlock/login modal dialog is active, render only the clean canvas
+        // backdrop so two lock cards never stack or offset behind the modal.
+        if !self.dialogs.is_empty() {
+            return div().flex_1().bg(rgb(t.canvas)).into_any_element();
+        }
         let is_locked = self
             .env
             .remote
             .as_ref()
             .is_none_or(|r| r.access == qterm_client::Access::Locked);
+        let remote_origin = self.env.remote.as_ref().map(|r| r.client.origin());
         let title = if is_locked {
             "终端已锁定"
         } else {
             "服务连接已中断"
         };
-        let subtitle = if is_locked {
-            "输入主密码以同时解锁终端和凭证库"
+        let subtitle = if let Some(origin) = remote_origin {
+            origin
+        } else if is_locked {
+            "输入主密码以同时解锁终端和凭证库".to_owned()
         } else {
-            "请重新验证并恢复服务器工作区"
+            "请重新验证并恢复服务器工作区".to_owned()
         };
-        let button_label = if is_locked {
-            "解锁终端和凭证"
+        let password_label = if self.env.remote.is_some() {
+            "服务器凭证库主密码"
         } else {
-            "重新连接"
+            "主密码"
         };
+
+        let header = div()
+            .px(px(space::XL))
+            .py(px(space::LG + 2.))
+            .rounded_t(px(radius::XL - 1.))
+            .bg(t.dialog_header_bg(!is_locked))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .items_center()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .size(px(30.))
+                    .flex_shrink_0()
+                    .rounded(px(radius::MD))
+                    .bg(rgb(if is_locked { t.accent_bg } else { t.danger_bg }))
+                    .border_1()
+                    .border_color(rgb(if is_locked {
+                        t.group_heading_border()
+                    } else {
+                        t.danger
+                    }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(
+                        if is_locked { "lock" } else { "disconnect" },
+                        size::ICON_MD,
+                        if is_locked { t.accent } else { t.danger },
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .typo(Type::TITLE)
+                            .text_color(rgb(t.text_strong))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.dim))
+                            .truncate()
+                            .child(subtitle),
+                    ),
+            );
+
+        let mut body = div()
+            .px(px(space::XL))
+            .py(px(space::XL - 2.))
+            .flex()
+            .flex_col()
+            .gap(px(space::LG))
+            .child(
+                div()
+                    .typo(Type::BODY_SM)
+                    .line_height(px(18.))
+                    .text_color(rgb(t.muted))
+                    .child(if is_locked {
+                        "输入主密码以同时解锁终端和凭证库；终端和文件会话继续在后台运行。"
+                    } else {
+                        "顶部工作区与窗口控制仍可使用；请重新验证并恢复服务器工作区。"
+                    }),
+            );
+
+        if is_locked {
+            let field = &self.lock_password;
+            let active = self.active && self.popover.is_none();
+            let range = field.range();
+            let empty = field.text.is_empty() && (!active || self.marked.is_empty());
+            let mut content = div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .overflow_hidden()
+                .whitespace_nowrap();
+            if active {
+                let pre = field.visible(0..range.start);
+                let marked = "•".repeat(self.marked.chars().count());
+                let entity = cx.weak_entity();
+                content = content
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .flex()
+                            .justify_end()
+                            .child(pre),
+                    )
+                    .when(!range.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .bg(rgb(t.selection))
+                                .child(field.visible(range.clone())),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(rgb(t.accent))
+                            .child(marked),
+                    )
+                    .child(
+                        canvas(
+                            move |bounds, _, cx| {
+                                let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
+                            },
+                            move |bounds, _, window, _| {
+                                window.paint_quad(fill(bounds, rgb(t.accent)))
+                            },
+                        )
+                        .w(px(1.5))
+                        .h(px(16.))
+                        .flex_shrink_0(),
+                    )
+                    .child(field.visible(range.end..field.text.len()))
+                    .when(empty, |d| {
+                        d.child(div().ml(px(2.)).text_color(rgb(t.dim)).child("输入主密码"))
+                    });
+            } else if empty {
+                content = content.child(div().text_color(rgb(t.dim)).child("输入主密码"));
+            } else {
+                content = content.child(field.visible(0..field.text.len()));
+            }
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::XS))
+                    .child(
+                        div()
+                            .typo(Type::LABEL)
+                            .text_color(rgb(t.muted))
+                            .child(password_label),
+                    )
+                    .child(
+                        div()
+                            .id("lock-password-input")
+                            .role(Role::PasswordInput)
+                            .aria_label(password_label)
+                            .h(px(34.))
+                            .px(px(space::MD + 2.))
+                            .rounded(px(radius::MD))
+                            .bg(rgb(t.control_bg()))
+                            .border_1()
+                            .border_color(rgb(if active { t.focus } else { t.border }))
+                            .when(active, |d| d.shadow(t.input_focus_shadow()))
+                            .cursor_text()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::MD))
+                            .typo(Type::BODY)
+                            .text_color(rgb(t.text_strong))
+                            .child(icon(
+                                "key",
+                                size::ICON_SM,
+                                if active { t.accent } else { t.muted },
+                            ))
+                            .child(content),
+                    ),
+            );
+        }
+
+        let footer = div()
+            .h(px(50.))
+            .flex_shrink_0()
+            .px(px(space::XL))
+            .rounded_b(px(radius::XL - 1.))
+            .bg(rgb(t.raised))
+            .border_t_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(div().flex_1().min_w_0().child(crate::ui::feedback_slot(
+                self.lock_error.as_deref(),
+                true,
+                t,
+            )))
+            .child(
+                action_button(
+                    "unlock",
+                    if is_locked { "unlock" } else { "connect" },
+                    if is_locked { "解锁" } else { "重新连接" },
+                    ButtonTone::Primary,
+                    t,
+                    false,
+                )
+                .h(px(30.))
+                .px(px(14.))
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if is_locked {
+                        v.submit_lock_unlock(cx);
+                    } else {
+                        v.unlock(cx);
+                    }
+                })),
+            );
+
         div()
             .flex_1()
             .flex()
@@ -364,8 +580,9 @@ impl Workbench {
             .bg(rgb(t.canvas))
             .child(
                 div()
-                    .w(px(400.))
+                    .w(px(396.))
                     .max_w(relative(0.92))
+                    .overflow_hidden()
                     .rounded(px(radius::XL))
                     .bg(t.floating_bg())
                     .border_1()
@@ -373,91 +590,9 @@ impl Workbench {
                     .shadow(t.floating_shadow())
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .px(px(space::XL))
-                            .py(px(space::LG))
-                            .border_b_1()
-                            .border_color(rgb(t.subtle))
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::XXS))
-                            .child(
-                                div()
-                                    .typo(Type::TITLE)
-                                    .text_color(rgb(t.text_strong))
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .typo(Type::BODY_SM)
-                                    .text_color(rgb(t.dim))
-                                    .child(subtitle),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .p(px(space::XL))
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::LG))
-                            .child(
-                                div()
-                                    .p(px(space::LG))
-                                    .rounded(px(radius::LG))
-                                    .bg(rgb(t.panel_bg()))
-                                    .border_1()
-                                    .border_color(rgb(t.subtle))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(space::LG))
-                                    .child(
-                                        div()
-                                            .size(px(34.))
-                                            .rounded(px(radius::MD))
-                                            .bg(rgb(t.accent_bg))
-                                            .border_1()
-                                            .border_color(rgb(t.group_heading_border()))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .flex_shrink_0()
-                                            .child(icon("lock", size::ICON_MD, t.accent)),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(space::XXS))
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .typo(Type::BODY_STRONG)
-                                                    .text_color(rgb(t.text_strong))
-                                                    .child(self.server_status()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .typo(Type::CAPTION)
-                                                    .text_color(rgb(t.muted))
-                                                    .child("顶部工作区与窗口控制仍可使用；终端和文件会话继续在后台运行。"),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                div().flex().justify_end().child(
-                                    action_button(
-                                        "unlock",
-                                        "unlock",
-                                        button_label,
-                                        ButtonTone::Primary,
-                                        t,
-                                        false,
-                                    )
-                                    .on_click(cx.listener(|v, _, _, cx| v.unlock(cx))),
-                                ),
-                            ),
-                    ),
+                    .child(header)
+                    .child(body)
+                    .child(footer),
             )
             .into_any_element()
     }

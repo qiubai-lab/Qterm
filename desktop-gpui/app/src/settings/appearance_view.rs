@@ -3,7 +3,7 @@
 use super::editor::{FONT_ROWS, SettingsEditor};
 use crate::{
     design::{Type, Typography, radius, space},
-    theme::{FontPreset, Theme, current_font_preset, mono},
+    theme::{FontPreset, Theme, mono},
     ui::icon,
     workbench::Workbench,
 };
@@ -47,7 +47,7 @@ impl Workbench {
 
     pub(super) fn settings_typography_stage(
         &self,
-        _ed: &SettingsEditor,
+        ed: &SettingsEditor,
         _a11y: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -69,14 +69,14 @@ impl Workbench {
                             .text_color(rgb(t.muted))
                             .child("字体风格"),
                     )
-                    .child(self.font_preset_grid(cx)),
+                    .child(self.font_preset_grid(ed, cx)),
             )
             .into_any_element()
     }
 
-    fn font_preset_grid(&self, cx: &mut Context<Self>) -> Div {
+    fn font_preset_grid(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
-        let active_preset = current_font_preset();
+        let active_preset = ed.font_preset;
         let active_border = if t.kind() == AppTheme::Cyberpunk {
             t.selection_marker
         } else {
@@ -186,8 +186,14 @@ impl Workbench {
                                 ),
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            crate::theme::set_font_preset(preset);
-                            crate::theme::save_font_preset(&v.host.root, preset);
+                            if let Some(ed) = v
+                                .dialogs
+                                .last_mut()
+                                .and_then(|d| d.settings_editor.as_mut())
+                            {
+                                ed.font_preset = preset;
+                                ed.clear_feedback();
+                            }
                             cx.notify();
                         })),
                 );
@@ -417,8 +423,9 @@ impl Workbench {
                             .and_then(|d| d.settings_editor.as_mut())
                         {
                             ed.theme = theme;
+                            ed.clear_feedback();
                         }
-                        v.apply_settings_appearance(cx);
+                        cx.notify();
                     })),
             );
         }
@@ -588,8 +595,9 @@ impl Workbench {
                                             .and_then(|d| d.settings_editor.as_mut())
                                         {
                                             ed.step_font(row, -1);
+                                            ed.clear_feedback();
                                         }
-                                        v.apply_settings_appearance(cx);
+                                        cx.notify();
                                     }))
                             })
                             .child("−"),
@@ -634,8 +642,9 @@ impl Workbench {
                                             .and_then(|d| d.settings_editor.as_mut())
                                         {
                                             ed.step_font(row, 1);
+                                            ed.clear_feedback();
                                         }
-                                        v.apply_settings_appearance(cx);
+                                        cx.notify();
                                     }))
                             })
                             .child("+"),
@@ -664,8 +673,9 @@ impl Workbench {
                                     .and_then(|d| d.settings_editor.as_mut())
                                 {
                                     ed.reset_font(row);
+                                    ed.clear_feedback();
                                 }
-                                v.apply_settings_appearance(cx);
+                                cx.notify();
                             }))
                     })
                     .child(icon(

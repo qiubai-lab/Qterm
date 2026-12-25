@@ -111,22 +111,36 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        let enter_duration =
-            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .child(panel.with_animation(
-                "merge-wizard-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.65 + 0.35 * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "merge-wizard-out"
+                    } else {
+                        "merge-wizard-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "merge-scrim-out"
+            } else {
+                "merge-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     fn merge_steps_bar(&self, step: MergeStep) -> Div {

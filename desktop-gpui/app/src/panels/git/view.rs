@@ -2,7 +2,7 @@ use super::{graph::SegmentKind, *};
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     theme::{mono, tabular_figures},
-    ui::{icon, tip},
+    ui::{HoverTipExt, icon},
 };
 use gpui::{
     Animation, AnimationExt, AnyElement, AnyView, App, ClickEvent, Context, Div, FontWeight,
@@ -341,14 +341,14 @@ impl Workbench {
                 .id(SharedString::from(format!("git-sec-stage-all-{id}")))
                 .role(Role::Button)
                 .aria_label("暂存全部更改")
-                .tooltip(tip(
+                .hover_tip(
                     if s.merge_in_progress && conflicts_count > 0 {
                         "合并冲突需要逐项解决"
                     } else {
                         "暂存全部可记录更改"
                     },
                     t,
-                ))
+                )
                 .size(px(23.))
                 .flex()
                 .items_center()
@@ -377,7 +377,7 @@ impl Workbench {
                 .id(SharedString::from(format!("git-sec-unstage-all-{id}")))
                 .role(Role::Button)
                 .aria_label("取消暂存全部更改")
-                .tooltip(tip("取消暂存全部", t))
+                .hover_tip("取消暂存全部", t)
                 .size(px(23.))
                 .flex()
                 .items_center()
@@ -614,7 +614,7 @@ impl Workbench {
                     .id(SharedString::from(format!("git-primary-alt-{id}")))
                     .role(Role::Button)
                     .aria_label("更多提交操作")
-                    .tooltip(tip(format!("暂存其余 {unstaged} 项更改"), t))
+                    .hover_tip(format!("暂存其余 {unstaged} 项更改"), t)
                     .w(px(30.))
                     .h(px(size::CONTROL_MD))
                     .flex_shrink_0()
@@ -684,18 +684,43 @@ impl Workbench {
                 rows.map(|i| v.git_change_line(&key, i, cx)).collect()
             }),
         )
+        .track_scroll(&state.changes_scroll)
         .flex_1()
         .min_h_0();
 
+        let scroll_block = id.to_owned();
+        let reduced = cx.reduce_motion();
         section.child(
             div()
+                .relative()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .mx(px(space::MD))
-                .mb(px(7.))
-                .child(list),
+                .on_scroll(cx.listener(move |v, _, _, cx| {
+                    v.poke_scroll(
+                        scroll_block.clone(),
+                        crate::workbench::ScrollSlot::GitChanges,
+                        cx,
+                    )
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .mx(px(space::MD))
+                        .mb(px(7.))
+                        .child(list),
+                )
+                .child(crate::ui::overlay_scrollbar(
+                    format!("git-changes-{id}"),
+                    crate::ui::ScrollMetrics::UniformList(state.changes_scroll.clone()),
+                    state.changes_scroll_reveal,
+                    t,
+                    reduced,
+                )),
         )
     }
 
@@ -859,7 +884,7 @@ impl Workbench {
                         .id(SharedString::from(format!("git-stage-{id}-{i}")))
                         .role(Role::Button)
                         .aria_label(action_hint)
-                        .tooltip(tip(action_hint, t))
+                        .hover_tip(action_hint, t)
                         .size(px(23.))
                         .flex_shrink_0()
                         .flex()
@@ -900,7 +925,7 @@ impl Workbench {
                     .overflow_hidden()
                     .role(Role::ListItem)
                     .aria_selected(selected)
-                    .tooltip(tip(display.clone(), t))
+                    .when(display.len() > 26, |d| d.hover_tip(display.clone(), t))
                     .w_full()
                     .h(px(row_h))
                     .flex()
@@ -911,7 +936,7 @@ impl Workbench {
                     .bg(if selected {
                         t.active_row_bg()
                     } else {
-                        rgb(t.surface).into()
+                        rgb(t.canvas).into()
                     })
                     .border_x_1()
                     .border_b_1()
@@ -922,7 +947,7 @@ impl Workbench {
                         if selected {
                             s.bg(t.active_row_bg())
                         } else {
-                            s.bg(rgb(t.hover))
+                            s.bg(t.row_hover_bg())
                         }
                     })
                     .child(
@@ -1049,6 +1074,7 @@ impl Workbench {
             state.graph_list.reset(rows.len());
         }
         let list_state = state.graph_list.clone();
+        let graph_metrics = crate::ui::ScrollMetrics::List(state.graph_list.clone());
         let entity = cx.entity();
         let key = id.to_owned();
         let scroll = gpui::list(list_state, move |i, _, cx| {
@@ -1058,15 +1084,39 @@ impl Workbench {
         .flex_1()
         .min_h_0();
 
+        let scroll_block = id.to_owned();
+        let reduced = cx.reduce_motion();
         section.child(
             div()
+                .relative()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .mx(px(space::MD))
-                .my(px(4.))
-                .child(scroll),
+                .on_scroll(cx.listener(move |v, _, _, cx| {
+                    v.poke_scroll(
+                        scroll_block.clone(),
+                        crate::workbench::ScrollSlot::GitGraph,
+                        cx,
+                    )
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .mx(px(space::MD))
+                        .my(px(4.))
+                        .child(scroll),
+                )
+                .child(crate::ui::overlay_scrollbar(
+                    format!("git-graph-{id}"),
+                    graph_metrics,
+                    state.graph_scroll_reveal,
+                    t,
+                    reduced,
+                )),
         )
     }
 
@@ -1355,7 +1405,7 @@ impl Workbench {
                 div()
                     .id(SharedString::from(format!("git-cfile-{id}-{i}")))
                     .group(file_group.clone())
-                    .tooltip(tip(file.path.clone(), t))
+                    .when(file.path.len() > 26, |d| d.hover_tip(file.path.clone(), t))
                     .w_full()
                     .h(px(file_h))
                     .flex_shrink_0()

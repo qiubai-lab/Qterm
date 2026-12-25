@@ -133,22 +133,36 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(editor));
 
-        let enter_duration =
-            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .child(panel.with_animation(
-                "server-mgr-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.65 + 0.35 * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "server-mgr-out"
+                    } else {
+                        "server-mgr-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "server-mgr-scrim-out"
+            } else {
+                "server-mgr-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     fn server_manager_sidebar(&self, mgr: &ServerManager, cx: &mut Context<Self>) -> Div {

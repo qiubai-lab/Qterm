@@ -1,6 +1,7 @@
+use super::Dialog;
 use super::Field;
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     theme::mono,
     ui::{ButtonTone, action_button, badge, feedback_slot, icon, tool},
     workbench::Workbench,
@@ -144,10 +145,21 @@ impl Workbench {
     }
 
     pub fn dialog_view(&self, a11y: bool, cx: &mut Context<Self>) -> AnyElement {
-        let t = self.theme();
         let Some(d) = self.dialogs.last() else {
             return div().into_any_element();
         };
+        self.render_dialog_entry(d, a11y, cx)
+    }
+
+    pub fn closing_dialog_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((_, d)) = self.closing_dialogs.last() else {
+            return div().into_any_element();
+        };
+        self.render_dialog_entry(d, false, cx)
+    }
+
+    fn render_dialog_entry(&self, d: &Dialog, a11y: bool, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.theme();
         if let Some(conn) = &d.connection_editor {
             return self.connection_editor_view(d, conn, a11y, cx);
         }
@@ -161,7 +173,7 @@ impl Workbench {
             return self.server_manager_view(d, sm, a11y, cx);
         }
         if let Some(em) = &d.env_menu {
-            return self.env_menu_view(em, cx);
+            return self.env_menu_view(d.closing, em, cx);
         }
         if let Some(login) = &d.server_login_dialog {
             return self.server_login_dialog_view(d, login, a11y, cx);
@@ -176,13 +188,19 @@ impl Workbench {
             return self.git_repo_dialog_view(d, repo, a11y, cx);
         }
         if let Some(preview) = &d.git_preview_dialog {
-            return self.git_preview_dialog_view(preview, cx);
+            return self.git_preview_dialog_view(d.closing, preview, cx);
         }
         if let Some(picker) = &d.workspace_origin_dialog {
             return self.workspace_origin_dialog_view(d, picker, cx);
         }
         if let Some(log) = &d.access_log_dialog {
             return self.access_log_dialog_view(d, log, cx);
+        }
+        if let Some(info) = &d.host_info_dialog {
+            return self.host_info_dialog_view(info, cx);
+        }
+        if let Some(upload) = &d.upload_confirm_dialog {
+            return self.upload_confirm_dialog_view(d.closing, upload, cx);
         }
         if d.about_dialog {
             return self.about_dialog_view(d, cx);
@@ -494,27 +512,37 @@ impl Workbench {
             footer = footer.child(buttons);
             panel = panel.child(footer);
         }
-        let enter_duration = motion::duration(motion::DIALOG, cx.reduce_motion());
+        let reduced = cx.reduce_motion();
         let persistent = d.persistent;
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .when(!persistent, |backdrop| {
-                backdrop.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
-                )
-            })
-            .child(panel.with_animation(
-                "dialog-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |d, p| d.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
-            ))
-            .into_any_element()
+        let closing = d.closing;
+        let anim_id = if closing { "dialog-out" } else { "dialog-in" };
+        let scrim_id = if closing {
+            "dialog-scrim-out"
+        } else {
+            "dialog-scrim-in"
+        };
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .when(!persistent && !closing, |backdrop| {
+                    backdrop.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
+                    )
+                })
+                .child(crate::ui::animate_modal_panel(
+                    panel, anim_id, closing, reduced,
+                )),
+            scrim_id,
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 }

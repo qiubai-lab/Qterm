@@ -88,7 +88,10 @@ pub struct Git {
     history_loading: Option<String>,
     observation_error: bool,
     pub(super) uninitialized_path: Option<String>,
+    pub(super) changes_scroll: gpui::UniformListScrollHandle,
+    pub(crate) changes_scroll_reveal: crate::ui::ScrollReveal,
     pub(super) graph_list: gpui::ListState,
+    pub(crate) graph_scroll_reveal: crate::ui::ScrollReveal,
 }
 
 impl Default for Git {
@@ -106,7 +109,10 @@ impl Default for Git {
             history_loading: None,
             observation_error: false,
             uninitialized_path: None,
+            changes_scroll: Default::default(),
+            changes_scroll_reveal: Default::default(),
             graph_list: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(160.)),
+            graph_scroll_reveal: Default::default(),
         }
     }
 }
@@ -142,6 +148,12 @@ impl Git {
         self.observation_error.hash(&mut h);
         self.uninitialized_path.hash(&mut h);
         self.last_diff.hash(&mut h);
+        self.changes_scroll_reveal.visible.hash(&mut h);
+        self.changes_scroll_reveal.fading.hash(&mut h);
+        self.changes_scroll_reveal.fade_seq.hash(&mut h);
+        self.graph_scroll_reveal.visible.hash(&mut h);
+        self.graph_scroll_reveal.fading.hash(&mut h);
+        self.graph_scroll_reveal.fade_seq.hash(&mut h);
         h.finish()
     }
     fn update_snapshot(&mut self, next: Arc<Snapshot>) {

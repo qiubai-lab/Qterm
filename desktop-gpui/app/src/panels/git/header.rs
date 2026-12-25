@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, action_button, icon, tip},
+    ui::{ButtonTone, HoverTipExt, action_button, icon},
 };
 use gpui::{
     AnyElement, Context, Div, FontWeight, IntoElement, Role, SharedString, div, prelude::*, px,
@@ -212,7 +212,7 @@ impl Workbench {
                                 .font_family(mono())
                                 .typo(Type::CAPTION)
                                 .text_color(rgb(t.muted))
-                                .tooltip(tip(path.clone(), t))
+                                .hover_tip(path.clone(), t)
                                 .child(path),
                         )
                     })
@@ -287,18 +287,17 @@ impl Workbench {
         let fetch_repo = s.repository_path.clone();
         let menu_id = id.to_owned();
 
+        let branch_overflow = s.merge_in_progress || branch_label.chars().count() > 14;
+        let branch_hint = if s.merge_in_progress {
+            "完成或中止当前合并后才能切换分支".to_owned()
+        } else {
+            format!("切换分支 · {branch_label}")
+        };
         let branch_btn = div()
             .id(SharedString::from(format!("git-branch-trigger-{id}")))
             .role(Role::Button)
             .aria_label(format!("切换分支，当前 {branch_label}"))
-            .tooltip(tip(
-                if s.merge_in_progress {
-                    "完成或中止当前合并后才能切换分支".to_owned()
-                } else {
-                    format!("切换分支 · {branch_label}")
-                },
-                t,
-            ))
+            .when(branch_overflow, |d| d.hover_tip(branch_hint, t))
             .h(px((font_px + 9.).max(22.)))
             .max_w(px(136.))
             .px(px(6.))
@@ -355,7 +354,6 @@ impl Workbench {
                     .gap(px(3.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(rgb(t.hover)))
-                    .tooltip(tip(format!("查看 {} 项更改", s.changes.len()), t))
                     .child(
                         div()
                             .text_size(px((font_px - 2.0).max(9.0)))
@@ -393,10 +391,7 @@ impl Workbench {
                             .text_size(px((font_px - 2.0).max(9.0)))
                             .line_height(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .tooltip(tip(
-                                format!("领先 {} · 落后 {}", s.head.ahead, s.head.behind),
-                                t,
-                            ))
+                            .hover_tip(format!("领先 {} · 落后 {}", s.head.ahead, s.head.behind), t)
                             .child(format!("↑{} ↓{}", s.head.ahead, s.head.behind)),
                     )
             });
@@ -405,7 +400,7 @@ impl Workbench {
             .id(SharedString::from(format!("git-repo-sync-{id}")))
             .role(Role::Button)
             .aria_label("获取远程更新并刷新")
-            .tooltip(tip("获取远程更新并刷新", t))
+            .hover_tip("获取远程更新并刷新", t)
             .size(px(23.))
             .flex_shrink_0()
             .flex()
@@ -437,7 +432,7 @@ impl Workbench {
             .id(SharedString::from(format!("git-repo-more-{id}")))
             .role(Role::Button)
             .aria_label("Git 仓库操作")
-            .tooltip(tip("Pull、Push、合并与分支管理", t))
+            .hover_tip("Pull、Push、合并与分支管理", t)
             .size(px(23.))
             .flex_shrink_0()
             .flex()
@@ -478,7 +473,7 @@ impl Workbench {
                     .items_center()
                     .gap(px(space::SM))
                     .cursor_pointer()
-                    .tooltip(tip(format!("{} · 点击切换最近仓库", s.repository_path), t))
+                    .hover_tip(format!("{} · 点击切换最近仓库", s.repository_path), t)
                     .child(icon("git", size::ICON_SM, t.file_selection_marker))
                     .child(
                         div()

@@ -264,12 +264,17 @@ impl Render for Workbench {
             && !self.env.locked
             && let Some(text) = &self.notice
         {
-            root = root.child(
+            let closing = self.notice_closing;
+            let seq = self.notice_seq;
+            let reduced = cx.reduce_motion();
+            let toast_id = SharedString::from(format!(
+                "notice-{}-{}",
+                seq,
+                if closing { "out" } else { "in" }
+            ));
+            let notice_card =
                 div()
-                    .absolute()
-                    .bottom(px(space::LG))
-                    .left(px(space::LG))
-                    .right(px(size::RAIL_WIDTH + space::LG))
+                    .id(("notice-bar", seq))
                     .min_h(px(size::NOTICE_HEIGHT))
                     .flex()
                     .items_center()
@@ -281,6 +286,16 @@ impl Render for Workbench {
                     .border_color(t.floating_border())
                     .rounded(px(radius::LG))
                     .shadow(t.tooltip_shadow())
+                    .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
+                        v.notice_hovered = *hovered;
+                        if !*hovered && v.notice.is_some() && !v.notice_closing {
+                            v.schedule_notice_dismiss(
+                                v.notice_seq,
+                                crate::design::motion::NOTICE_HOVER_GRACE_MS,
+                                cx,
+                            );
+                        }
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -295,28 +310,40 @@ impl Render for Workbench {
                             d.child(tool("retry", "save", "重试保存", t, true).on_click(
                                 cx.listener(|v, _, _, cx| {
                                     v.save();
-                                    v.notice = None;
-                                    cx.notify();
+                                    v.dismiss_notice(cx);
                                 }),
                             ))
                         },
                     )
                     .child(
-                        tool("notice-close", "close", "", t, false).on_click(cx.listener(
-                            |v, _, _, cx| {
-                                v.notice = None;
-                                cx.notify();
-                            },
-                        )),
-                    ),
+                        tool("notice-close", "close", "", t, false)
+                            .on_click(cx.listener(|v, _, _, cx| v.dismiss_notice(cx))),
+                    );
+            root = root.child(
+                div()
+                    .absolute()
+                    .bottom(px(space::LG))
+                    .left(px(space::LG))
+                    .right(px(size::RAIL_WIDTH + space::LG))
+                    .child(crate::ui::animate_toast(
+                        notice_card,
+                        toast_id,
+                        closing,
+                        reduced,
+                    )),
             );
         }
         if !self.dialogs.is_empty() {
             root = root.child(self.dialog_view(window.is_a11y_active(), cx));
+        } else if !self.closing_dialogs.is_empty() {
+            root = root.child(self.closing_dialog_view(cx));
         }
         if self.popover.is_some() {
             root = root.child(self.popover_view(window.viewport_size(), cx));
+        } else if self.closing_popover.is_some() {
+            root = root.child(self.closing_popover_view(window.viewport_size(), cx));
         }
+        root = root.child(self.hover_tip.clone());
         for env in std::iter::once(&mut self.env).chain(&mut self.parked) {
             let visible = model::all(&model::current(&env.doc).layout);
             for (id, t) in &mut env.tools {

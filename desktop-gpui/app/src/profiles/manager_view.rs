@@ -176,23 +176,37 @@ impl Workbench {
                     .child(editor_pane),
             );
 
-        let enter_duration =
-            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .child(panel.with_animation(
-                "connections-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.65 + 0.35 * p),
-            ))
-            .when(ed.saving, |d| d.child(div().absolute().inset_0().occlude()))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "connections-out"
+                    } else {
+                        "connections-in"
+                    },
+                    closing,
+                    reduced,
+                ))
+                .when(ed.saving, |d| d.child(div().absolute().inset_0().occlude())),
+            if closing {
+                "connections-scrim-out"
+            } else {
+                "connections-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     fn connection_detail(
@@ -327,8 +341,9 @@ impl Workbench {
         let dir = ed.tab_dir;
         let animated_body = div().relative().child(body).with_animation(
             ("conn-tab-stage", ed.tab_seq as usize),
-            Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()),
-            move |el, p| el.left(px(dir * 10.0 * (1.0 - p))).opacity(0.35 + 0.65 * p),
+            Animation::new(Duration::from_millis(crate::design::motion::BASE))
+                .with_easing(crate::design::motion::ease_out_cubic),
+            move |el, p| el.left(px(dir * 7.0 * (1.0 - p))).opacity(0.35 + 0.65 * p),
         );
 
         let scroll = div()

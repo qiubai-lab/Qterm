@@ -12,7 +12,7 @@ impl Workbench {
             if !matches!(done.await, Ok(Ok(()))) {
                 let _ = this.update(cx, |v, cx| {
                     if v.env.id == env && !v.env.locked {
-                        v.message("未能确认服务端会话已结束，请检查保留会话", cx)
+                        v.message("未能确认服务端会话已结束，请稍后重试", cx)
                     }
                 });
             }
@@ -50,7 +50,7 @@ impl Workbench {
             .as_ref()
             .is_some_and(|s| s.inventory.contains_key(&id))
         {
-            self.message("请先处理保留会话，再更换连接目标", cx);
+            self.message("当前服务端会话尚未释放，请稍后再更换连接目标", cx);
             return;
         }
         self.marked.abandon();

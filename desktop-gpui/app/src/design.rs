@@ -91,30 +91,67 @@ pub mod size {
 pub mod motion {
     use gpui::SpringConfig;
     use std::time::Duration;
-    pub const TOOLTIP: u64 = 85;
-    pub const FAST: u64 = 90;
-    pub const POPOVER: u64 = 95;
-    pub const BASE: u64 = 140;
-    pub const DIALOG: u64 = 140;
-    pub const SLOW: u64 = 200;
+    pub const TOOLTIP: u64 = 150;
+    pub const TOOLTIP_EXIT: u64 = 120;
+    pub const FAST: u64 = 130;
+    pub const POPOVER: u64 = 210;
+    pub const POPOVER_EXIT: u64 = 160;
+    pub const BANNER: u64 = 220;
+    pub const BANNER_EXIT: u64 = 165;
+    pub const BASE: u64 = 220;
+    pub const TOAST: u64 = 240;
+    pub const TOAST_EXIT: u64 = 180;
+    pub const DIALOG: u64 = 250;
+    pub const DIALOG_EXIT: u64 = 190;
+    pub const SLOW: u64 = 280;
 
-    /// Snappy critically-damped spring for segmented thumbs, switches and selection indicators.
-    pub const SPRING_CONTROL: SpringConfig = SpringConfig::new(560.0, 42.0, 1.0);
+    /// Auto-dismiss durations for transient feedback notices.
+    pub const NOTICE_DISMISS_INFO_MS: u64 = 2400;
+    pub const NOTICE_DISMISS_WARN_MS: u64 = 4200;
+    pub const NOTICE_HOVER_GRACE_MS: u64 = 1200;
+
+    /// Smooth critically-damped spring for segmented thumbs, switches and selection indicators.
+    pub const SPRING_CONTROL: SpringConfig = SpringConfig::new(380.0, 39.0, 1.0);
     /// Softer spring for tone and color transitions.
-    pub const SPRING_TONE: SpringConfig = SpringConfig::new(420.0, 38.0, 1.0);
+    pub const SPRING_TONE: SpringConfig = SpringConfig::new(300.0, 34.0, 1.0);
 
     /// Collapse to an instant change when the platform asks for reduced motion.
     pub fn duration(ms: u64, reduce: bool) -> Duration {
         Duration::from_millis(if reduce { 1 } else { ms })
     }
+
+    pub fn ease_out_cubic(t: f32) -> f32 {
+        let inv = 1.0 - t.clamp(0.0, 1.0);
+        1.0 - inv * inv * inv
+    }
+
+    pub fn ease_out_quint_fn(t: f32) -> f32 {
+        let inv = 1.0 - t.clamp(0.0, 1.0);
+        1.0 - inv * inv * inv * inv * inv
+    }
+
+    pub fn ease_in_cubic(t: f32) -> f32 {
+        let x = t.clamp(0.0, 1.0);
+        x * x * x
+    }
+
+    pub fn ease_in_out_cubic(t: f32) -> f32 {
+        let x = t.clamp(0.0, 1.0);
+        if x < 0.5 {
+            4.0 * x * x * x
+        } else {
+            let f = -2.0 * x + 2.0;
+            1.0 - (f * f * f) * 0.5
+        }
+    }
 }
 
 /// Opacity steps shared by every theme.
 pub mod opacity {
-    pub const PRESSED: f32 = 0.78;
+    pub const PRESSED: f32 = 0.82;
     pub const DISABLED: f32 = 0.45;
     /// Starting opacity for floating layers fading in.
-    pub const ENTER_FROM: f32 = 0.6;
+    pub const ENTER_FROM: f32 = 0.0;
 }
 
 /// One typographic role: size, line height and weight always travel together.

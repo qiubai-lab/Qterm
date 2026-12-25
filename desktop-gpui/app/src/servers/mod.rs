@@ -6,7 +6,6 @@ mod catalog;
 mod disconnect;
 mod editor_view;
 pub mod env_menu;
-mod inventory;
 pub(crate) mod log;
 pub mod manager;
 mod manager_view;
@@ -263,6 +262,8 @@ impl Workbench {
         if active {
             self.marked.abandon();
             self.dialogs.clear();
+            self.lock_password.take();
+            self.lock_error = None;
             self.notice = None;
             self.pasting = None;
             self.cancel_pointer();

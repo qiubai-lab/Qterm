@@ -1,6 +1,6 @@
 //! Anchored floating popover menus for target pickers, tab menus, and terminal context menus.
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, motion, radius, size, space},
     theme::mono,
     ui::icon,
     workbench::Workbench,
@@ -177,14 +177,35 @@ impl Workbench {
         self.cancel_pointer();
         self.tab_ui.cancel_edit();
         self.report_focus(false);
+        crate::ui::clear_hover_tip(cx);
+        self.closing_popover = None;
         self.popover = Some(popover);
         cx.notify();
     }
 
     pub fn close_popover(&mut self, cx: &mut Context<Self>) {
-        if self.popover.take().is_some() {
+        if let Some(pop) = self.popover.take() {
             self.marked.abandon();
             self.report_focus(self.active);
+            if !cx.reduce_motion() {
+                self.closing_popover_seq = self.closing_popover_seq.wrapping_add(1);
+                let seq = self.closing_popover_seq;
+                self.closing_popover = Some((seq, pop));
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(
+                            crate::design::motion::POPOVER_EXIT,
+                        ))
+                        .await;
+                    let _ = this.update(cx, |v, cx| {
+                        if v.closing_popover.as_ref().is_some_and(|(id, _)| *id == seq) {
+                            v.closing_popover = None;
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
             cx.notify();
         }
     }
@@ -239,6 +260,36 @@ impl Workbench {
         let Some(pop) = &self.popover else {
             return div().into_any_element();
         };
+        self.render_popover(pop, viewport, cx)
+    }
+
+    pub fn closing_popover_view(
+        &self,
+        viewport: Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some((seq, pop)) = &self.closing_popover else {
+            return div().into_any_element();
+        };
+        let reduced = cx.reduce_motion();
+        let exit_id = SharedString::from(format!("popover-exit-{seq}"));
+        let content = self.render_popover(pop, viewport, cx);
+        crate::ui::animate_popover_panel(
+            div().absolute().inset_0().child(content),
+            exit_id,
+            true,
+            -3.0,
+            reduced,
+        )
+        .into_any_element()
+    }
+
+    fn render_popover(
+        &self,
+        pop: &Popover,
+        viewport: Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = self.theme();
         if let Some(picker) = &pop.picker {
             return self.picker_view(picker, pop.anchor, viewport, cx);
@@ -316,6 +367,16 @@ impl Workbench {
                     .pl(px(space::MD))
                     .pr(px(7.))
                     .rounded(px(radius::SM))
+                    .border_1()
+                    .border_color(if active {
+                        if danger {
+                            rgb(t.danger).into()
+                        } else {
+                            t.active_row_border().into()
+                        }
+                    } else {
+                        transparent_black()
+                    })
                     .cursor_pointer()
                     .when(active, |d| {
                         d.bg(if danger {
@@ -323,10 +384,31 @@ impl Workbench {
                         } else {
                             t.active_row_bg()
                         })
+                        .child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(5.))
+                                .bottom(px(5.))
+                                .w(px(2.))
+                                .rounded_r(px(2.))
+                                .bg(rgb(if danger { t.danger } else { t.selection_marker })),
+                        )
                     })
                     .hover(move |s| {
-                        s.bg(rgb(if danger { t.danger_bg } else { t.hover }))
-                            .text_color(rgb(if danger { t.danger } else { t.text_strong }))
+                        if danger {
+                            s.bg(rgb(t.danger_bg))
+                                .border_color(rgb(t.danger))
+                                .text_color(rgb(t.danger))
+                        } else if active {
+                            s.bg(t.active_row_bg())
+                                .border_color(t.active_row_border())
+                                .text_color(rgb(t.text_strong))
+                        } else {
+                            s.bg(t.row_hover_bg())
+                                .border_color(t.row_hover_border())
+                                .text_color(rgb(t.text_strong))
+                        }
                     })
                     .child(icon(
                         item.icon,
@@ -437,11 +519,10 @@ impl Workbench {
             )
             .child(card.with_animation(
                 "menu-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(motion::ease_out_cubic),
                 move |d, p| {
-                    let lift = if reduced { 0. } else { (1. - p) * 3. };
-                    d.top(top_y + px(lift))
-                        .opacity(opacity::ENTER_FROM + p * (1. - opacity::ENTER_FROM))
+                    let lift = if reduced { 0. } else { -5.0 * (1. - p) };
+                    d.top(top_y + px(lift)).opacity(p)
                 },
             ))
             .into_any_element()

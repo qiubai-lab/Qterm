@@ -1,4 +1,4 @@
-mod files;
+pub(crate) mod files;
 pub(crate) mod git;
 mod jobs;
 pub mod network;
@@ -407,10 +407,6 @@ impl Workbench {
                     .id(SharedString::from(format!("{id}-target")))
                     .role(Role::Button)
                     .aria_label("选择连接")
-                    .tooltip(crate::ui::tip(
-                        format!("{target_label} · {endpoint_meta} · 选择连接"),
-                        t,
-                    ))
                     .flex()
                     .items_center()
                     .gap(px(crate::design::space::XS))
@@ -446,7 +442,51 @@ impl Workbench {
                     .min_w_0()
                     .flex_1()
                     .overflow_hidden()
-                    .child(
+                    .child(if let Some(pid) = target.clone() {
+                        let info_block = id.to_owned();
+                        div()
+                            .id(SharedString::from(format!("{id}-endpoint")))
+                            .role(Role::Button)
+                            .aria_label("查看主机概要")
+                            .tooltip(crate::ui::tip("查看主机概要并复制地址", t))
+                            .h(px(20.))
+                            .px(px(5.))
+                            .rounded(px(crate::design::radius::SM))
+                            .border_1()
+                            .border_color(if active && remote_connected {
+                                rgb(t.subtle).into()
+                            } else {
+                                transparent_black()
+                            })
+                            .flex()
+                            .items_center()
+                            .max_w(px(178.))
+                            .min_w_0()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(crate::theme::mono())
+                                    .font_features(crate::theme::tabular_figures())
+                                    .text_size(px(crate::design::Type::CAPTION.size))
+                                    .line_height(px(crate::design::Type::CAPTION.line))
+                                    .text_color(rgb(endpoint_color))
+                                    .child(endpoint_meta),
+                            )
+                            .on_click(cx.listener(move |v, e: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                v.open_host_info(
+                                    info_block.clone(),
+                                    pid.clone(),
+                                    e.position(),
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .into_any_element()
+                    } else {
                         div()
                             .max_w(px(170.))
                             .min_w_0()
@@ -456,8 +496,9 @@ impl Workbench {
                             .text_size(px(crate::design::Type::CAPTION.size))
                             .line_height(px(crate::design::Type::CAPTION.line))
                             .text_color(rgb(endpoint_color))
-                            .child(endpoint_meta),
-                    )
+                            .child(endpoint_meta)
+                            .into_any_element()
+                    })
                     .when(state.running.is_some(), |d| {
                         d.child(
                             div()
@@ -502,7 +543,7 @@ impl Workbench {
                 t.block_border
             }))
             .when(static_ring, |d| d.shadow(t.block_active_shadow()))
-            .bg(rgb(t.surface))
+            .bg(rgb(t.canvas))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, _, _, cx| v.change(Action::Focus(focus.clone()), cx)),

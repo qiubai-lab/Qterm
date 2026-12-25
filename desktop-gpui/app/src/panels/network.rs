@@ -131,6 +131,8 @@ impl From<&Rule> for Row {
 #[derive(Default)]
 pub struct Editor {
     pending: Option<(String, &'static str)>,
+    pub(super) scroll: gpui::ScrollHandle,
+    pub(crate) scroll_reveal: crate::ui::ScrollReveal,
 }
 
 impl Editor {

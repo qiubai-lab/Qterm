@@ -114,6 +114,7 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&ed.scroll)
             .flex()
             .flex_col()
             .gap(px(4.))
@@ -428,13 +429,37 @@ impl Workbench {
             }
         }
 
+        let scroll_block = id.to_owned();
+        let reduced = cx.reduce_motion();
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .child(toolbar)
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .on_scroll(cx.listener(move |v, _, _, cx| {
+                        v.poke_scroll(
+                            scroll_block.clone(),
+                            crate::workbench::ScrollSlot::Network,
+                            cx,
+                        )
+                    }))
+                    .child(list)
+                    .child(crate::ui::overlay_scrollbar(
+                        format!("network-{id}"),
+                        crate::ui::ScrollMetrics::Handle(ed.scroll.clone()),
+                        ed.scroll_reveal,
+                        t,
+                        reduced,
+                    )),
+            )
             .into_any_element()
     }
 

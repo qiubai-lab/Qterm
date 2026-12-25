@@ -183,22 +183,36 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(stage));
 
-        let enter_duration =
-            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .child(panel.with_animation(
-                "credentials-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.65 + 0.35 * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "credentials-out"
+                    } else {
+                        "credentials-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "credentials-scrim-out"
+            } else {
+                "credentials-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     fn credential_sidebar(&self, mgr: &CredentialManager, cx: &mut Context<Self>) -> Div {
@@ -463,8 +477,9 @@ impl Workbench {
                     .child(content)
                     .with_animation(
                         ("cred-stage", mgr.stage_seq as usize),
-                        Animation::new(Duration::from_millis(190)).with_easing(ease_out_quint()),
-                        move |el, p| el.top(px(dir * 7.0 * (1.0 - p))).opacity(0.38 + 0.62 * p),
+                        Animation::new(Duration::from_millis(crate::design::motion::BASE))
+                            .with_easing(crate::design::motion::ease_out_cubic),
+                        move |el, p| el.top(px(dir * 6.0 * (1.0 - p))).opacity(0.38 + 0.62 * p),
                     ),
             )
     }

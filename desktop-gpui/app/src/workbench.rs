@@ -66,12 +66,22 @@ pub struct Workbench {
     pub active: bool,
     pub access_epoch: u64,
     pub dialogs: Vec<Dialog>,
+    pub closing_dialogs: Vec<(u64, Dialog)>,
+    pub closing_dialog_seq: u64,
+    pub lock_password: crate::dialogs::Field,
+    pub lock_error: Option<String>,
     pub popover: Option<crate::popover::Popover>,
+    pub closing_popover: Option<(u64, crate::popover::Popover)>,
+    pub closing_popover_seq: u64,
+    pub hover_tip: gpui::Entity<crate::ui::HoverTipOverlay>,
     pub last_pointer: gpui::Point<gpui::Pixels>,
     pub marked: Preedit,
     pub caret: Option<gpui::Bounds<gpui::Pixels>>,
     pub caret_scale: f32,
     pub notice: Option<String>,
+    pub notice_seq: u64,
+    pub notice_closing: bool,
+    pub notice_hovered: bool,
     pub selection: Option<Selection>,
     pub editor_selection: Option<uuid::Uuid>,
     pub divider: Option<crate::layout::Divider>,
@@ -144,6 +154,7 @@ impl Workbench {
                 view.cancel_pointer();
                 view.blur_tab_rename(cx);
                 view.close_popover(cx);
+                crate::ui::clear_hover_tip(cx);
             }
             cx.notify();
         })
@@ -162,6 +173,7 @@ impl Workbench {
         }
         let display = crate::platform::display::Preferences::load(high_contrast);
         display.sync(cx);
+        let hover_tip = crate::ui::HoverTipOverlay::new(cx);
         let mut view = Self {
             display,
             host,
@@ -177,8 +189,18 @@ impl Workbench {
             env,
             parked: Vec::new(),
             notice,
+            notice_seq: 0,
+            notice_closing: false,
+            notice_hovered: false,
             dialogs: Vec::new(),
+            closing_dialogs: Vec::new(),
+            closing_dialog_seq: 0,
+            lock_password: crate::dialogs::Field::new("主密码", String::new(), true),
+            lock_error: None,
             popover: None,
+            closing_popover: None,
+            closing_popover_seq: 0,
+            hover_tip,
             last_pointer: gpui::point(gpui::px(80.), gpui::px(56.)),
             marked,
             caret: None,
@@ -215,11 +237,73 @@ impl Workbench {
     pub fn message(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         let message = message.into();
         if let Some(form) = self.dialogs.last_mut() {
-            form.error = Some(message)
-        } else {
-            self.notice = Some(message)
+            form.error = Some(message);
+            cx.notify();
+            return;
         }
+        let is_warn = message.contains("失败")
+            || message.contains("错误")
+            || message.contains("无法")
+            || message.contains("中断")
+            || message.contains("未保存")
+            || message.contains("拒绝");
+        let delay = if is_warn {
+            crate::design::motion::NOTICE_DISMISS_WARN_MS
+        } else {
+            crate::design::motion::NOTICE_DISMISS_INFO_MS
+        };
+        self.notice_seq = self.notice_seq.wrapping_add(1);
+        self.notice_closing = false;
+        self.notice_hovered = false;
+        self.notice = Some(message);
+        self.schedule_notice_dismiss(self.notice_seq, delay, cx);
         cx.notify();
+    }
+
+    pub fn schedule_notice_dismiss(&mut self, seq: u64, delay_ms: u64, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(delay_ms))
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if v.notice_seq == seq && v.notice.is_some() && !v.notice_hovered {
+                    v.dismiss_notice(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if self.notice.is_none() || self.notice_closing {
+            return;
+        }
+        if cx.reduce_motion() {
+            self.notice = None;
+            self.notice_closing = false;
+            self.notice_hovered = false;
+            cx.notify();
+            return;
+        }
+        let seq = self.notice_seq;
+        self.notice_closing = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(
+                    crate::design::motion::TOAST_EXIT,
+                ))
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if v.notice_seq == seq && v.notice_closing {
+                    v.notice = None;
+                    v.notice_closing = false;
+                    v.notice_hovered = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn cancel_pointer(&mut self) {
@@ -293,7 +377,7 @@ impl Workbench {
                             if !matches!(job.await, Ok(Ok(()))) {
                                 let _ = this.update(cx, |v, cx| {
                                     if v.env.id == env {
-                                        v.message("无法结束服务端会话，请检查保留会话列表", cx)
+                                        v.message("无法结束服务端会话，请稍后重试", cx)
                                     }
                                 });
                             }
@@ -459,4 +543,90 @@ impl Workbench {
         })
         .detach();
     }
+
+    fn scroll_reveal_mut(
+        &mut self,
+        env_id: Uuid,
+        block_id: &str,
+        slot: ScrollSlot,
+    ) -> Option<&mut crate::ui::ScrollReveal> {
+        let env = self.environment(env_id)?;
+        match slot {
+            ScrollSlot::Terminal => env.panes.get_mut(block_id).map(|p| &mut p.scroll_reveal),
+            ScrollSlot::Files => env
+                .tools
+                .get_mut(block_id)
+                .map(|t| &mut t.files.scroll_reveal),
+            ScrollSlot::Editor => env
+                .tools
+                .get_mut(block_id)
+                .map(|t| &mut t.files.editor_scroll_reveal),
+            ScrollSlot::GitChanges => env
+                .tools
+                .get_mut(block_id)
+                .map(|t| &mut t.git.changes_scroll_reveal),
+            ScrollSlot::GitGraph => env
+                .tools
+                .get_mut(block_id)
+                .map(|t| &mut t.git.graph_scroll_reveal),
+            ScrollSlot::Network => env
+                .tools
+                .get_mut(block_id)
+                .map(|t| &mut t.network_editor.scroll_reveal),
+        }
+    }
+
+    pub fn poke_scroll(&mut self, block_id: String, slot: ScrollSlot, cx: &mut Context<Self>) {
+        let env_id = self.env.id;
+        let Some(reveal) = self.scroll_reveal_mut(env_id, &block_id, slot) else {
+            return;
+        };
+        let seq = reveal.trigger();
+        cx.notify();
+        let fade_ms = if cx.reduce_motion() {
+            1
+        } else {
+            crate::design::motion::SLOW
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(900))
+                .await;
+            let should_finish = this
+                .update(cx, |v, cx| {
+                    if let Some(r) = v.scroll_reveal_mut(env_id, &block_id, slot)
+                        && r.begin_fade(seq)
+                    {
+                        cx.notify();
+                        return true;
+                    }
+                    false
+                })
+                .unwrap_or(false);
+            if !should_finish {
+                return;
+            }
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(fade_ms))
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if let Some(r) = v.scroll_reveal_mut(env_id, &block_id, slot)
+                    && r.finish_fade(seq)
+                {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScrollSlot {
+    Terminal,
+    Files,
+    Editor,
+    GitChanges,
+    GitGraph,
+    Network,
 }

@@ -172,6 +172,10 @@ impl Workbench {
             }
         } else if let Some(s) = &pane.session {
             s.edit(Edit::Scroll(lines));
+            let has_history = pane.frame.as_ref().is_some_and(|f| f.history > 0);
+            if has_history {
+                self.poke_scroll(id.to_owned(), crate::workbench::ScrollSlot::Terminal, cx);
+            }
         }
     }
 }

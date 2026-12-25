@@ -110,7 +110,12 @@ Violating any rule below is a bug:
    - stay mounted with constant width and toggle opacity/pointer state.
 7. **Fixed Dialog & Multi-Step Geometry**: Dialogs and multi-step wizards (e.g., Settings, Merge Wizard, Connection/Vault Managers) must keep a constant outer width and consistent body height across tabs/steps, with internal `.overflow_y_scroll()` on the body.
 8. **Window State Stability**: Maximizing, restoring, pinning, or activating/deactivating the window must never change titlebar height (`size::TITLEBAR`), button widths, or stage padding.
-9. **Motion Discipline**: Use `motion::duration(ms, cx.reduce_motion())` with `ease_out_quint()` (`motion::TOOLTIP = 85 ms`, `motion::POPOVER = 95 ms` with optional `3 px -> 0` float on absolute `top`, `motion::DIALOG = 140 ms`) and `motion::SPRING_CONTROL` / `SPRING_TONE`. Animate only `opacity`, `color`, `BoxShadow`, or absolute overlay coordinates. Never animate `width`, `height`, `padding`, or `margin` of flow elements.
+9. **Motion Discipline**: Use `motion::duration(ms, cx.reduce_motion())` and the shared helpers in `crate::ui` (`animate_modal_panel`, `animate_backdrop`, `animate_popover_panel`, `animate_toast`):
+   - **Dialogs**: `motion::DIALOG = 150 ms` enter (`ease_out_quint`, `6 px → 0` + `opacity 0 → 1`), `motion::DIALOG_EXIT = 110 ms` exit (`ease_in_cubic`, `0 → 4 px` + `opacity 1 → 0`), driven via `Workbench::closing_dialogs` so dismissal never blocks new interactions.
+   - **Popovers / Pickers / Menus**: `motion::POPOVER = 110 ms` enter (`4 px → 0`), `motion::POPOVER_EXIT = 85 ms` exit (`0 → -3 px`), driven via `Workbench::closing_popover`.
+   - **Tooltips**: `motion::TOOLTIP = 85 ms` (`ease_out_cubic`, `2 px → 0` + `opacity 0 → 1`).
+   - **Notices / Toasts**: `motion::TOAST = 140 ms` enter / `motion::TOAST_EXIT = 120 ms` exit, auto-dismissing after `NOTICE_DISMISS_INFO_MS = 2400 ms` (info/success) or `NOTICE_DISMISS_WARN_MS = 4200 ms` (warning/error), pausing on hover with `NOTICE_HOVER_GRACE_MS = 1200 ms` resume delay.
+   - **Controls**: `motion::SPRING_CONTROL` / `SPRING_TONE` for switches and sliding pills, `opacity::PRESSED = 0.82` for tactile press feedback. Animate only `opacity`, `color`, `BoxShadow`, or absolute/relative overlay offsets. Never animate `width`, `height`, `padding`, or `margin` of flow elements.
 
 ## 6. Review Checklist Before Merging Any GPUI UI Change
 

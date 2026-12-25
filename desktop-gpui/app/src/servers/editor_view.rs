@@ -374,8 +374,9 @@ impl Workbench {
             .child(transport_note)
             .with_animation(
                 ("srv-stage", mgr.stage_seq as usize),
-                Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()),
-                move |el, p| el.top(px(dir * 6.0 * (1.0 - p))).opacity(0.4 + 0.6 * p),
+                Animation::new(Duration::from_millis(crate::design::motion::BASE))
+                    .with_easing(crate::design::motion::ease_out_cubic),
+                move |el, p| el.top(px(dir * 5.0 * (1.0 - p))).opacity(0.4 + 0.6 * p),
             );
 
         let (status_msg, status_err) = if let Some(err) = &d.error {

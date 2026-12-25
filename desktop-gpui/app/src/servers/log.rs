@@ -1,9 +1,9 @@
 use crate::{
-    design::{Type, Typography, motion, opacity, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     dialogs::Dialog,
     popover::Popover,
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, action_button, icon, status_badge, tip, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge, tool},
     workbench::Workbench,
 };
 use chrono::{DateTime, Utc};
@@ -644,7 +644,7 @@ impl Workbench {
                 .child(
                     div()
                         .id("log-reason-detail")
-                        .tooltip(tip(reason.clone(), t))
+                        .when(reason.len() > 28, |d| d.hover_tip(reason.clone(), t))
                         .child(detail_row("结果详情", reason, false)),
                 )
             })
@@ -767,24 +767,41 @@ impl Workbench {
             .child(body)
             .child(footer);
 
-        let enter_duration = motion::duration(motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
-            )
-            .child(panel.with_animation(
-                "access-log-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .when(!closing, |el| {
+                    el.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+                    )
+                })
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "access-log-out"
+                    } else {
+                        "access-log-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "access-log-scrim-out"
+            } else {
+                "access-log-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 }

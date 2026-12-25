@@ -130,10 +130,6 @@ impl Workbench {
                     .id(SharedString::from(format!("{id}-target")))
                     .role(Role::Button)
                     .aria_label("选择终端连接")
-                    .tooltip(crate::ui::tip(
-                        format!("{label} · {endpoint_meta} · 选择连接"),
-                        t,
-                    ))
                     .flex()
                     .items_center()
                     .gap(px(design::space::XS))
@@ -182,18 +178,65 @@ impl Workbench {
                     .flex_1()
                     .overflow_hidden()
                     .when(width >= 260., |row| {
-                        row.child(
-                            div()
-                                .max_w(px(170.))
-                                .min_w_0()
-                                .truncate()
-                                .font_family(mono())
-                                .font_features(crate::theme::tabular_figures())
-                                .text_size(px(design::Type::CAPTION.size))
-                                .line_height(px(design::Type::CAPTION.line))
-                                .text_color(rgb(endpoint_color))
-                                .child(endpoint_meta),
-                        )
+                        if let Some(pid) = profile.clone() {
+                            let info_block = id.to_owned();
+                            row.child(
+                                div()
+                                    .id(SharedString::from(format!("{id}-endpoint")))
+                                    .role(Role::Button)
+                                    .aria_label("查看主机概要")
+                                    .tooltip(crate::ui::tip("查看主机概要并复制地址", t))
+                                    .h(px(20.))
+                                    .px(px(5.))
+                                    .rounded(px(design::radius::SM))
+                                    .border_1()
+                                    .border_color(if active && remote_connected {
+                                        rgb(t.subtle).into()
+                                    } else {
+                                        transparent_black()
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .max_w(px(178.))
+                                    .min_w_0()
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_family(mono())
+                                            .font_features(crate::theme::tabular_figures())
+                                            .text_size(px(design::Type::CAPTION.size))
+                                            .line_height(px(design::Type::CAPTION.line))
+                                            .text_color(rgb(endpoint_color))
+                                            .child(endpoint_meta),
+                                    )
+                                    .on_click(cx.listener(move |v, e: &ClickEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        v.open_host_info(
+                                            info_block.clone(),
+                                            pid.clone(),
+                                            e.position(),
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                        } else {
+                            row.child(
+                                div()
+                                    .max_w(px(170.))
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(mono())
+                                    .font_features(crate::theme::tabular_figures())
+                                    .text_size(px(design::Type::CAPTION.size))
+                                    .line_height(px(design::Type::CAPTION.line))
+                                    .text_color(rgb(endpoint_color))
+                                    .child(endpoint_meta),
+                            )
+                        }
                     })
                     .when(layout.show_protocol && phase == Phase::Ready, |row| {
                         let ready = !osc_enabled || directory.is_some();
@@ -283,6 +326,18 @@ impl Workbench {
             } else {
                 None
             };
+        let scroll_metrics = frame.as_ref().and_then(|f| {
+            if f.history == 0 {
+                return None;
+            }
+            let rows = f.size.rows as f32;
+            let history = f.history as f32;
+            Some(crate::ui::ScrollMetrics::Fractional {
+                ratio: rows / (history + rows),
+                progress: 1.0 - (f.offset as f32 / history),
+                active: f.offset > 0,
+            })
+        });
         let measuring = self.smoke && active;
         let grid = canvas(
             move |bounds, _, cx| {
@@ -313,6 +368,13 @@ impl Workbench {
             },
         )
         .size_full();
+        let scroll_reveal = self
+            .env
+            .panes
+            .get(id)
+            .map(|p| p.scroll_reveal)
+            .unwrap_or_default();
+        let reduced = cx.reduce_motion();
         let block = id.to_owned();
         let mut body = div()
             .relative()
@@ -323,6 +385,15 @@ impl Workbench {
             .px(px(design::TERMINAL_PADDING))
             .cursor_text()
             .child(grid)
+            .when_some(scroll_metrics, |d, metrics| {
+                d.child(crate::ui::overlay_scrollbar(
+                    format!("term-{id}"),
+                    metrics,
+                    scroll_reveal,
+                    t,
+                    reduced,
+                ))
+            })
             .on_scroll(cx.listener(move |v, e, _, cx| v.wheel(&block, e, cx)));
         for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
             let block = id.to_owned();
@@ -499,8 +570,11 @@ impl Workbench {
                     )
                     .with_animation(
                         SharedString::from(format!("search-in-{id}")),
-                        Animation::new(std::time::Duration::from_millis(125)),
-                        |d, p| d.opacity(0.5 + p * 0.5),
+                        Animation::new(std::time::Duration::from_millis(
+                            crate::design::motion::POPOVER,
+                        ))
+                        .with_easing(crate::design::motion::ease_out_cubic),
+                        |d, p| d.relative().top(px(-4.0 * (1.0 - p))).opacity(p),
                     ),
             );
         }

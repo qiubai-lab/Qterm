@@ -4,7 +4,7 @@ use crate::{
     design::{Type, Typography, motion, opacity, radius, size, space},
     dialogs::{Dialog, Field},
     popover::{Popover, clamp_origin},
-    ui::{icon, tip},
+    ui::{HoverTipExt, icon},
     workbench::Workbench,
     workspace::model,
 };
@@ -20,8 +20,18 @@ enum Entry {
     Group(usize),
     New,
     Manage,
-    Disconnect,
     Retry,
+}
+
+pub struct HostInfoDialog {
+    pub block_id: String,
+    pub name: String,
+    pub username: String,
+    pub host: String,
+    pub port: u16,
+    pub can_disconnect: bool,
+    pub copied_field: Option<&'static str>,
+    pub origin: Point<Pixels>,
 }
 struct GroupList {
     name: String,
@@ -138,12 +148,8 @@ impl Workbench {
         if !matches!(node, LayoutNode::Network { .. }) {
             base.push(Entry::Local);
         }
-        if current.is_some() {
-            base.push(if self.has_live_session(&block) {
-                Entry::Disconnect
-            } else {
-                Entry::Retry
-            });
+        if current.is_some() && !self.has_live_session(&block) {
+            base.push(Entry::Retry);
         }
         base.extend(
             self.env
@@ -209,18 +215,6 @@ impl Workbench {
         match entry {
             Entry::New => self.add_profile(cx),
             Entry::Manage => self.manage_profiles(cx),
-            Entry::Disconnect => self.show(
-                Dialog::new("断开当前连接？")
-                    .description("当前面板的 SSH 会话和关联转发将结束。")
-                    .footer()
-                    .action("close", "取消", |_, _, _, _| {})
-                    .danger_filled_action("close", "断开连接", move |v, _, _, cx| {
-                        if v.env.active() == block {
-                            v.cancel_connection(cx);
-                        }
-                    }),
-                cx,
-            ),
             Entry::Retry => self.restart(cx),
             Entry::Group(_) => {}
             Entry::Target(_) | Entry::Local => {
@@ -327,7 +321,6 @@ impl Workbench {
                 ),
                 Entry::New => ("plus", "添加 SSH 连接".into(), String::new(), false),
                 Entry::Manage => ("settings", "连接管理".into(), String::new(), false),
-                Entry::Disconnect => ("close", "断开当前连接".into(), String::new(), false),
                 Entry::Retry => ("refresh", "重新连接".into(), String::new(), false),
                 Entry::Group(g) => ("files", p.groups[*g].name.clone(), String::new(), false),
                 Entry::Target(id) => {
@@ -353,12 +346,17 @@ impl Workbench {
                     )
                 }
             };
-            let fg = if entry == Entry::Disconnect {
-                t.danger
-            } else if checked {
+            let fg = if checked {
                 t.selection_marker
+            } else if active {
+                t.text_strong
             } else {
                 t.text
+            };
+            let icon_color = if checked || active {
+                t.selection_marker
+            } else {
+                t.icon
             };
             let hint = if detail.is_empty() {
                 label.clone()
@@ -368,8 +366,7 @@ impl Workbench {
             let mut row = div()
                 .id((if sub { "sub-target" } else { "target" }, i))
                 .role(Role::MenuItem)
-                .aria_label(hint.clone())
-                .tooltip(tip(hint, t))
+                .aria_label(hint)
                 .relative()
                 .overflow_hidden()
                 .flex()
@@ -384,12 +381,35 @@ impl Workbench {
                 .pl(px(space::MD))
                 .pr(px(7.))
                 .rounded(px(radius::SM))
+                .border_1()
+                .border_color(if active {
+                    t.active_row_border().into()
+                } else {
+                    transparent_black()
+                })
                 .cursor_pointer()
                 .text_color(rgb(fg))
                 .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-                .when(active, |d| d.bg(t.active_row_bg()))
-                .hover(move |s| s.bg(rgb(t.hover)))
-                .child(icon(name, size::ICON_XS, if checked { fg } else { t.icon }))
+                .when(active, |d| {
+                    d.bg(t.active_row_bg()).child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(5.))
+                            .bottom(px(5.))
+                            .w(px(2.))
+                            .rounded_r(px(2.))
+                            .bg(rgb(t.selection_marker)),
+                    )
+                })
+                .hover(move |s| {
+                    if active {
+                        s.bg(t.active_row_bg()).border_color(t.active_row_border())
+                    } else {
+                        s.bg(t.row_hover_bg()).border_color(t.row_hover_border())
+                    }
+                })
+                .child(icon(name, size::ICON_XS, icon_color))
                 .child(
                     div()
                         .flex_1()
@@ -496,11 +516,29 @@ impl Workbench {
         };
         let rows_height: f32 =
             rows.iter().map(row_h).sum::<f32>() + rows.len().saturating_sub(1) as f32 * 2.;
-        let height = (45. + sections + rows_height)
+        let desired_height = (45. + sections + rows_height)
             .clamp(96., 480.)
             .min(f32::from(viewport.height) - 16.);
         let width = 258.;
-        let pos = clamp_origin(anchor, width, height, viewport);
+        let gutter = 8.;
+        let vw = f32::from(viewport.width).max(width + gutter * 2.);
+        let vh = f32::from(viewport.height).max(96. + gutter * 2.);
+        let x = f32::from(anchor.x).min(vw - width - gutter).max(gutter);
+        let space_below = (vh - f32::from(anchor.y) - gutter).max(0.);
+        let above_edge = (f32::from(anchor.y) - 26.).max(gutter);
+        let space_above = (above_edge - gutter).max(0.);
+        let open_above = desired_height > space_below && space_above > space_below;
+        let height = if open_above {
+            desired_height.min(space_above.max(96.))
+        } else {
+            desired_height.min(space_below.max(96.))
+        };
+        let y = if open_above {
+            (above_edge - height).max(gutter)
+        } else {
+            f32::from(anchor.y).min(vh - height - gutter).max(gutter)
+        };
+        let pos = point(px(x), px(y));
         let card = |x: Pixels, y: Pixels, w: f32, h: f32| {
             div()
                 .absolute()
@@ -604,9 +642,10 @@ impl Workbench {
             )
             .child(main.with_animation(
                 "picker-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
+                Animation::new(enter_duration).with_easing(motion::ease_out_cubic),
                 move |d, r| {
-                    let lift = if reduced { 0. } else { (1. - r) * 3. };
+                    let travel = if open_above { 5. } else { -5. };
+                    let lift = if reduced { 0. } else { (1. - r) * travel };
                     d.top(top_y + px(lift))
                         .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * r)
                 },
@@ -648,6 +687,390 @@ impl Workbench {
             )));
         }
         overlay.into_any_element()
+    }
+
+    pub(crate) fn open_host_info(
+        &mut self,
+        block_id: String,
+        profile_id: String,
+        anchor: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.change(model::Action::Focus(block_id.clone()), cx);
+        let Some(profile) = self
+            .env
+            .profiles
+            .iter()
+            .find(|p| p.id().as_str() == profile_id)
+        else {
+            return;
+        };
+        let can_disconnect = self.has_live_session(&block_id);
+        let viewport = window.viewport_size();
+        let card_w = 326.;
+        let card_h = 258.;
+        let gutter = 8.;
+        let vh = f32::from(viewport.height);
+        let below_y = f32::from(anchor.y) + 8.;
+        let above_edge = (f32::from(anchor.y) - 22.).max(gutter);
+        let target_y = if below_y + card_h > vh - gutter && above_edge - card_h >= gutter {
+            above_edge - card_h
+        } else {
+            below_y
+        };
+        let origin = clamp_origin(
+            point(anchor.x - px(24.), px(target_y)),
+            card_w,
+            card_h,
+            viewport,
+        );
+        let dialog = Dialog::new(profile.name()).host_info_dialog(HostInfoDialog {
+            block_id,
+            name: profile.name().to_owned(),
+            username: profile.username().to_owned(),
+            host: profile.host().to_owned(),
+            port: profile.port(),
+            can_disconnect,
+            copied_field: None,
+            origin,
+        });
+        self.show(dialog, cx);
+    }
+
+    pub(crate) fn confirm_disconnect_block(&mut self, block_id: String, cx: &mut Context<Self>) {
+        self.show(
+            Dialog::new("断开当前连接？")
+                .description("当前面板的 SSH 会话和关联转发将结束。")
+                .footer()
+                .action("close", "取消", |_, _, _, _| {})
+                .danger_filled_action("disconnect", "断开连接", move |v, _, _, cx| {
+                    if v.env.active() == block_id {
+                        v.cancel_connection(cx);
+                    }
+                }),
+            cx,
+        );
+    }
+
+    pub(crate) fn host_info_dialog_view(
+        &self,
+        info: &HostInfoDialog,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.theme();
+        let endpoint = format!("{}@{}:{}", info.username, info.host, info.port);
+        let rows: [(&'static str, &'static str, String, bool); 4] = [
+            ("username", "用户名", info.username.clone(), false),
+            ("host", "主机", info.host.clone(), false),
+            ("port", "端口", info.port.to_string(), false),
+            ("endpoint", "完整地址", endpoint, true),
+        ];
+
+        let mut details = div()
+            .mx(px(space::LG))
+            .mt(px(space::MD + 2.))
+            .mb(px(space::MD))
+            .rounded(px(radius::MD))
+            .bg(rgb(t.raised))
+            .border_1()
+            .border_color(rgb(t.subtle))
+            .overflow_hidden()
+            .flex()
+            .flex_col();
+
+        for (idx, (field_key, label, value, highlight)) in rows.into_iter().enumerate() {
+            let copied = info.copied_field == Some(field_key);
+            let copy_val = value.clone();
+            details = details.child(
+                div()
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .px(px(space::MD + 2.))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .when(idx > 0, |d| d.border_t_1().border_color(rgb(t.subtle)))
+                    .child(
+                        div()
+                            .w(px(54.))
+                            .flex_shrink_0()
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.dim))
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(crate::theme::mono())
+                            .typo(Type::BODY_SM.weight(FontWeight::SEMIBOLD))
+                            .text_color(rgb(if highlight {
+                                t.block_active_endpoint_text
+                            } else {
+                                t.text_strong
+                            }))
+                            .child(value),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("host-copy-{field_key}")))
+                            .role(Role::Button)
+                            .aria_label(format!("复制{label}"))
+                            .hover_tip(
+                                if copied {
+                                    format!("已复制{label}")
+                                } else {
+                                    format!("复制{label}")
+                                },
+                                t,
+                            )
+                            .size(px(22.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(radius::SM))
+                            .border_1()
+                            .border_color(if copied {
+                                rgb(t.accent).into()
+                            } else {
+                                transparent_black()
+                            })
+                            .when(copied, |d| d.bg(rgb(t.accent_bg)))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                            .child(icon(
+                                if copied { "check" } else { "copy" },
+                                size::ICON_XS,
+                                if copied { t.accent } else { t.muted },
+                            ))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_val.clone()));
+                                if let Some(h) = v
+                                    .dialogs
+                                    .last_mut()
+                                    .and_then(|d| d.host_info_dialog.as_mut())
+                                {
+                                    h.copied_field = Some(field_key);
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+
+        let status_copy = match info.copied_field {
+            Some("username") => "已复制用户名",
+            Some("host") => "主机地址已复制",
+            Some("port") => "已复制端口",
+            Some("endpoint") => "已复制完整地址",
+            _ => "复制纯主机/IP",
+        };
+        let host_to_copy = info.host.clone();
+        let block_id = info.block_id.clone();
+
+        let header = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .px(px(space::LG))
+            .py(px(space::MD + 2.))
+            .rounded_t(px(radius::XL - 1.))
+            .bg(t.dialog_header_bg(false))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .size(px(28.))
+                            .flex_shrink_0()
+                            .rounded(px(radius::MD))
+                            .bg(rgb(t.accent_bg))
+                            .border_1()
+                            .border_color(rgb(t.group_heading_border()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon("computer", size::ICON_SM, t.accent)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .typo(Type::TITLE_SM)
+                                    .text_color(rgb(t.text_strong))
+                                    .truncate()
+                                    .child(info.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .typo(Type::CAPTION)
+                                    .text_color(rgb(t.dim))
+                                    .child("目标主机概要"),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("host-info-close")
+                    .role(Role::Button)
+                    .aria_label("关闭")
+                    .size(px(22.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(radius::SM))
+                    .border_1()
+                    .border_color(transparent_black())
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                    .child(icon("close", size::ICON_XS, t.muted))
+                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+            );
+
+        let footer = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .px(px(space::LG))
+            .pb(px(space::LG))
+            .pt(px(2.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(if info.copied_field.is_some() {
+                        t.accent
+                    } else {
+                        t.dim
+                    }))
+                    .child(status_copy),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .when(info.can_disconnect, |d| {
+                        d.child(
+                            crate::ui::action_button(
+                                "host-info-disconnect",
+                                "disconnect",
+                                "断开连接",
+                                crate::ui::ButtonTone::Danger,
+                                t,
+                                false,
+                            )
+                            .h(px(26.))
+                            .px(px(8.))
+                            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                            .on_click(cx.listener(
+                                move |v, _, w, cx| {
+                                    v.dismiss(w, cx);
+                                    v.confirm_disconnect_block(block_id.clone(), cx);
+                                },
+                            )),
+                        )
+                    })
+                    .child(
+                        crate::ui::action_button(
+                            "host-info-copy-host",
+                            if info.copied_field == Some("host") {
+                                "check"
+                            } else {
+                                "copy"
+                            },
+                            if info.copied_field == Some("host") {
+                                "已复制"
+                            } else {
+                                "复制主机地址"
+                            },
+                            crate::ui::ButtonTone::Primary,
+                            t,
+                            false,
+                        )
+                        .h(px(26.))
+                        .px(px(10.))
+                        .typo(Type::CAPTION.weight(FontWeight::SEMIBOLD))
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(host_to_copy.clone()));
+                            if let Some(h) = v
+                                .dialogs
+                                .last_mut()
+                                .and_then(|d| d.host_info_dialog.as_mut())
+                            {
+                                h.copied_field = Some("host");
+                            }
+                            cx.notify();
+                        })),
+                    ),
+            );
+
+        let reduced = cx.reduce_motion();
+        let enter_duration = motion::duration(motion::POPOVER, reduced);
+        let card = div()
+            .id("host-info-card")
+            .role(Role::Dialog)
+            .aria_label(format!("{} 目标主机概要", info.name))
+            .w(px(326.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(radius::XL))
+            .bg(t.floating_bg())
+            .border_1()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(details)
+            .child(footer);
+
+        div()
+            .id("host-info-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(info.origin.x)
+                    .top(info.origin.y)
+                    .child(card.with_animation(
+                        "host-info-in",
+                        Animation::new(enter_duration).with_easing(motion::ease_out_cubic),
+                        move |el, p| {
+                            let lift = if reduced { 0. } else { -5.0 * (1.0 - p) };
+                            el.top(px(lift))
+                                .opacity(opacity::ENTER_FROM + (1. - opacity::ENTER_FROM) * p)
+                        },
+                    )),
+            )
+            .into_any_element()
     }
 }
 

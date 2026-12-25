@@ -627,9 +627,9 @@ impl Workbench {
                 panel.with_animation(
                     id,
                     Animation::new(Duration::from_millis(crate::design::motion::DIALOG))
-                        .with_easing(ease_out_quint()),
+                        .with_easing(crate::design::motion::ease_out_cubic),
                     |el, p| {
-                        el.opacity(
+                        el.relative().top(px(6.0 * (1.0 - p))).opacity(
                             crate::design::opacity::ENTER_FROM
                                 + (1. - crate::design::opacity::ENTER_FROM) * p,
                         )

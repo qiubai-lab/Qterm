@@ -163,22 +163,36 @@ impl Workbench {
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(sidebar).child(detail));
 
-        let enter_duration =
-            crate::design::motion::duration(crate::design::motion::DIALOG, cx.reduce_motion());
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim_bg())
-            .occlude()
-            .child(panel.with_animation(
-                "settings-dialog-in",
-                Animation::new(enter_duration).with_easing(ease_out_quint()),
-                |el, p| el.opacity(0.62 + 0.38 * p),
-            ))
-            .into_any_element()
+        let reduced = cx.reduce_motion();
+        let closing = d.closing;
+        crate::ui::animate_backdrop(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(t.scrim_bg())
+                .occlude()
+                .child(crate::ui::animate_modal_panel(
+                    panel,
+                    if closing {
+                        "settings-dialog-out"
+                    } else {
+                        "settings-dialog-in"
+                    },
+                    closing,
+                    reduced,
+                )),
+            if closing {
+                "settings-scrim-out"
+            } else {
+                "settings-scrim-in"
+            },
+            closing,
+            reduced,
+        )
+        .into_any_element()
     }
 
     fn settings_sidebar(
@@ -390,9 +404,10 @@ impl Workbench {
             .child(content)
             .with_animation(
                 ("settings-stage", ed.transition_seq as usize),
-                Animation::new(Duration::from_millis(165)).with_easing(ease_out_quint()),
+                Animation::new(Duration::from_millis(crate::design::motion::BASE))
+                    .with_easing(crate::design::motion::ease_out_cubic),
                 move |el, p| {
-                    let shift = direction * 8.0 * (1.0 - p);
+                    let shift = direction * 6.0 * (1.0 - p);
                     el.top(px(shift)).opacity(0.25 + 0.75 * p)
                 },
             );
@@ -502,25 +517,41 @@ impl Workbench {
                 );
             }
             SettingsTab::Typography => {
-                actions = actions.child(
-                    action_button(
-                        "settings-reset-font-preset",
-                        "refresh",
-                        "恢复默认字体",
-                        ButtonTone::Default,
-                        t,
-                        false,
+                actions = actions
+                    .child(
+                        action_button(
+                            "settings-reset-font-preset",
+                            "refresh",
+                            "恢复默认字体",
+                            ButtonTone::Default,
+                            t,
+                            false,
+                        )
+                        .h(px(28.))
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if let Some(ed) = v
+                                .dialogs
+                                .last_mut()
+                                .and_then(|d| d.settings_editor.as_mut())
+                            {
+                                ed.font_preset = crate::theme::FontPreset::Modern;
+                                ed.clear_feedback();
+                            }
+                            cx.notify();
+                        })),
                     )
-                    .h(px(28.))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        crate::theme::set_font_preset(crate::theme::FontPreset::Modern);
-                        crate::theme::save_font_preset(
-                            &v.host.root,
-                            crate::theme::FontPreset::Modern,
-                        );
-                        cx.notify();
-                    })),
-                );
+                    .child(
+                        action_button(
+                            "settings-save-typography",
+                            "save",
+                            "保存设置",
+                            ButtonTone::Primary,
+                            t,
+                            false,
+                        )
+                        .h(px(28.))
+                        .on_click(cx.listener(|v, _, _, cx| v.apply_settings_typography(cx))),
+                    );
             }
             SettingsTab::Security => {
                 let dirty = ed.security_dirty(self.env.settings.security);

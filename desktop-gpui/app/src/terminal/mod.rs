@@ -38,6 +38,7 @@ pub struct Pane {
     pub resize_token: u64,
     pub recent: attention::Recent,
     pub scroll: f32,
+    pub scroll_reveal: crate::ui::ScrollReveal,
     pub error: Option<String>,
     pub stopping: bool,
 }
