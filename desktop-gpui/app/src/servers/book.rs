@@ -104,12 +104,19 @@ impl Workbench {
             self.finish_server_connect(target_origin, cx);
             return;
         }
+        let old_origin = previous
+            .as_ref()
+            .filter(|e| e.origin != target_origin)
+            .map(|e| e.origin.clone());
         let change = Change::Save { previous, entry };
         self.io(
             cx,
             move |host| Ok(host.change_server(change)),
             move |v, result, cx| match result {
                 Ok(entries) => {
+                    if let Some(old) = old_origin {
+                        v.forget_device(old, cx);
+                    }
                     v.sync_server_colors(&entries);
                     if connect {
                         v.finish_server_connect(target_origin, cx);
@@ -151,7 +158,7 @@ impl Workbench {
             return;
         }
         self.close_top_dialog(cx);
-        self.login_form(origin, cx);
+        self.connect_saved_server(origin, cx);
     }
 
     pub(crate) fn confirm_delete_server_entry(&mut self, cx: &mut Context<Self>) {
@@ -170,7 +177,7 @@ impl Workbench {
         self.show(
             Dialog::new("删除服务器记录")
                 .subtitle(name)
-                .description("仅删除这台电脑保存的服务器地址，不删除服务器上的配置或任务。")
+                .description("将删除本机保存的服务器地址和设备授权，服务器上的配置和任务会保留。")
                 .footer()
                 .action("close", "取消", |_, _, _, _| {})
                 .danger_filled_action("trash", "删除记录", move |v, _, _, cx| {
@@ -179,6 +186,7 @@ impl Workbench {
                         cx,
                         move |host| host.change_server(Change::Delete(target)),
                         move |v, entries, cx| {
+                            v.forget_device(entry.origin, cx);
                             v.sync_server_colors(&entries);
                             if let Some(d) = v.dialogs.last_mut()
                                 && let Some(m) = d.server_manager.as_mut()

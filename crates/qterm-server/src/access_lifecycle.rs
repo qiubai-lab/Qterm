@@ -23,10 +23,29 @@ fn admitted(state: &ServerState, admission: Admission) -> Admission {
     admission
 }
 
-pub async fn login(state: &ServerState, client: &str) -> Result<Admission> {
+pub async fn login(state: &ServerState, client: &str, key: Option<[u8; 32]>) -> Result<Admission> {
     let _gate = state.vault_gate.lock().await;
     // Publish identity and protection atomically; pending/failed admissions have no side effects.
-    let admission = state.auth.access.login(client, requires_lock(state)?)?;
+    let admission = state
+        .auth
+        .access
+        .password_login(client, requires_lock(state)?, key)?;
+    Ok(admitted(state, admission))
+}
+
+pub async fn device_login(
+    state: &ServerState,
+    client: &str,
+    signature: &[u8; 64],
+) -> Result<Admission> {
+    let _gate = state.vault_gate.lock().await;
+    if !requires_lock(state)? {
+        return Err(ApiError::unauthorized());
+    }
+    let admission = state
+        .auth
+        .access
+        .device_login(&state.config.origin, client, signature)?;
     Ok(admitted(state, admission))
 }
 
@@ -70,12 +89,12 @@ pub async fn detach(state: &ServerState, owner: &str, transport: &str) {
     }
 }
 
-pub async fn logout(state: &ServerState, owner: &str) -> Result<()> {
+pub async fn logout(state: &ServerState, owner: &str, keep_device: bool) -> Result<()> {
     let _gate = state.vault_gate.lock().await;
     if !state.auth.valid(owner) {
         return Err(ApiError::unauthorized());
     }
-    state.auth.revoke();
+    state.auth.access.end_session(keep_device);
     seal(state);
     Ok(())
 }

@@ -68,8 +68,20 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     let prompt = v.dialogs.last_mut().unwrap();
                     assert_eq!(prompt.fields[0].value(), *address);
                     assert_eq!(prompt.selected, 1);
+                    assert!(!prompt.server_login_dialog.as_ref().unwrap().remember.get());
                     prompt.current_field().unwrap().insert(password);
                     cx.notify();
+                    step = 20;
+                    return Some("tab");
+                }
+                20 => {
+                    assert_eq!(v.dialogs.last().unwrap().selected, 2);
+                    step = 21;
+                    return Some("space");
+                }
+                21 => {
+                    let prompt = v.dialogs.last().unwrap();
+                    assert!(prompt.server_login_dialog.as_ref().unwrap().remember.get());
                     step = 1;
                     return Some("enter");
                 }
@@ -152,6 +164,27 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     && Some(v.terminal().unwrap().generation) == original
                     && access == Some(Access::Closed) =>
                 {
+                    client = None;
+                    v.connect_saved_server(address.to_string(), cx);
+                    step = 17;
+                }
+                17 if access == Some(Access::Locked) && v.env.locked => {
+                    assert!(client.as_ref().unwrap().device_trusted());
+                    assert!(v.dialogs.iter().all(|d| d.server_login_dialog.is_none()));
+                    v.exit_server(false, true, cx);
+                    step = 18;
+                }
+                18 if access == Some(Access::Closed) && Some(v.env.id) == local => {
+                    v.connect_saved_server(address.to_string(), cx);
+                    step = 19;
+                }
+                19 if v
+                    .dialogs
+                    .last()
+                    .is_some_and(|d| d.server_login_dialog.is_some()) =>
+                {
+                    assert!(v.device_store.lookup(address).unwrap().is_none());
+                    eprintln!("GPUI HTTP device trust, locked reconnect and logout passed");
                     std::fs::write(v.host.root.join("smoke.ok"), "server").unwrap();
                     step = 7;
                 }

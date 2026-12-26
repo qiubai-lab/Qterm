@@ -167,15 +167,20 @@ pub async fn login(
             "密码不正确",
         ));
     }
-    let admission = crate::access_lifecycle::login(&state, &input.client_id).await?;
+    let key = crate::access::device::enrollment(&headers)?;
+    let admission = crate::access_lifecycle::login(&state, &input.client_id, key).await?;
     crate::access_transport::admitted(&state, admission)
 }
 
 pub async fn logout(
     State(state): State<Arc<ServerState>>,
     axum::Extension(owner): axum::Extension<Identity>,
+    headers: HeaderMap,
 ) -> Result<Response> {
-    crate::access_lifecycle::logout(&state, &owner.0).await?;
+    let keep = headers
+        .get(qterm_protocol::device::KEEP_HEADER)
+        .is_some_and(|v| v == "1");
+    crate::access_lifecycle::logout(&state, &owner.0, keep).await?;
     Ok((
         [(
             header::SET_COOKIE,

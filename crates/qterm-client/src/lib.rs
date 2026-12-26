@@ -1,6 +1,8 @@
 //! Native Qterm v1 transport. A client is bound to exactly one origin, one
 //! in-memory cookie jar and one owner proof. It never serves or fetches HTML.
 mod access;
+mod device;
+pub use device::DeviceKey;
 mod git;
 mod http;
 pub use git::Changes;
@@ -83,6 +85,7 @@ struct State {
     access: Access,
     key: Zeroizing<String>,
     ticket: Zeroizing<String>,
+    device_trusted: bool,
     data: Scope,
 }
 
@@ -129,6 +132,7 @@ impl Client {
                 access: Access::Anonymous,
                 key: Default::default(),
                 ticket: Default::default(),
+                device_trusted: false,
                 data,
             }),
             changes: watch::channel(Access::Anonymous).0,

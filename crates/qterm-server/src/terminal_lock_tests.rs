@@ -257,11 +257,11 @@ async fn takeover_starts_a_new_lock_and_logout_ends_its_lifetime() {
             .is_err()
     );
     assert!(!state.vault.status().unwrap().unlocked);
-    crate::access_lifecycle::logout(&state, &owner)
+    crate::access_lifecycle::logout(&state, &owner, false)
         .await
         .unwrap();
     assert!(state.auth.access.terminal_locked(&owner).is_err());
-    let admission = crate::access_lifecycle::login(&state, "next-page")
+    let admission = crate::access_lifecycle::login(&state, "next-page", None)
         .await
         .unwrap();
     let crate::access::Admission::Granted { cookie, key } = admission else {

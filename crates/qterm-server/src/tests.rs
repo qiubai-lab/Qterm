@@ -269,6 +269,7 @@ async fn an_already_admitted_logout_rechecks_identity_after_waiting_for_the_vaul
         crate::auth::logout(
             axum::extract::State(waiting),
             axum::Extension(crate::auth::Identity(old)),
+            Default::default(),
         )
         .await
     });

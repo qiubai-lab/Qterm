@@ -208,6 +208,7 @@ pub async fn change(
         tokio::task::spawn_blocking(move || vault.change_master_password(old, new, settings))
             .await
             .map_err(|_| ApiError::storage())??;
+    state.auth.access.forget_device();
     schedule_lock(&state, schedule);
     Ok(Json(Value::Null))
 }
@@ -228,6 +229,7 @@ pub async fn clear(
     }
     state.profiles.clear_all_credential_references()?;
     state.vault.clear()?;
+    state.auth.access.forget_device();
     *state.pending_recovery.lock().unwrap() = None;
     *state.credential_workflow.lock().unwrap() = Default::default();
     Ok(Json(Value::Null))

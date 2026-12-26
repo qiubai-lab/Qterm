@@ -1,6 +1,7 @@
 //! Native workbench lifecycle and per-session input and output scheduling.
 pub mod account;
 pub mod configuration;
+pub mod device_trust;
 mod host;
 pub mod notifications;
 pub mod paste;

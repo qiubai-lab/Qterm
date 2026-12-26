@@ -474,14 +474,15 @@ impl Workbench {
             }
         }
         if let Some(login) = dialog.server_login_dialog.as_ref() {
-            let locked = login.address_locked;
-            if locked {
-                dialog.selected = 1;
-            }
             match key {
                 "escape" => self.dismiss(window, cx),
-                "tab" if !locked && dialog.fields.len() > 1 => {
-                    dialog.selected = (dialog.selected + 1) % dialog.fields.len();
+                "tab" => {
+                    dialog.selected = login.next_focus(dialog.selected, m.shift);
+                    self.marked.abandon();
+                    cx.notify();
+                }
+                "space" if dialog.selected == dialog.fields.len() => {
+                    login.remember.set(!login.remember.get());
                     cx.notify();
                 }
                 "enter" | "return" => {

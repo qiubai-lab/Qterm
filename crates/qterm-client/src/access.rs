@@ -11,11 +11,26 @@ use zeroize::Zeroizing;
 
 impl Client {
     pub async fn login(self: &Arc<Self>, password: Zeroizing<String>) -> Result<Access> {
+        self.login_with_enrollment(password, None).await
+    }
+    pub async fn login_with_enrollment(
+        self: &Arc<Self>,
+        password: Zeroizing<String>,
+        device: Option<&crate::DeviceKey>,
+    ) -> Result<Access> {
         if self.access() != Access::Anonymous {
             return Err(Error::InvalidRequest);
         }
         let body = json!({"password":password.as_str(),"clientId":self.client_id});
-        let response = self.control(Method::POST, "/login", body, false).await?;
+        // Optional header keeps password login compatible with older servers.
+        let mut request = self
+            .request(Method::POST, "/login")?
+            .timeout(Duration::from_secs(25))
+            .json(&body);
+        if let Some(device) = device {
+            request = request.header(qterm_protocol::device::ENROLL_HEADER, device.public()?);
+        }
+        let response = self.exchange(request, &self.shutdown, false).await?;
         self.admit(response).await
     }
     pub async fn takeover(self: &Arc<Self>) -> Result<Access> {
@@ -32,7 +47,7 @@ impl Client {
             .await?;
         self.admit(response).await
     }
-    async fn admit(self: &Arc<Self>, value: Value) -> Result<Access> {
+    pub(crate) async fn admit(self: &Arc<Self>, value: Value) -> Result<Access> {
         if value["authenticated"] == false {
             let ticket = value["takeoverTicket"].as_str().ok_or(Error::Protocol)?;
             self.state.lock().unwrap().ticket = Zeroizing::new(ticket.to_owned());
@@ -46,7 +61,11 @@ impl Client {
             .as_str()
             .filter(|v| !v.is_empty())
             .ok_or(Error::Protocol)?;
-        self.state.lock().unwrap().key = Zeroizing::new(key.to_owned());
+        {
+            let mut state = self.state.lock().unwrap();
+            state.key = Zeroizing::new(key.to_owned());
+            state.device_trusted = value["trustedDevice"] == true;
+        }
         self.transition(Access::Checking);
         let socket = self.attach_presence().await?;
         tokio::spawn(maintain(Arc::downgrade(self), socket));
@@ -140,13 +159,24 @@ impl Client {
     }
 
     pub async fn logout(&self) -> Result<()> {
+        self.end_session(false).await
+    }
+
+    pub async fn leave(&self) -> Result<()> {
+        self.end_session(self.device_trusted()).await
+    }
+
+    async fn end_session(&self, keep_device: bool) -> Result<()> {
         self.transition(Access::Checking);
         // A successful logout can broadcast "revoked" before its HTTP 204.
         // Data and presence are cancelled immediately. Only this request keeps
         // its own short lifetime so the caller receives the actual result.
-        let request = self
+        let mut request = self
             .request(Method::POST, "/logout")?
             .timeout(Duration::from_secs(15));
+        if keep_device {
+            request = request.header(qterm_protocol::device::KEEP_HEADER, "1");
+        }
         let result = self.exchange(request, &crate::Scope::new(), true).await;
         self.disconnect();
         result.map(|_| ())

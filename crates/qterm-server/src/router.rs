@@ -130,6 +130,19 @@ pub fn router(state: Arc<ServerState>) -> Router {
                         crate::verification::serve,
                     )),
                 )
+                .route(
+                    qterm_protocol::device::CHALLENGE,
+                    post(crate::access::device::challenge).layer(DefaultBodyLimit::max(1024)),
+                )
+                .route(
+                    qterm_protocol::device::LOGIN,
+                    post(crate::access::device::login)
+                        .layer(DefaultBodyLimit::max(1024))
+                        .layer(middleware::from_fn_with_state(
+                            state.clone(),
+                            crate::verification::serve,
+                        )),
+                )
                 .route("/access/resume", post(crate::access_transport::resume))
                 .route("/access/takeover", post(crate::access_transport::takeover)),
         )

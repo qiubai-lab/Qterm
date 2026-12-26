@@ -171,7 +171,14 @@ impl Workbench {
                         .group("env-disconnect-btn")
                         .role(Role::Button)
                         .aria_label("断开当前服务")
-                        .hover_tip("断开当前服务", t)
+                        .hover_tip(
+                            if current_remote.is_some_and(|r| r.client.device_trusted()) {
+                                "断开连接，保留设备信任"
+                            } else {
+                                "断开当前服务"
+                            },
+                            t,
+                        )
                         .size(px(26.))
                         .flex_shrink_0()
                         .rounded(px(radius::SM))
@@ -215,7 +222,7 @@ impl Workbench {
             .aria_label("切换运行环境")
             .w(px(256.))
             .max_h(relative(0.84))
-            .overflow_hidden()
+            .overflow_y_scroll()
             .p(px(8.))
             .rounded(px(radius::LG))
             .bg(t.floating_bg())
@@ -397,7 +404,7 @@ impl Workbench {
                         .child(icon("forward", 11., t.dim))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             v.close_top_dialog(cx);
-                            v.login_form(origin.clone(), cx);
+                            v.connect_saved_server(origin.clone(), cx);
                         })),
                 );
             }
@@ -439,6 +446,19 @@ impl Workbench {
                 }),
             ));
             card = card.child(sec);
+        }
+
+        if current_remote.is_some_and(|remote| remote.client.device_trusted()) {
+            card = card.child(self.env_menu_row(
+                "env-forget-device",
+                "logout",
+                "退出登录并取消设备信任",
+                true,
+                cx.listener(|v, _, _, cx| {
+                    v.close_top_dialog(cx);
+                    v.exit_server(false, true, cx);
+                }),
+            ));
         }
 
         // Server actions footer section

@@ -33,12 +33,16 @@ pub fn admitted(state: &ServerState, admission: Admission) -> Result<Response> {
             Ok(response)
         }
         Admission::Granted { cookie: token, key } => {
+            let mut body = json!({"authenticated":true,"accessKey":key});
+            if state.auth.access.device_trusted(&token) {
+                body["trustedDevice"] = true.into();
+            }
             let mut response = (
                 [(
                     header::SET_COOKIE,
                     cookie(state.config.secure_cookie, &token, 8 * 3600),
                 )],
-                Json(json!({"authenticated":true,"accessKey":key})),
+                Json(body),
             )
                 .into_response();
             response.extensions_mut().insert(AdmissionOutcome {

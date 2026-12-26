@@ -58,6 +58,7 @@ impl Environment {
 
 pub struct Workbench {
     pub host: Arc<Desktop>,
+    pub device_store: qterm_runtime::device_trust::DeviceStore,
     pub display: crate::platform::display::Preferences,
     pub env: Environment,
     pub parked: Vec<Environment>,
@@ -179,6 +180,7 @@ impl Workbench {
         let hover_tip = crate::ui::HoverTipOverlay::new(cx);
         let mut view = Self {
             display,
+            device_store: qterm_runtime::device_trust::DeviceStore::new(&host.root, smoke),
             host,
             tab_ui: Default::default(),
             focus_ring: Default::default(),

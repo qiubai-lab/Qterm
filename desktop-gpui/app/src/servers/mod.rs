@@ -7,6 +7,7 @@ mod disconnect;
 mod editor_view;
 pub mod env_menu;
 pub(crate) mod log;
+mod login;
 pub mod manager;
 mod manager_view;
 use crate::{

@@ -149,3 +149,81 @@ async fn independent_environments_restore_lock_and_reject_lost_updates() {
         left.logout().await.unwrap();right.logout().await.unwrap();
     }).await.expect("two-server test timed out")
 }
+
+#[tokio::test]
+#[ignore = "build qterm-server first, then run cargo test -p qterm-client --test live device_login -- --ignored"]
+async fn device_login_over_http_still_requires_master_and_logout_revokes_it() {
+    let fixture = Fixture::start().await;
+    let key = qterm_client::DeviceKey::generate().unwrap();
+    let setup = fixture.client();
+    assert_eq!(
+        setup
+            .login_with_enrollment(fixture.password.clone(), Some(&key))
+            .await
+            .unwrap(),
+        Access::Ready
+    );
+    assert!(!setup.device_trusted(), "no master password yet");
+    let recovery = setup.post("/vault/recovery", json!(null)).await.unwrap();
+    let _file = setup
+        .recovery_file(recovery["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    let master = uuid::Uuid::new_v4().to_string();
+    setup
+        .post(
+            "/vault/initialize",
+            json!({"masterPassword":master,"recoveryId":recovery["id"],"savedRecovery":true}),
+        )
+        .await
+        .unwrap();
+    setup.logout().await.unwrap();
+
+    let initial = fixture.client();
+    assert_eq!(
+        initial
+            .login_with_enrollment(fixture.password.clone(), Some(&key))
+            .await
+            .unwrap(),
+        Access::Locked
+    );
+    assert!(initial.device_trusted());
+    initial
+        .unlock(Zeroizing::new(master.clone()))
+        .await
+        .unwrap();
+    initial.leave().await.unwrap();
+    let next = fixture.client();
+    assert_eq!(next.login_with_device(&key).await.unwrap(), Access::Locked);
+    assert!(matches!(next.get("/workspace").await, Err(Error::Locked)));
+    next.unlock(Zeroizing::new(master.clone())).await.unwrap();
+    assert!(next.get("/workspace").await.is_ok());
+    next.logout().await.unwrap();
+    assert!(matches!(
+        fixture.client().login_with_device(&key).await,
+        Err(Error::Server { status: 401, .. })
+    ));
+
+    let changed = fixture.client();
+    changed
+        .login_with_enrollment(fixture.password.clone(), Some(&key))
+        .await
+        .unwrap();
+    assert!(changed.device_trusted());
+    changed
+        .unlock(Zeroizing::new(master.clone()))
+        .await
+        .unwrap();
+    changed
+        .put(
+            "/vault/password",
+            json!({"oldPassword":master, "newPassword":uuid::Uuid::new_v4().to_string()}),
+        )
+        .await
+        .unwrap();
+    changed.leave().await.unwrap();
+    assert!(matches!(
+        fixture.client().login_with_device(&key).await,
+        Err(Error::Server { status: 401, .. })
+    ));
+}

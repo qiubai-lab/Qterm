@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ring = "0.17.14"
 qterm-terminal = { path = "../qterm-terminal" }
 qterm-protocol = { path = "../qterm-protocol" }
 qterm-core = { path = "../qterm-core" }

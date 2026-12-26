@@ -94,23 +94,31 @@ impl Workbench {
                         cx.write_to_clipboard(ClipboardItem::new_string(value.expose().to_owned()));
                         v.set_credential_feedback("已复制到系统剪贴板", false, cx);
                     }
-                    Outcome::Saved if refresh_profiles => v.account(
-                        cx,
-                        |a| a.directory(Edit::Load),
-                        move |v, d, cx| {
-                            v.env.profiles = d.profiles;
-                            let msg = if is_clear {
-                                "凭证库已清除，连接中的凭证引用已解除"
-                            } else {
-                                "已删除凭证，相关连接已解除引用"
-                            };
-                            v.refresh_credential_manager(None, Some(msg), cx);
-                        },
-                    ),
+                    Outcome::Saved if refresh_profiles => {
+                        if is_clear {
+                            v.forget_current_device(cx);
+                        }
+                        v.account(
+                            cx,
+                            |a| a.directory(Edit::Load),
+                            move |v, d, cx| {
+                                v.env.profiles = d.profiles;
+                                let msg = if is_clear {
+                                    "凭证库已清除，连接中的凭证引用已解除"
+                                } else {
+                                    "已删除凭证，相关连接已解除引用"
+                                };
+                                v.refresh_credential_manager(None, Some(msg), cx);
+                            },
+                        )
+                    }
                     Outcome::Saved if is_lock => {
                         v.refresh_credential_manager(None, Some("凭证库已锁定"), cx)
                     }
                     Outcome::Saved => {
+                        if is_change || is_reset {
+                            v.forget_current_device(cx);
+                        }
                         let msg = if is_change {
                             Some("主密码已修改，凭证已完成迁移")
                         } else if is_reset {

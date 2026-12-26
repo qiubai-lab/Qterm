@@ -71,7 +71,7 @@ fn source(request: &Request, state: &ServerState) -> Source {
 fn operation(method: &str, path: &str) -> Option<Kind> {
     match (method, path) {
         ("POST", "/api/v1/login") => Some(Kind::Login),
-        ("POST", "/api/v1/access/resume") => Some(Kind::Resume),
+        ("POST", "/api/v1/access/resume" | "/api/v1/access/device/login") => Some(Kind::Resume),
         ("POST", "/api/v1/access/takeover") => Some(Kind::Takeover),
         ("POST", "/api/v1/logout") => Some(Kind::Logout),
         ("POST", "/api/v1/vault/unlock") => Some(Kind::VaultUnlock),

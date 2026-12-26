@@ -356,6 +356,10 @@ impl Workbench {
             .as_ref()
             .is_none_or(|r| r.access == qterm_client::Access::Locked);
         let remote_origin = self.env.remote.as_ref().map(|r| r.client.origin());
+        let http_unlock = is_locked
+            && remote_origin
+                .as_deref()
+                .is_some_and(|s| s.starts_with("http://"));
         let title = if is_locked {
             "终端已锁定"
         } else {
@@ -437,8 +441,10 @@ impl Workbench {
                 div()
                     .typo(Type::BODY_SM)
                     .line_height(px(18.))
-                    .text_color(rgb(t.muted))
-                    .child(if is_locked {
+                    .text_color(rgb(if http_unlock { t.warning } else { t.muted }))
+                    .child(if http_unlock {
+                        crate::servers::admission::HTTP_UNLOCK_WARNING
+                    } else if is_locked {
                         "输入主密码以同时解锁终端和凭证库；终端和文件会话继续在后台运行。"
                     } else {
                         "顶部工作区与窗口控制仍可使用；请重新验证并恢复服务器工作区。"

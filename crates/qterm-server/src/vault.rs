@@ -131,6 +131,7 @@ pub async fn initialize(
         state.vault.lock(LockReason::Manual);
         return Err(ApiError::unauthorized());
     }
+    state.auth.access.forget_device();
     schedule_lock(&state, schedule);
     Ok(Json(json!({"completed":true})))
 }
@@ -374,6 +375,7 @@ pub async fn reset(
     })
     .await
     .map_err(|_| ApiError::storage())??;
+    state.auth.access.forget_device();
     schedule_lock(&state, schedule);
     Ok(Json(json!({"completed":true})))
 }

@@ -6,6 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "linux-native"] }
+ring = "0.17.14"
 qterm-clipboard = { path = "../clipboard" }
 qterm-client.workspace = true
 qterm-core.workspace = true

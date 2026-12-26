@@ -47,16 +47,16 @@ async fn unlock(state: &ServerState, owner: &str) {
 async fn fresh_login_and_relogin_publish_a_locked_owner_before_data_access() {
     let (_dir, state, old) = fixture();
     initialize(&state);
-    logout(&state, &old).await.unwrap();
+    logout(&state, &old, false).await.unwrap();
     for client in ["initial-page", "relogin-page"] {
-        let (owner, _, proof) = granted(&state, login(&state, client).await.unwrap(), client);
+        let (owner, _, proof) = granted(&state, login(&state, client, None).await.unwrap(), client);
         assert!(state.auth.access.terminal_locked(&owner).unwrap());
         assert!(!state.vault.status().unwrap().unlocked);
         assert!(crate::data_access::Permit::new(&state, &owner).is_err());
         attach(&state, &owner, &proof).await.unwrap();
         unlock(&state, &owner).await;
         assert!(crate::data_access::Permit::new(&state, &owner).is_ok());
-        logout(&state, &owner).await.unwrap();
+        logout(&state, &owner, false).await.unwrap();
         assert!(!state.vault.status().unwrap().unlocked);
         assert!(!state.auth.valid(&owner));
     }
@@ -100,7 +100,7 @@ async fn rejected_admissions_and_stale_callbacks_do_not_lock_the_active_owner() 
     initialize(&state);
     let transport = attach(&state, &old, &proof(&old)).await.unwrap();
     unlock(&state, &old).await;
-    let Admission::Occupied { ticket } = login(&state, "next-page").await.unwrap() else {
+    let Admission::Occupied { ticket } = login(&state, "next-page", None).await.unwrap() else {
         panic!("occupied")
     };
     let other_proof = Proof {
@@ -114,7 +114,7 @@ async fn rejected_admissions_and_stale_callbacks_do_not_lock_the_active_owner() 
     // Resume replaced the pending ticket for this client, so obtain a fresh one.
     let Admission::Occupied {
         ticket: current_ticket,
-    } = login(&state, "next-page").await.unwrap()
+    } = login(&state, "next-page", None).await.unwrap()
     else {
         panic!("occupied")
     };
@@ -134,7 +134,7 @@ async fn rejected_admissions_and_stale_callbacks_do_not_lock_the_active_owner() 
     unlock(&state, &owner).await;
     let reader = crate::data_access::Permit::new(&state, &owner).unwrap();
     detach(&state, &old, &transport).await;
-    assert!(logout(&state, &old).await.is_err());
+    assert!(logout(&state, &old, false).await.is_err());
     assert!(lock(&state, &old).await.is_err());
     assert!(reader.check().is_ok());
     assert!(state.vault.status().unwrap().unlocked);
@@ -143,13 +143,14 @@ async fn rejected_admissions_and_stale_callbacks_do_not_lock_the_active_owner() 
 #[tokio::test]
 async fn uninitialized_vault_keeps_admission_and_reconnect_unlocked() {
     let (_dir, state, old) = fixture();
-    logout(&state, &old).await.unwrap();
-    let (owner, cookie, proof) = granted(&state, login(&state, "page").await.unwrap(), "page");
+    logout(&state, &old, false).await.unwrap();
+    let (owner, cookie, proof) =
+        granted(&state, login(&state, "page", None).await.unwrap(), "page");
     let transport = attach(&state, &owner, &proof).await.unwrap();
     detach(&state, &owner, &transport).await;
     resume(&state, &cookie, &proof).await.unwrap();
     assert!(!state.auth.access.terminal_locked(&owner).unwrap());
-    let Admission::Occupied { ticket } = login(&state, "next-page").await.unwrap() else {
+    let Admission::Occupied { ticket } = login(&state, "next-page", None).await.unwrap() else {
         panic!("occupied")
     };
     let (owner, _, _) = granted(

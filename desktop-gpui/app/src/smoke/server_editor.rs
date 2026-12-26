@@ -234,6 +234,22 @@ pub(super) async fn exercise(
             *password_caret.get_or_insert(caret) == caret,
             "HTTP badge moved the password field"
         );
+        let remember = view.update(cx, |v, _| {
+            v.dialogs
+                .last()
+                .unwrap()
+                .server_login_dialog
+                .as_ref()
+                .unwrap()
+                .remember
+                .clone()
+        })?;
+        ensure!(!remember.get(), "device trust must be opt-in");
+        key("tab", cx)?;
+        key("space", cx)?;
+        ensure!(remember.get(), "device trust not enabled for {address}");
+        key("shift-tab", cx)?;
+        ensure!(view.update(cx, |v, _| v.dialogs.last().unwrap().selected)? == 1);
         key("escape", cx)?;
     }
     eprintln!("HTTP and HTTPS login dialogs keep the password input aligned");

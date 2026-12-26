@@ -3252,9 +3252,11 @@ dependencies = [
 name = "qterm-client"
 version = "1.0.0"
 dependencies = [
+ "base64 0.23.1",
  "futures-util",
  "qterm-protocol",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
@@ -3319,6 +3321,7 @@ dependencies = [
  "qterm-core",
  "qterm-protocol",
  "qterm-terminal",
+ "ring",
  "serde",
  "serde_json",
  "tar",

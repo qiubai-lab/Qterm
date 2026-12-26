@@ -1,9 +1,11 @@
 //! Single-workbench admission. Runtime processes are deliberately outside this owner.
+pub mod device;
 use crate::{
     auth::random_token,
     error::{ApiError, Result},
 };
 use axum::http::StatusCode;
+use device::TrustedDevice;
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -34,12 +36,14 @@ struct Login {
     transport: Option<String>,
 }
 struct Pending {
+    device_key: Option<[u8; 32]>,
     client: String,
     revision: u64,
     expires: Instant,
 }
 #[derive(Default)]
 struct Inner {
+    device: Option<TrustedDevice>,
     login: Option<Login>,
     pending: HashMap<String, Pending>,
     revision: u64,
@@ -170,7 +174,7 @@ impl Access {
             Err(replaced())
         }
     }
-    fn pending(inner: &mut Inner, client: &str) -> Result<Admission> {
+    fn pending(inner: &mut Inner, client: &str, device_key: Option<[u8; 32]>) -> Result<Admission> {
         inner
             .pending
             .retain(|_, p| p.expires > Instant::now() && p.client != client);
@@ -185,6 +189,7 @@ impl Access {
         inner.pending.insert(
             ticket.clone(),
             Pending {
+                device_key,
                 client: client.into(),
                 revision: inner.revision,
                 expires: Instant::now() + CLAIM_TTL,
@@ -192,10 +197,19 @@ impl Access {
         );
         Ok(Admission::Occupied { ticket })
     }
-    fn grant(&self, inner: &mut Inner, client: &str, terminal_locked: bool) -> Result<Admission> {
+    fn grant(
+        &self,
+        inner: &mut Inner,
+        client: &str,
+        terminal_locked: bool,
+        device: Option<TrustedDevice>,
+    ) -> Result<Admission> {
         let cookie = random_token()?;
         let key = random_token()?;
         let owner = random_token()?;
+        let expires = Instant::now() + LOGIN_TTL;
+        let expires = device.as_ref().map_or(expires, |d| expires.min(d.expires));
+        inner.device = device;
         inner.login = Some(Login {
             audit_id: uuid::Uuid::new_v4().to_string(),
             terminal_locked,
@@ -203,7 +217,7 @@ impl Access {
             key: key.clone(),
             client: client.into(),
             owner,
-            expires: Instant::now() + LOGIN_TTL,
+            expires,
             seen: Instant::now(),
             claimed: true,
             transport: None,
@@ -211,13 +225,29 @@ impl Access {
         self.changed(inner);
         Ok(Admission::Granted { cookie, key })
     }
+    #[cfg(test)]
     pub fn login(&self, client: &str, terminal_locked: bool) -> Result<Admission> {
+        self.password_login(client, terminal_locked, None)
+    }
+
+    pub fn password_login(
+        &self,
+        client: &str,
+        terminal_locked: bool,
+        key: Option<[u8; 32]>,
+    ) -> Result<Admission> {
+        let key = key.filter(|_| terminal_locked);
         valid_client(client)?;
         let mut inner = self.inner.lock().unwrap();
         if inner.login.as_ref().is_some_and(occupied) {
-            Self::pending(&mut inner, client)
+            Self::pending(&mut inner, client, key)
         } else {
-            self.grant(&mut inner, client, terminal_locked)
+            self.grant(
+                &mut inner,
+                client,
+                terminal_locked,
+                key.map(TrustedDevice::new),
+            )
         }
     }
     pub fn resume(&self, cookie: &str, proof: &Proof, terminal_locked: bool) -> Result<Admission> {
@@ -232,7 +262,7 @@ impl Access {
             })
             .ok_or_else(replaced)?;
         if login.client != proof.client_id && login.claimed && occupied(login) {
-            return Self::pending(&mut inner, &proof.client_id);
+            return Self::pending(&mut inner, &proof.client_id, None);
         }
         let changed = login.client != proof.client_id;
         let lock_changed = terminal_locked && !login.terminal_locked;
@@ -274,10 +304,26 @@ impl Access {
                 "连接状态已变化，请重新登录后再确认接管",
             ));
         }
-        self.grant(&mut inner, client, terminal_locked)
+        self.grant(
+            &mut inner,
+            client,
+            terminal_locked,
+            pending
+                .device_key
+                .filter(|_| terminal_locked)
+                .map(TrustedDevice::new),
+        )
     }
     pub fn revoke(&self) {
+        self.end_session(false)
+    }
+    pub fn end_session(&self, keep_device: bool) {
         let mut inner = self.inner.lock().unwrap();
+        if !keep_device {
+            inner.device = None;
+        } else if let Some(device) = &mut inner.device {
+            device.challenge = None;
+        }
         inner.login = None;
         self.changed(&mut inner);
     }

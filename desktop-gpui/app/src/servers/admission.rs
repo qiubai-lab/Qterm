@@ -11,21 +11,25 @@ use gpui::{
     prelude::*, px, rgb, transparent_black,
 };
 use qterm_client::{Access, Client, Error};
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub struct ServerLoginDialog {
     pub address_locked: bool,
     pub reveal_password: bool,
+    pub remember: Rc<Cell<bool>>,
 }
+
+pub(crate) const HTTP_UNLOCK_WARNING: &str =
+    "HTTP 会明文传输主密码和会话数据。请确认当前网络可信后再解锁。";
 
 // Use the client's URL parser for both the warning and the login decision.
 fn uses_http(address: &str) -> bool {
     qterm_client::endpoint(address, true).is_ok_and(|url| url.scheme() == "http")
 }
 
-fn login_client(address: &str) -> qterm_client::Result<Arc<Client>> {
+pub(super) fn login_client(address: &str) -> qterm_client::Result<Arc<Client>> {
     Client::new(address, uses_http(address))
 }
 
@@ -127,11 +131,13 @@ impl Workbench {
 
     pub(super) fn login_form(&mut self, address: String, cx: &mut Context<Self>) {
         let address_locked = !address.is_empty();
+        let remember = Rc::new(Cell::new(false));
         let mut dialog = Dialog::new("连接 Qterm Server")
-            .subtitle("验证访问密码以接入远程工作台")
+            .subtitle("使用服务器登录密码连接远程工作台")
             .server_login_dialog(ServerLoginDialog {
                 address_locked,
                 reveal_password: false,
+                remember: remember.clone(),
             })
             .footer();
         let initial_focus = usize::from(address_locked);
@@ -145,10 +151,10 @@ impl Workbench {
             dialog
                 .initial(initial_focus)
                 .action("close", "取消", |_, _, _, _| {})
-                .primary_action("connect", "登录", |v, f, _, cx| {
+                .primary_action("connect", "登录", move |v, f, _, cx| {
                     let address = f[0].take();
                     let password = Zeroizing::new(f[1].take());
-                    v.initialize_server(address, password, cx);
+                    v.initialize_server(address, password, remember.get(), cx);
                 }),
             cx,
         )
@@ -211,7 +217,7 @@ impl Workbench {
                                     .typo(Type::CAPTION)
                                     .text_color(rgb(t.dim))
                                     .truncate()
-                                    .child("验证访问密码以接入远程工作台"),
+                                    .child(d.subtitle.clone().unwrap_or_default()),
                             ),
                     ),
             )
@@ -296,7 +302,7 @@ impl Workbench {
             1,
             &d.fields[1],
             "key",
-            "输入访问密码",
+            "输入服务器登录密码",
             d.selected == 1,
             login.reveal_password,
             a11y,
@@ -311,16 +317,12 @@ impl Workbench {
             .py(px(space::XL - 2.))
             .child(address_block)
             .child(password_block)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::SM))
-                    .typo(Type::CAPTION)
-                    .text_color(rgb(t.dim))
-                    .child(icon("lock", 11., t.dim))
-                    .child("登录密码仅用于当前会话认证，不会保存在服务器列表中。"),
-            );
+            .child(self.trust_device_row(
+                login,
+                d.selected == d.fields.len(),
+                uses_http(d.fields[0].value()),
+                cx,
+            ));
 
         let footer = div()
             .h(px(size::DIALOG_FOOTER))
@@ -622,86 +624,11 @@ impl Workbench {
             )
             .into_any_element()
     }
-    fn initialize_server(
-        &mut self,
-        address: String,
-        password: Zeroizing<String>,
-        cx: &mut Context<Self>,
-    ) {
-        // Reading the OS trust store may block. The ordinary IO guard also
-        // drops the temporary secret if this environment locks or switches.
-        self.io(
-            cx,
-            move |_| login_client(&address).map_err(|e| e.to_string()),
-            move |view, client, cx| view.admission(client, Some(password), cx),
-        );
-    }
-
-    pub(crate) fn admission(
-        &mut self,
-        client: Arc<Client>,
-        password: Option<Zeroizing<String>>,
-        cx: &mut Context<Self>,
-    ) {
-        if std::iter::once(&self.env).chain(&self.parked).any(|e| {
-            e.remote.as_ref().is_some_and(|r| {
-                r.client.origin() == client.origin()
-                    && !matches!(
-                        r.access,
-                        Access::Expired | Access::Replaced | Access::Closed
-                    )
-            })
-        }) {
-            self.message("此服务已连接，请从服务环境切换", cx);
-            return;
-        }
-        let connecting = client.clone();
-        let epoch = self.access_epoch;
-        let task = self.host.handle.spawn(async move {
-            if let Some(password) = password {
-                connecting.login(password).await
-            } else {
-                connecting.takeover().await
-            }
-        });
-        self.message("正在验证服务器与登录权限…", cx);
-        cx.spawn(async move |view, cx| {
-            let outcome = task.await.unwrap_or(Err(Error::Disconnected));
-            let _ = view.update(cx, |v, cx| {
-                if epoch != v.access_epoch {
-                    client.disconnect();
-                    return;
-                }
-                match outcome {
-                    Ok(Access::Occupied) => {
-                        let origin = client.origin();
-                        v.show(
-                            Dialog::new("已有客户端在线")
-                                .subtitle(origin.clone())
-                                .description(format!(
-                                    "接管 {origin} 会立即撤销另一客户端的访问权，保留服务器会话。"
-                                ))
-                                .footer()
-                                .action("close", "取消", |_, _, _, _| {})
-                                .primary_action("connect", "确认接管", move |v, _, _, cx| {
-                                    v.admission(client, None, cx)
-                                }),
-                            cx,
-                        )
-                    }
-                    Ok(Access::Ready | Access::Locked) => v.use_client(client, cx),
-                    Ok(_) => v.message("服务器登录状态已变化，请重试", cx),
-                    Err(error) => {
-                        v.login_form(client.origin(), cx);
-                        v.message(error.to_string(), cx);
-                    }
-                }
-            });
-        })
-        .detach();
-    }
-
     pub fn leave_server(&mut self, discard: bool, cx: &mut Context<Self>) {
+        self.exit_server(discard, false, cx);
+    }
+
+    pub(crate) fn exit_server(&mut self, discard: bool, forget: bool, cx: &mut Context<Self>) {
         let Some(client) = self.remote_client() else {
             return;
         };
@@ -722,7 +649,7 @@ impl Workbench {
                         .danger_filled_action(
                             "logout",
                             "放弃本机更改并断开",
-                            |v, _, _, cx| v.leave_server(true, cx),
+                            move |v, _, _, cx| v.exit_server(true, forget, cx),
                         ),
                     cx,
                 );
@@ -739,8 +666,8 @@ impl Workbench {
                         .description("断开后将丢弃未保存的本地更改。")
                         .footer()
                         .primary_action("save", "重试保存", |v, _, _, _| v.save())
-                        .danger_filled_action("logout", "丢弃并断开", |v, _, _, cx| {
-                            v.leave_server(true, cx)
+                        .danger_filled_action("logout", "丢弃并断开", move |v, _, _, cx| {
+                            v.exit_server(true, forget, cx)
                         }),
                     cx,
                 );
@@ -754,9 +681,16 @@ impl Workbench {
             self.switch(local.id, cx);
         }
         self.parked.retain(|e| e.id != id);
+        if forget {
+            self.forget_device(client.origin(), cx);
+        }
         self.host.handle.spawn(async move {
             if matches!(client.access(), Access::Ready | Access::Locked) {
-                let _ = client.logout().await;
+                if forget {
+                    let _ = client.logout().await;
+                } else {
+                    let _ = client.leave().await;
+                }
             } else {
                 client.disconnect()
             }
@@ -789,7 +723,11 @@ impl Workbench {
             Access::Locked => self.show(
                 Dialog::new("解锁服务端工作区")
                     .subtitle(client.origin())
-                    .description("输入主密码以同时解锁终端和凭证库。终端和文件会话继续在后台运行。")
+                    .description(if uses_http(&client.origin()) {
+                        HTTP_UNLOCK_WARNING
+                    } else {
+                        "输入主密码以同时解锁终端和凭证库。终端和文件会话继续在后台运行。"
+                    })
                     .secret("服务器凭证库主密码")
                     .footer()
                     .action("close", "取消", |_, _, _, _| {})
@@ -819,7 +757,7 @@ impl Workbench {
                 let address = client.origin();
                 self.leave_server(false, cx);
                 if self.env.remote.is_none() {
-                    self.login_form(address, cx);
+                    self.connect_saved_server(address, cx);
                 }
             }
             _ => self.servers(cx),
