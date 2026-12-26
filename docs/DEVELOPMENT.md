@@ -75,6 +75,8 @@ cd ../desktop-gpui
 cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
 ```
 
+在图形桌面上，从 `desktop-gpui/` 运行 `cargo test --locked -p qterm-desktop --test server real_window -- --ignored --nocapture`。测试会在远程工作区锁定时调整窗口，解锁后检查原会话的内容、终端画面和服务端行列数是否与当前分屏一致。
+
 需要验证历史服务的画面格式时，安装站点依赖后，在根目录运行 `python3 scripts/test-gpui-legacy-server.py`。它从 Git 基线提取服务，在临时目录校验并构建旧版 xterm 画面进程。该检查需要访问 npm 仓库。
 
 ## API 与共享 Rust 库

@@ -8,6 +8,7 @@ pub struct ServerManager {
     pub selected: Option<usize>,
     pub endpoint_field: Field,
     pub name_field: Field,
+    pub icon_color: Option<u32>,
     pub active_field: usize,
     pub busy: bool,
     pub status: Option<(String, bool)>,
@@ -18,6 +19,15 @@ pub struct ServerManager {
 }
 
 impl ServerManager {
+    pub(super) fn fields(entry: Option<&Entry>) -> (Field, Field) {
+        let endpoint = entry.map(|e| e.origin.clone()).unwrap_or_default();
+        let name = entry.map(|e| e.name.clone()).unwrap_or_default();
+        (
+            Field::new("服务器地址", endpoint, false).required(),
+            Field::new("显示名称", name, false),
+        )
+    }
+
     pub fn open(entries: Vec<Entry>, initial_new: bool, preferred_origin: Option<&str>) -> Self {
         let selected = if initial_new || entries.is_empty() {
             None
@@ -26,16 +36,14 @@ impl ServerManager {
                 .and_then(|o| entries.iter().position(|e| e.origin == o))
                 .or(Some(0))
         };
-        let (endpoint, name) = selected
-            .and_then(|i| entries.get(i))
-            .map_or((String::new(), String::new()), |e| {
-                (e.origin.clone(), e.name.clone())
-            });
+        let entry = selected.and_then(|i| entries.get(i));
+        let (endpoint_field, name_field) = Self::fields(entry);
         Self {
+            icon_color: entry.and_then(|e| e.icon_color),
             entries,
             selected,
-            endpoint_field: Field::new("服务器地址", endpoint, false).required(),
-            name_field: Field::new("显示名称", name, false),
+            endpoint_field,
+            name_field,
             active_field: 0,
             busy: false,
             status: None,
@@ -57,13 +65,8 @@ impl ServerManager {
             _ => 1.0,
         };
         self.selected = index.filter(|&i| i < self.entries.len());
-        let (endpoint, name) = self
-            .selected_entry()
-            .map_or((String::new(), String::new()), |e| {
-                (e.origin.clone(), e.name.clone())
-            });
-        self.endpoint_field = Field::new("服务器地址", endpoint, false).required();
-        self.name_field = Field::new("显示名称", name, false);
+        (self.endpoint_field, self.name_field) = Self::fields(self.selected_entry());
+        self.icon_color = self.selected_entry().and_then(|e| e.icon_color);
         self.active_field = 0;
         self.status = None;
     }
@@ -71,16 +74,21 @@ impl ServerManager {
     pub fn current_field_mut(&mut self, endpoint_locked: bool) -> Option<&mut Field> {
         match self.active_field {
             0 if !endpoint_locked => Some(&mut self.endpoint_field),
-            _ => Some(&mut self.name_field),
+            0 | 1 => Some(&mut self.name_field),
+            _ => None,
         }
     }
 
-    pub fn cycle_field(&mut self, endpoint_locked: bool) {
-        if endpoint_locked {
-            self.active_field = 1;
-        } else {
-            self.active_field = (self.active_field + 1) % 2;
-        }
+    pub const COLOR_FIELD: usize = 2;
+
+    pub fn cycle_field(&mut self, endpoint_locked: bool, reverse: bool) {
+        let first = usize::from(endpoint_locked);
+        self.active_field = match (self.active_field, reverse) {
+            (i, true) if i <= first => Self::COLOR_FIELD,
+            (i, true) => i - 1,
+            (Self::COLOR_FIELD, false) => first,
+            (i, false) => i + 1,
+        };
     }
 
     pub fn is_insecure_http(endpoint: &str) -> bool {
@@ -98,6 +106,22 @@ mod tests {
             Entry::new("开发服务器", "https://dev.example.com").unwrap(),
             Entry::new("测试服", "http://10.0.0.5:8080").unwrap(),
         ]
+    }
+
+    #[test]
+    fn colors_are_drafts_scoped_to_the_selected_server() {
+        let mut entries = sample_entries();
+        entries[0].icon_color = Some(0xabc123);
+        entries[1].icon_color = Some(0);
+        let mut mgr = ServerManager::open(entries, false, Some("http://10.0.0.5:8080"));
+        assert_eq!(mgr.icon_color, Some(0));
+        mgr.icon_color = None;
+        mgr.select(Some(0));
+        assert_eq!(mgr.icon_color, Some(0xabc123));
+        mgr.select(None);
+        assert_eq!(mgr.icon_color, None);
+        mgr.select(Some(1));
+        assert_eq!(mgr.icon_color, Some(0));
     }
 
     #[test]

@@ -2,7 +2,7 @@ use super::Dialog;
 use super::Field;
 use crate::ui::transition;
 use crate::{
-    design::{Type, Typography, radius, size, space},
+    design::{Type, Typography, opacity, radius, size, space},
     theme::mono,
     ui::{ButtonTone, action_button, badge, feedback_slot, icon, tool},
     workbench::Workbench,
@@ -48,6 +48,7 @@ impl Workbench {
                     d.child(
                         div()
                             .bg(rgb(t.selection))
+                            .text_color(rgb(t.selection_foreground))
                             .child(field.visible(range.clone())),
                     )
                 })
@@ -289,7 +290,9 @@ impl Workbench {
         } else {
             d.width
         };
-        let header_icon = if is_danger {
+        let header_icon = if d.server_color.is_some() {
+            "server"
+        } else if is_danger {
             d.choices
                 .iter()
                 .find(|c| matches!(c.tone, ButtonTone::DangerFilled))
@@ -322,6 +325,13 @@ impl Workbench {
         };
         let (badge_fg, badge_bg, badge_border) = if is_danger {
             (t.danger, t.danger_bg, t.danger)
+        } else if d.server_color.is_some() {
+            let color = super::server_color::parse_color(d.fields[0].value());
+            (
+                color.map_or(t.dim, |c| t.server_icon(c)),
+                t.workspace_tab_active_bg,
+                t.workspace_tab_active_border,
+            )
         } else {
             (t.accent, t.accent_bg, t.group_heading_border())
         };
@@ -373,6 +383,9 @@ impl Workbench {
                 group_index,
                 cx,
             ));
+        }
+        if let Some(picker) = &d.server_color {
+            body = body.child(self.server_color_controls(d, picker, cx));
         }
         for (i, field) in d.fields.iter().enumerate() {
             let active = d.selected == i;
@@ -550,6 +563,7 @@ impl Workbench {
             .child(header)
             .child(body);
         if d.footer_mode {
+            let invalid_color = d.invalid_server_color();
             let mut footer = div()
                 .flex()
                 .flex_shrink_0()
@@ -562,7 +576,18 @@ impl Workbench {
                 .bg(rgb(t.raised))
                 .border_t_1()
                 .border_color(rgb(t.subtle))
-                .child(feedback_slot(error.map(String::as_str), true, t).flex_1());
+                .child(
+                    feedback_slot(
+                        if invalid_color {
+                            Some("请输入 6 位 HEX 色值")
+                        } else {
+                            error.map(String::as_str)
+                        },
+                        true,
+                        t,
+                    )
+                    .flex_1(),
+                );
             let mut buttons = div()
                 .flex()
                 .flex_shrink_0()
@@ -572,22 +597,29 @@ impl Workbench {
                 let active = i + d.fields.len() == d.selected;
                 let prominent =
                     matches!(choice.tone, ButtonTone::Primary | ButtonTone::DangerFilled);
-                buttons = buttons.child(
-                    action_button(
-                        ("choice", i),
-                        choice.icon,
-                        choice.label.clone(),
-                        choice.tone,
-                        t,
-                        active,
-                    )
-                    .h(px(30.))
-                    .when(prominent, |btn| btn.px(px(14.)))
-                    .when(active, |btn| btn.aria_active_descendant())
-                    .on_click(
-                        cx.listener(move |view, _, window, cx| view.finish(Some(i), window, cx)),
-                    ),
-                );
+                let disabled = invalid_color && choice.tone == ButtonTone::Primary;
+                buttons =
+                    buttons.child(
+                        action_button(
+                            ("choice", i),
+                            choice.icon,
+                            choice.label.clone(),
+                            choice.tone,
+                            t,
+                            active,
+                        )
+                        .h(px(30.))
+                        .when(prominent, |btn| btn.px(px(14.)))
+                        .when(active, |btn| btn.aria_active_descendant())
+                        .when(disabled, |btn| {
+                            btn.opacity(opacity::DISABLED).cursor(CursorStyle::Arrow)
+                        })
+                        .when(!disabled, |btn| {
+                            btn.on_click(cx.listener(move |view, _, window, cx| {
+                                view.finish(Some(i), window, cx)
+                            }))
+                        }),
+                    );
             }
             footer = footer.child(buttons);
             panel = panel.child(footer);
@@ -601,6 +633,9 @@ impl Workbench {
             .items_center()
             .justify_center()
             .occlude()
+            .when(d.server_color.is_some() && !closing, |layer| {
+                Self::server_color_drag_layer(layer, cx)
+            })
             .when(!persistent && !closing, |backdrop| {
                 backdrop.on_mouse_down(
                     MouseButton::Left,

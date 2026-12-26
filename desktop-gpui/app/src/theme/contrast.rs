@@ -52,6 +52,32 @@ fn shade(paper: u32, ink: u32) -> u32 {
 }
 
 impl Theme {
+    /// Pick one shade for every state, including hovered and active tabs.
+    /// Only the rendered icon is adjusted, never the user's saved color.
+    pub fn server_icon(self, color: u32) -> u32 {
+        let papers = [
+            self.chrome,
+            self.workspace_tab_active_bg,
+            self.hover,
+            self.accent_bg,
+        ]
+        .map(luminance);
+        let minimum = if self.high_contrast { 4.5 } else { 3.0 };
+        let target = Self::swatch_mark(self.chrome);
+        for step in 0..20 {
+            let shade = super::materials::blend(color, target, 100 - step * 5);
+            let ink = luminance(shade);
+            if papers.iter().all(|&bg| ratio(ink, bg) >= minimum) {
+                return shade;
+            }
+        }
+        target
+    }
+
+    pub fn swatch_mark(color: u32) -> u32 {
+        legible(0, color)
+    }
+
     pub fn contrast_palette(self) -> Palette {
         if luminance(self.canvas) > 0.5 {
             Palette {
@@ -157,6 +183,30 @@ mod tests {
             ratio(luminance(ink), luminance(paper)) >= 4.5,
             "{ink:x}/{paper:x}"
         );
+    }
+
+    #[test]
+    fn server_presets_remain_distinct_and_visible_across_tab_states() {
+        use crate::theme::SERVER_ICON_PRESETS;
+        for name in [AppTheme::Cyberpunk, AppTheme::Dark, AppTheme::Light] {
+            let base = Theme::from(name);
+            for t in [base, base.contrasting(base.contrast_palette())] {
+                let mut shades = std::collections::HashSet::new();
+                for (_, color) in SERVER_ICON_PRESETS {
+                    assert!(shades.insert(t.server_icon(color)));
+                    check(Theme::swatch_mark(color), color);
+                }
+                assert_eq!(shades.len(), 10);
+                for color in shades.into_iter().chain([0, 0xffffff, t.chrome]) {
+                    let ink = luminance(t.server_icon(color));
+                    for paper in [t.chrome, t.workspace_tab_active_bg, t.hover, t.accent_bg] {
+                        assert!(
+                            ratio(ink, luminance(paper)) >= if t.high_contrast { 4.5 } else { 3.0 }
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

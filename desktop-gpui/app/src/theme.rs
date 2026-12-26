@@ -5,6 +5,20 @@ pub use contrast::Palette;
 use qterm_core::domain::settings::AppTheme;
 use qterm_terminal::Color;
 
+/// User-selectable sRGB values, independent of the active UI theme.
+pub(crate) const SERVER_ICON_PRESETS: [(&str, u32); 10] = [
+    ("珊瑚红", 0xff6969),
+    ("橙色", 0xff9345),
+    ("金黄", 0xf4c430),
+    ("黄绿", 0xa1d64a),
+    ("翠绿", 0x38cd80),
+    ("青色", 0x22c8ce),
+    ("天蓝", 0x41b3ff),
+    ("靛蓝", 0x7785ff),
+    ("紫色", 0xb781ff),
+    ("粉色", 0xf36bb3),
+];
+
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub high_contrast: bool,

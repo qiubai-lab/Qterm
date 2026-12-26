@@ -88,6 +88,51 @@ async fn viewer_replays_retained_screen_and_waits_for_explicit_termination() {
             staged.accepted();
         }
         assert!(path.is_file());
+        // One batch spans two files and several body chunks. Cancel a first
+        // attempt during streaming, then paste again into the same session.
+        let large = source.path().join("large.bin");
+        let len = 256 * 1024;
+        std::fs::File::create(&large).unwrap().set_len(len).unwrap();
+        let first = std::fs::metadata(&path).unwrap().len();
+        let total = first + len;
+        for cancel in [true, false] {
+            use qterm_runtime::paste::{Payload, Target};
+            let Payload::Files(batch) = qterm_runtime::paste::read(
+                source.path().to_owned(),
+                Some(vec![path.clone(), large.clone()]),
+            )
+            .await
+            .unwrap() else {
+                panic!()
+            };
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let scope = qterm_client::Scope::new();
+            let result = batch
+                .stage(
+                    Target::Server(client.clone(), initial.clone(), client.scope().unwrap()),
+                    scope.clone(),
+                    std::sync::Arc::new(move |sent, total| {
+                        let _ = tx.send((sent, total));
+                        if cancel && sent > 0 {
+                            scope.cancel();
+                        }
+                    }),
+                )
+                .await;
+            let mut sent = Vec::new();
+            while let Ok((n, size)) = rx.try_recv() {
+                assert_eq!(size, total);
+                sent.push(n);
+            }
+            assert!(sent.starts_with(&[0, first]) && sent.is_sorted());
+            if cancel {
+                assert!(result.is_err());
+            } else {
+                result.unwrap().accepted();
+                assert!(sent.len() > 3);
+                assert_eq!(sent.last(), Some(&total));
+            }
+        }
         assert!(s.resize(Size::new(123, 31)));
         let cmd = if cfg!(windows) {
             "set SAVED=remote\recho %SAVED%-restored\r"

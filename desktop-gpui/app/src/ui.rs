@@ -71,6 +71,15 @@ pub fn block_banner(
         )
 }
 
+pub fn bytes(n: u64) -> String {
+    match n {
+        0..=1023 => format!("{n} B"),
+        1024..=1_048_575 => format!("{:.1} KiB", n as f64 / 1024.),
+        1_048_576..=1_073_741_823 => format!("{:.1} MiB", n as f64 / 1_048_576.),
+        _ => format!("{:.1} GiB", n as f64 / 1_073_741_824.),
+    }
+}
+
 pub fn icon(name: &'static str, side: f32, color: u32) -> impl IntoElement {
     svg()
         .path(format!("{name}.svg"))

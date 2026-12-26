@@ -135,11 +135,12 @@ async fn clipboard(target: qterm_runtime::paste::Target) {
     else {
         panic!()
     };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let result = entries
         .stage(
             target,
             qterm_client::Scope::new(),
-            std::sync::Arc::new(|_, _| {}),
+            std::sync::Arc::new(move |sent, total| tx.send((sent, total)).unwrap()),
         )
         .await;
     // The Windows fixture cannot attest POSIX 0700 on its backing volume.
@@ -148,6 +149,9 @@ async fn clipboard(target: qterm_runtime::paste::Target) {
         assert!(result.is_err());
     } else {
         let staged = result.unwrap();
+        let len = b"synthetic clip".len() as u64;
+        assert_eq!(rx.try_recv().unwrap(), (0, len));
+        assert_eq!(rx.try_recv().unwrap(), (len, len));
         assert!(staged.text.contains(".qterm-clipboard-"));
         assert!(!staged.text.contains("sensitive"));
         staged.accepted();

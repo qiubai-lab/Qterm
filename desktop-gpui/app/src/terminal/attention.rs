@@ -6,7 +6,8 @@ use crate::{
 };
 use gpui::{ClipboardItem, Context, SystemNotification};
 use qterm_core::{
-    application::notification_service::attention_message, domain::workspace::LayoutNode,
+    application::notification_service::attention_message,
+    domain::workspace::{LayoutNode, Workspace},
 };
 use qterm_runtime::{
     Alert,
@@ -23,16 +24,38 @@ pub struct Notifications {
     pub preferences: Preferences,
     saving: bool,
     last: Option<Instant>,
+    // Smoke tests record only the destination, never the notification text.
+    pub(crate) smoke_delivery: Option<Uuid>,
 }
 
 #[derive(Default)]
 pub struct Recent(Option<(u64, Instant)>);
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Focus {
     Terminal,
-    Other,
+    Visible,
     Background,
+}
+
+impl Focus {
+    // Only the selected workspace in the foreground window is visible. A
+    // parked server may even have the same block IDs as the current server.
+    fn for_pane(visible: Option<&Workspace>, id: &str, dialog_open: bool) -> Self {
+        let Some(workspace) = visible else {
+            return Self::Background;
+        };
+        if workspace.active_block_id == id && !dialog_open {
+            Self::Terminal
+        } else if model::all(&workspace.layout)
+            .iter()
+            .any(|node| model::key(node) == id)
+        {
+            Self::Visible
+        } else {
+            Self::Background
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -137,13 +160,6 @@ impl Workbench {
         } else {
             return;
         };
-        let focus = if !self.active {
-            Focus::Background
-        } else if current && env.active() == id && self.dialogs.is_empty() {
-            Focus::Terminal
-        } else {
-            Focus::Other
-        };
         let Some(pane) = env.panes.get_mut(id) else {
             return;
         };
@@ -152,33 +168,38 @@ impl Workbench {
             return;
         }
         pane.damaged = true;
+        let mut alerts = session.alerts().peekable();
+        if alerts.peek().is_none() {
+            return;
+        }
+        let visible = (self.active && current).then(|| model::current(&env.doc));
         let mut send = None;
         let had_unread = pane.unread;
         self.notifications.route(
             Destination {
                 current,
                 locked: env.locked,
-                focus,
+                focus: Focus::for_pane(visible, id, !self.dialogs.is_empty()),
             },
             &mut pane.recent,
             &mut pane.unread,
-            session.alerts(),
-            |event| {
-                if self.smoke {
-                    return;
+            alerts,
+            |event| match event {
+                Alert::Clipboard(text) if !self.smoke => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text))
                 }
-                match event {
-                    Alert::Clipboard(text) => {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text))
-                    }
-                    Alert::Attention(text) => send = Some(text),
-                }
+                Alert::Clipboard(_) => {}
+                Alert::Attention(text) => send = Some(text),
             },
         );
         if had_unread != pane.unread {
             cx.notify();
         }
         if let Some(text) = send {
+            if self.smoke {
+                self.notifications.smoke_delivery = Some(generation);
+                return;
+            }
             let message =
                 attention_message(&title(env, id), &text, self.notifications.preferences.body);
             cx.show_system_notification(SystemNotification {

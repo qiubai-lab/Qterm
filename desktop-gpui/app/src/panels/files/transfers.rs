@@ -1,10 +1,10 @@
-use super::{TransferStats, view::bytes};
+use super::TransferStats;
 use crate::{
     design::{Type, Typography, radius, size, space},
     dialogs::Dialog,
     popover::Popover,
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, HoverTipExt, action_button, icon, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, bytes, icon, tool},
     workbench::Workbench,
     workspace::model,
 };

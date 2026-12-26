@@ -64,6 +64,7 @@ pub mod size {
     pub const CONTROL_MD: f32 = 28.;
     /// Prominent single actions (lock screen, onboarding).
     pub const CONTROL_LG: f32 = 32.;
+    pub const COLOR_PLANE_HEIGHT: f32 = 112.;
 
     pub const ROW: f32 = 26.;
     pub const ROW_DETAIL: f32 = 38.;
@@ -87,6 +88,7 @@ pub mod size {
     /// Reserved single line for validation or status text under forms.
     pub const FEEDBACK_LINE: f32 = 16.;
     pub const TOOLTIP_MAX_WIDTH: f32 = 320.;
+    pub const PASTE_TOAST_WIDTH: f32 = 260.;
     pub const NOTICE_HEIGHT: f32 = 36.;
 
     pub const ICON_XS: f32 = 12.;

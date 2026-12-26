@@ -16,7 +16,7 @@ use gpui::{ClipboardItem, Context};
 use paint::GridBox;
 pub use pointer::Selection;
 use qterm_core::domain::workspace::LayoutNode;
-use qterm_runtime::{Edit, Phase, Session, Target};
+use qterm_runtime::{Edit, Session, Target};
 use qterm_terminal::{Frame, Modes, Size};
 use std::{
     sync::Arc,
@@ -34,9 +34,9 @@ pub struct Pane {
     pub unread: bool,
     pub search: Option<crate::dialogs::Field>,
     pub(crate) search_motion: crate::ui::transition::Presence<SearchDisplay>,
-    pub(crate) paste_motion: crate::ui::transition::Presence<String>,
+    pub(crate) paste_motion: crate::ui::transition::Presence<paste::Status>,
+    pub(crate) paste_status: Option<paste::Status>,
     pub(crate) phase_motion: crate::ui::transition::Presence<qterm_runtime::Phase>,
-    pub requested: Option<Size>,
     pub debounce: Option<Size>,
     pub local: bool,
     pub damaged: bool,
@@ -164,7 +164,6 @@ impl Workbench {
         let previous = self.env.panes.get(id).and_then(|p| p.grid);
         let mut pane = Pane {
             local,
-            requested: Some(size),
             grid: previous,
             ..Default::default()
         };
@@ -289,13 +288,10 @@ impl Workbench {
         };
         pane.grid = Some(grid);
         let Some(session) = &pane.session else { return };
-        if pane.requested == Some(size) {
+        if !session.needs_resize(size) {
             if pane.debounce.take().is_some() {
                 pane.resize_token = pane.resize_token.wrapping_add(1);
             }
-            return;
-        }
-        if session.status().phase != Phase::Ready {
             return;
         }
         if pane.local && cfg!(windows) {
@@ -322,16 +318,14 @@ impl Workbench {
                     if view.env.locked {
                         return;
                     }
-                    if p.session.as_ref().is_some_and(|s| s.resize(size)) {
-                        p.requested = Some(size)
-                    } else {
+                    if !p.session.as_ref().is_some_and(|s| s.resize(size)) {
                         cx.notify();
                     }
                 });
             })
             .detach();
-        } else if session.resize(size) {
-            pane.requested = Some(size);
+        } else if !session.resize(size) {
+            cx.notify();
         }
     }
 }

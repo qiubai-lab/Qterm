@@ -1,6 +1,7 @@
 //! API uploads stream from a caller-selected file. A one-use download ticket
 //! is never passed to the system browser or combined with another origin.
 use crate::{Client, Error, Method, Result, Scope};
+use futures_util::TryStreamExt;
 use reqwest::{
     Body,
     multipart::{Form, Part},
@@ -27,7 +28,8 @@ impl Client {
     async fn while_transferring<T>(
         &self,
         id: &str,
-        op: &Transfer<'_>,
+        cancel: &Scope,
+        poll_progress: Option<&Progress>,
         scope: &Scope,
         job: impl Future<Output = Result<T>>,
     ) -> Result<T> {
@@ -35,13 +37,16 @@ impl Client {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tokio::pin!(job);
         let poll = async {
+            let Some(progress) = poll_progress else {
+                return std::future::pending::<()>().await;
+            };
             ticks.tick().await;
             loop {
                 ticks.tick().await;
                 if let Ok(snapshot) = self.get(&format!("/transfers/{id}/progress")).await {
                     let sent = snapshot["transferredBytes"].as_u64().unwrap_or(0);
                     let inbox = snapshot["receivedBytes"].as_u64().unwrap_or(0);
-                    (op.progress)(
+                    progress(
                         sent.max(inbox),
                         snapshot["totalBytes"].as_u64().unwrap_or(0),
                     );
@@ -51,7 +56,7 @@ impl Client {
         tokio::select! {
             biased;
             _=scope.cancelled()=>Err(Error::Cancelled),
-            _=op.cancel.cancelled()=>{
+            _=cancel.cancelled()=>{
                 // The server records even an early cancellation, so the
                 // multipart handler cannot publish a partial file later.
                 let _=timeout(Duration::from_secs(4),self.post(&format!("/transfers/{id}/cancel"),json!(null))).await;
@@ -72,8 +77,8 @@ impl Client {
         if files.is_empty() || files.len() > 128 {
             return Err(Error::InvalidRequest);
         }
-        let mut form = Form::new();
         let count = files.len();
+        let mut sources = Vec::with_capacity(count);
         let mut total = 0u64;
         for (file, extension) in files {
             if op.cancel.is_cancelled() {
@@ -95,10 +100,25 @@ impl Client {
             } else {
                 format!("file.{extension}")
             };
-            let body = Body::wrap_stream(ReaderStream::new(file.take(meta.len())));
+            sources.push((file, meta.len(), name));
+        }
+        // Older servers only report bytes after the multipart body is received.
+        // Count file bytes as the transport consumes them, excluding MIME headers.
+        (op.progress)(0, total);
+        let mut form = Form::new();
+        let mut offset = 0;
+        for (file, len, name) in sources {
+            let mut sent = offset;
+            offset += len;
+            let progress = op.progress.clone();
+            let stream =
+                ReaderStream::with_capacity(file.take(len), 64 * 1024).inspect_ok(move |chunk| {
+                    sent += chunk.len() as u64;
+                    progress(sent, total);
+                });
             form = form.part(
                 "file",
-                Part::stream_with_length(body, meta.len()).file_name(name),
+                Part::stream_with_length(Body::wrap_stream(stream), len).file_name(name),
             );
         }
         let task = uuid::Uuid::new_v4().to_string();
@@ -107,7 +127,13 @@ impl Client {
             .query(&[("sessionId", op.session), ("taskId", task.as_str())])
             .multipart(form);
         let mut response = self
-            .while_transferring(&task, op, &scope, self.exchange(request, &scope, true))
+            .while_transferring(
+                &task,
+                op.cancel,
+                None,
+                &scope,
+                self.exchange(request, &scope, true),
+            )
             .await?;
         let paths: Vec<String> =
             serde_json::from_value(response["remotePaths"].take()).map_err(|_| Error::Protocol)?;
@@ -155,7 +181,13 @@ impl Client {
             ])
             .multipart(Form::new().part("file", field.file_name("data")));
         let outcome = self
-            .while_transferring(&task, op, &scope, self.exchange(req, &scope, true))
+            .while_transferring(
+                &task,
+                op.cancel,
+                Some(&op.progress),
+                &scope,
+                self.exchange(req, &scope, true),
+            )
             .await?;
         if outcome["completed"] != true || outcome["bytes"].as_u64() != Some(len) {
             return Err(Error::Protocol);
@@ -178,7 +210,9 @@ impl Client {
             "/transfers/download",
             json!({"sessionId":op.session,"taskId":task,"path":op.path,"directory":directory}),
         );
-        let ticket = self.while_transferring(&task, op, &scope, request).await?;
+        let ticket = self
+            .while_transferring(&task, op.cancel, Some(&op.progress), &scope, request)
+            .await?;
         let id = ticket["id"].as_str().ok_or(Error::Protocol)?;
         if id.is_empty()
             || !id

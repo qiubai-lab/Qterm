@@ -20,10 +20,20 @@ const INVALID: &str = "本机服务器列表损坏或版本不兼容，已保留
 pub struct Entry {
     pub name: String,
     pub origin: String,
+    /// Device-local, opaque sRGB (0xRRGGBB). Absent entries follow the theme.
+    #[serde(rename = "iconColor", default, skip_serializing_if = "Option::is_none")]
+    pub icon_color: Option<u32>,
 }
 
 impl Entry {
     pub fn new(name: &str, address: &str) -> Result<Self> {
+        Self::with_icon_color(name, address, None)
+    }
+
+    pub fn with_icon_color(name: &str, address: &str, icon_color: Option<u32>) -> Result<Self> {
+        if icon_color.is_some_and(|color| color > 0xffffff) {
+            return Err("无效的工作区图标颜色".into());
+        }
         let url = qterm_client::endpoint(address, true).map_err(|e| e.to_string())?;
         let origin = url.origin().ascii_serialization();
         let name = match name.trim() {
@@ -36,7 +46,12 @@ impl Entry {
         Ok(Self {
             name: name.into(),
             origin,
+            icon_color,
         })
+    }
+
+    fn normalized(&self) -> Result<Self> {
+        Self::with_icon_color(&self.name, &self.origin, self.icon_color)
     }
 }
 
@@ -70,8 +85,7 @@ impl Book {
             || book.schema_version != 1
             || book.entries.len() > LIMIT
             || book.entries.iter().any(|entry| {
-                Entry::new(&entry.name, &entry.origin).as_ref() != Ok(entry)
-                    || !used.insert(&entry.origin)
+                entry.normalized().as_ref() != Ok(entry) || !used.insert(&entry.origin)
             })
         {
             return Err(INVALID.into());
@@ -109,7 +123,7 @@ impl Desktop {
         };
         match change {
             Change::Save { previous, entry } => {
-                let entry = Entry::new(&entry.name, &entry.origin)?;
+                let entry = entry.normalized()?;
                 if let Some(old) = previous {
                     remove(entries, old)?;
                 }
@@ -144,6 +158,66 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn icon_colors_follow_origins_across_save_reorder_and_reset() {
+        let temp = tempfile::tempdir().unwrap();
+        let host =
+            Desktop::open(temp.path().to_owned(), tokio::runtime::Handle::current()).unwrap();
+        let path = temp.path().join("device/servers-gpui.json");
+        let legacy = br#"{"schemaVersion":1,"entries":[{"name":"dev","origin":"https://a.test"}]}"#;
+        fs::write(&path, legacy).unwrap();
+        let plain = Entry::new("dev", "https://a.test").unwrap();
+        assert_eq!(host.saved_servers().unwrap(), std::slice::from_ref(&plain));
+        assert_eq!(fs::read(&path).unwrap(), legacy);
+
+        let a = Entry::with_icon_color("dev", "https://A.test:443/", Some(0x00abcd)).unwrap();
+        let b = Entry::with_icon_color("dev", "https://b.test", Some(0)).unwrap();
+        let save = |old, entry| {
+            host.change_server(Change::Save {
+                previous: old,
+                entry,
+            })
+        };
+        save(Some(plain.clone()), a.clone()).unwrap();
+        assert!(save(Some(plain.clone()), plain.clone()).is_err());
+        save(None, b.clone()).unwrap();
+        host.change_server(Change::Used(a.origin.clone())).unwrap();
+        assert_eq!(host.saved_servers().unwrap(), [a.clone(), b.clone()]);
+        save(Some(a), plain.clone()).unwrap();
+        assert_eq!(host.saved_servers().unwrap(), [plain, b.clone()]);
+        host.change_server(Change::Delete(b)).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap().trim(),
+            std::str::from_utf8(legacy).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_icon_colors_do_not_overwrite_the_book() {
+        let temp = tempfile::tempdir().unwrap();
+        let host =
+            Desktop::open(temp.path().to_owned(), tokio::runtime::Handle::current()).unwrap();
+        let path = temp.path().join("device/servers-gpui.json");
+        let mut invalid = Entry::new("dev", "https://a.test").unwrap();
+        invalid.icon_color = Some(0x1000000);
+        assert!(
+            host.change_server(Change::Save {
+                previous: None,
+                entry: invalid
+            })
+            .is_err()
+        );
+        assert!(!path.exists());
+        let bad = br#"{"schemaVersion":1,"entries":[{"name":"dev","origin":"https://a.test","iconColor":16777216}]}"#;
+        fs::write(&path, bad).unwrap();
+        assert!(
+            host.change_server(Change::Used("https://a.test".into()))
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), bad);
+    }
+
     #[tokio::test]
     async fn saves_explicit_origins_only_and_does_not_touch_unknown_data() {
         let temp = tempfile::tempdir().unwrap();

@@ -8,33 +8,24 @@ use qterm_runtime::{
 };
 use std::{
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
+    time::{Duration, Instant},
 };
+use tokio::sync::watch;
 use uuid::Uuid;
+
+mod status;
+pub(crate) use status::Status;
 
 pub struct Flight {
     id: Uuid,
     generation: Uuid,
     slot: Option<Reservation>,
     cancel: Scope,
-    bytes: Arc<AtomicU64>,
 }
 impl Drop for Flight {
     fn drop(&mut self) {
         self.cancel.cancel();
-    }
-}
-impl Flight {
-    pub fn label(&self) -> String {
-        let kb = self.bytes.load(Ordering::Relaxed) / 1024;
-        if kb == 0 {
-            "粘贴中 · Esc 取消".into()
-        } else {
-            format!("已传输 {kb} KiB · Esc 取消")
-        }
     }
 }
 
@@ -57,13 +48,17 @@ impl Workbench {
             Ok(s) => s,
             Err(e) => return self.message(e, cx),
         };
+        let generation = session.generation;
+        let block = self.env.active().to_owned();
+        if let Some(pane) = self.env.panes.get_mut(&block) {
+            pane.paste_status = None;
+        }
         let cache = self.host.root.join("cache/clipboard");
         self.pasting = Some(Flight {
             id,
-            generation: session.generation,
+            generation,
             slot: Some(slot),
             cancel: Scope::new(),
-            bytes: Default::default(),
         });
         cx.notify();
         let job = self.host.handle.spawn(paste::read(cache, paths));
@@ -103,45 +98,7 @@ impl Workbench {
                     Ok(Payload::Text(text)) => {
                         v.commit_paste(id, &text, cx);
                     }
-                    Ok(Payload::Files(files)) => {
-                        let local = v.env.pane().is_some_and(|p| p.local);
-                        let description = if local {
-                            format!("将在本机终端插入路径。\n{}", files.summary())
-                        } else {
-                            let label =
-                                v.env
-                                    .label(&match crate::workspace::model::block(&v.env.doc) {
-                                        qterm_core::domain::workspace::LayoutNode::Terminal {
-                                            profile_id,
-                                            ..
-                                        } => profile_id.clone(),
-                                        _ => None,
-                                    });
-                            format!(
-                                "将文件上传到 {} · {}，并在终端插入暂存路径。\n{}",
-                                v.env.title(),
-                                label,
-                                files.summary()
-                            )
-                        };
-                        v.show(
-                            Dialog::new("粘贴文件或图片")
-                                .description(description)
-                                .footer()
-                                .action("close", "取消", |v, _, _, _| v.pasting = None)
-                                .primary_action(
-                                    if local { "copy" } else { "upload" },
-                                    if local {
-                                        "插入路径"
-                                    } else {
-                                        "上传并插入路径"
-                                    },
-                                    move |v, _, _, cx| v.stage_files(id, files, cx),
-                                )
-                                .cancel(|v, _, _, _| v.pasting = None),
-                            cx,
-                        )
-                    }
+                    Ok(Payload::Files(files)) => v.stage_files(id, files, cx),
                     Ok(Payload::Empty) => v.pasting = None,
                     Err(e) => {
                         v.pasting = None;
@@ -200,46 +157,78 @@ impl Workbench {
         } else {
             Target::Ssh(self.host.clone(), session)
         };
-        let f = self.pasting.as_ref().unwrap();
-        let cancel = f.cancel.clone();
-        let bytes = f.bytes.clone();
+        let env = self.env.id;
+        let block = self.env.active().to_owned();
+        let cancel = self.pasting.as_ref().unwrap().cancel.clone();
+        let remote = !matches!(target, Target::Local);
+        self.env.panes.get_mut(&block).unwrap().paste_status =
+            Some(Status::new(id, files.summary().into(), remote));
+        let (tx, mut rx) = watch::channel(None);
+        let started = Instant::now();
         let mut job = self.host.handle.spawn(files.stage(
             target,
-            cancel,
-            Arc::new(move |n, _| bytes.store(n, Ordering::Relaxed)),
+            cancel.clone(),
+            Arc::new(move |sent, total| {
+                tx.send_replace(Some((sent, total, started.elapsed())));
+            }),
         ));
         cx.spawn(async move |this, cx| {
-            while !job.is_finished() {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(100))
-                    .await;
-                if !matches!(
-                    this.update(cx, |v, cx| {
-                        cx.notify();
-                        v.valid_paste(id)
-                    }),
-                    Ok(true)
-                ) {
-                    return;
+            // Coalesce chunk callbacks without delaying short pastes. The pane
+            // owns one status throughout preparation, transfer and dismissal.
+            let result = loop {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => break None,
+                    result = &mut job => break Some(result.unwrap_or_else(|_| Err("暂存中断".into()))),
+                    _ = cx.background_executor().timer(Duration::from_millis(100)) => {}
                 }
-            }
-            let result = (&mut job).await.unwrap_or_else(|_| Err("暂存中断".into()));
-            let _ = this.update(cx, |v, cx| {
-                if !v.valid_paste(id) {
-                    return;
-                }
-                match result {
-                    Ok(staged) => {
-                        if v.commit_paste(id, &staged.text, cx) {
-                            staged.accepted()
-                        }
+                if !matches!(this.update(cx, |v, cx| {
+                    if !v.valid_paste(id) {
+                        return false;
                     }
+                    if rx.has_changed().unwrap_or(false)
+                        && let Some((sent, total, elapsed)) = *rx.borrow_and_update()
+                        && let Some(status) = v.env.panes.get_mut(&block).and_then(|p| p.paste_status.as_mut())
+                    {
+                        status.update(sent, total, elapsed);
+                        cx.notify();
+                    }
+                    true
+                }), Ok(true)) {
+                    break None;
+                }
+            };
+            let pasted = this.update(cx, |v, cx| {
+                let Some(result) = result.filter(|_| v.valid_paste(id)) else { return false };
+                let staged = match result {
+                    Ok(staged) => staged,
                     Err(e) => {
                         v.pasting = None;
-                        v.message(e, cx)
+                        v.message(e, cx);
+                        return false;
                     }
+                };
+                if !v.commit_paste(id, &staged.text, cx) {
+                    return false;
                 }
-                cx.notify()
+                staged.accepted();
+                if let Some(status) = v.env.panes.get_mut(&block).and_then(|p| p.paste_status.as_mut()) {
+                    status.finish(*rx.borrow());
+                }
+                true
+            });
+            if matches!(pasted, Ok(true)) {
+                cx.background_executor()
+                    .timer(Duration::from_millis(crate::design::motion::NOTICE_DISMISS_INFO_MS))
+                    .await;
+            }
+            let _ = this.update(cx, |v, cx| {
+                if let Some(pane) = v.environment(env).and_then(|e| e.panes.get_mut(&block))
+                    && pane.paste_status.as_ref().is_some_and(|s| s.id == id)
+                {
+                    pane.paste_status = None;
+                    cx.notify();
+                }
             });
         })
         .detach();

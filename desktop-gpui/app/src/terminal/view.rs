@@ -433,24 +433,11 @@ impl Workbench {
             }))
             .child(header);
         let pane = self.env.panes.get(id);
-        let reduced = cx.reduce_motion();
-        let paste = self.pasting.as_ref().filter(|_| active).map(|f| f.label());
-        if let Some((label, motion)) =
-            pane.and_then(|p| p.paste_motion.frame(paste, transition::BANNER, reduced))
-        {
-            body = body.child(
-                motion.apply(
-                    tool("paste-progress", "close", label, t, true)
-                        .absolute()
-                        .bottom(px(4. - motion.offset))
-                        .right_1()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            v.pasting = None;
-                            cx.notify()
-                        })),
-                ),
-            );
+        if let Some((status, motion)) = pane.and_then(|p| {
+            p.paste_motion
+                .frame(p.paste_status.clone(), transition::TOAST, reduced)
+        }) {
+            body = body.child(status.view(id, width, motion, t, cx));
         }
         if let Some(((query, range, results), motion)) = pane.and_then(|p| {
             p.search_motion.frame(

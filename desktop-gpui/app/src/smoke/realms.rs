@@ -1,7 +1,11 @@
 use super::Workbench;
+use crate::theme::SERVER_ICON_PRESETS;
 use gpui::{AsyncApp, Context, WeakEntity};
 use qterm_client::{Access, Client};
-use qterm_runtime::Phase;
+use qterm_runtime::{
+    Phase,
+    servers::{Change, Entry},
+};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -72,6 +76,19 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
     let a = Client::new(addr_a, false).unwrap();
     let b = Client::new(addr_b, false).unwrap();
     let again = Client::new(addr_a, false).unwrap();
+    // Identical display names and workspace IDs must not alias icon choices.
+    let red = SERVER_ICON_PRESETS[0].1;
+    let blue = SERVER_ICON_PRESETS[6].1;
+    let custom = 0x33dc87;
+    let host = this.update(cx, |v, _| v.host.clone()).unwrap();
+    for (origin, color) in [(*addr_a, red), (*addr_b, blue)] {
+        let entry = Entry::with_icon_color("dev", origin, Some(color)).unwrap();
+        host.change_server(Change::Save {
+            previous: None,
+            entry,
+        })
+        .unwrap();
+    }
     let mut step = 0;
     let mut local = None;
     let mut first = None;
@@ -87,8 +104,13 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
                 .filter(|s| s.status().phase == Phase::Ready)
                 .map(|s| (v.env.id, s.generation));
             match step {
-                0 if machine.is_some() => {
+                0 if machine.is_some() && local.is_none() => {
                     local = machine;
+                    v.servers(cx);
+                    return;
+                }
+                0 if v.dialogs.last().is_some_and(|d| d.env_menu.is_some()) => {
+                    v.close_top_dialog(cx);
                     v.admission(a.clone(), Some(Zeroizing::new(pass_a.to_string())), cx);
                 }
                 1 if ready(v, &a.origin()).is_some() && prepare(v, "alpha", cx) => {
@@ -97,40 +119,67 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
                     v.admission(b.clone(), Some(Zeroizing::new(pass_b.to_string())), cx);
                 }
                 2 if ready(v, &b.origin()).is_some() && prepare(v, "bravo", cx) => {
+                    assert_eq!(
+                        v.server_icon_color(&a.origin()),
+                        Some(v.theme().server_icon(red))
+                    );
+                    assert_eq!(
+                        v.server_icon_color(&b.origin()),
+                        Some(v.theme().server_icon(blue))
+                    );
                     second = Some(v.env.id);
                     assert_ne!(first, second);
                     assert_ne!(retained, ready(v, &b.origin()));
+                    v.open_server_manager(false, Some(a.origin()), cx);
+                }
+                3 if let Some(mgr) =
+                    v.dialogs.last_mut().and_then(|d| d.server_manager.as_mut()) =>
+                {
+                    assert_eq!(mgr.icon_color, Some(red));
+                    mgr.icon_color = Some(custom);
+                    v.submit_server_manager(false, cx);
+                }
+                4 if v.server_icon_color(&a.origin()) == Some(v.theme().server_icon(custom)) => {
+                    assert_eq!(
+                        v.server_icon_color(&b.origin()),
+                        Some(v.theme().server_icon(blue))
+                    );
+                    v.close_top_dialog(cx);
                     v.switch(first.unwrap(), cx);
                 }
-                3 if ready(v, &a.origin()) == retained && edited(v, "draft-alpha") => {
+                5 if ready(v, &a.origin()) == retained && edited(v, "draft-alpha") => {
                     v.leave_server(true, cx);
                 }
-                4 if machine == local && a.access() == Access::Closed => {
+                6 if machine == local && a.access() == Access::Closed => {
                     v.admission(again.clone(), Some(Zeroizing::new(pass_a.to_string())), cx);
                 }
-                5 if ready(v, &again.origin()) == retained && edited(v, "draft-alpha") => {
+                7 if ready(v, &again.origin()) == retained && edited(v, "draft-alpha") => {
                     assert_ne!(first, Some(v.env.id));
+                    assert_eq!(
+                        v.server_icon_color(&v.env.title()),
+                        Some(v.theme().server_icon(custom))
+                    );
                     v.leave_server(true, cx);
                 }
-                6 if machine == local && again.access() == Access::Closed => {
+                8 if machine == local && again.access() == Access::Closed => {
                     v.switch(second.unwrap(), cx);
                 }
-                7 if ready(v, &b.origin()).is_some() && edited(v, "draft-bravo") => {
+                9 if ready(v, &b.origin()).is_some() && edited(v, "draft-bravo") => {
                     v.leave_server(true, cx);
                 }
-                8 if machine == local && b.access() == Access::Closed => {
+                10 if machine == local && b.access() == Access::Closed => {
                     std::fs::write(v.host.root.join("smoke.ok"), "realms").unwrap();
                 }
                 _ => return,
             }
             step += 1;
         });
-        if result.is_err() || step == 9 {
+        if result.is_err() || step == 11 {
             break;
         }
     }
     eprintln!(
-        "GPUI two-server workflow {step}/9 · {:?} {:?} {:?}",
+        "GPUI two-server workflow {step}/11 · {:?} {:?} {:?}",
         a.access(),
         b.access(),
         again.access()

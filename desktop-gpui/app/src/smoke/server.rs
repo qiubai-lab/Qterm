@@ -1,5 +1,5 @@
-use super::{Action, Workbench, type_text};
-use gpui::{AnyWindowHandle, AsyncApp, WeakEntity};
+use super::{Action, Workbench, tui, type_text};
+use gpui::{AnyWindowHandle, AsyncApp, WeakEntity, px, size};
 use qterm_client::Access;
 use qterm_runtime::Phase;
 use std::time::Duration;
@@ -22,6 +22,7 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
     let mut original = None;
     let mut local = None;
     let mut retained = None;
+    let mut retained_size = None;
 
     for _ in 0..500 {
         cx.background_executor()
@@ -95,17 +96,44 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                         ),
                         cx,
                     );
-                    step = 2;
+                    step = if cfg!(unix) { 14 } else { 2 };
                     return Some("type");
+                }
+                #[cfg(unix)]
+                14 if found && saved => {
+                    // Move back to the local workspace before GPUI can consume
+                    // the remote PTY's OSC. Keep the window in the foreground.
+                    v.active = true;
+                    v.notifications.smoke_delivery = None;
+                    v.terminal()
+                        .unwrap()
+                        .write("printf '\\033]777;notify;remote;ready\\007'\r")
+                        .unwrap();
+                    v.switch(local.unwrap(), cx);
+                    step = 15;
+                }
+                #[cfg(unix)]
+                15 => {
+                    let remote = &v.parked[0];
+                    let pane = remote.pane().unwrap();
+                    if pane.unread {
+                        assert_eq!(v.notifications.smoke_delivery, pane.generation());
+                        v.switch(remote.id, cx);
+                        assert!(!v.env.pane().unwrap().unread);
+                        eprintln!("GPUI parked remote OSC notification routed");
+                        step = 2;
+                    }
                 }
                 2 if found && saved => {
                     retained = v.terminal().unwrap().status().session_id;
+                    retained_size = v.env.pane().unwrap().frame.as_ref().map(|f| f.size);
                     v.lock(cx);
                     step = 3;
                 }
                 3 if access == Some(Access::Locked) && v.env.locked && v.env.panes.is_empty() => {
                     v.unlock(cx);
                     step = 12;
+                    return Some("resize");
                 }
                 4 if ready
                     && found
@@ -113,8 +141,7 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     && v.terminal().unwrap().status().session_id == retained
                     && v.env.doc.workspaces[0].name == "API workspace" =>
                 {
-                    v.restart(cx);
-                    step = 5;
+                    return Some("restored");
                 }
                 5 if ready && v.terminal().unwrap().status().session_id != retained && saved => {
                     v.leave_server(false, cx);
@@ -136,6 +163,38 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
             break;
         }
         if let Ok(Some(key)) = result {
+            if key == "resize" {
+                // Change the window only while the viewer is detached.
+                handle
+                    .update(cx, |_, w, _| w.resize(size(px(770.), px(510.))))
+                    .unwrap();
+                continue;
+            }
+            if key == "restored" {
+                let before = retained_size.unwrap();
+                let after = tui::until(&this, cx, "reattached terminal", |f| f.size != before)
+                    .await
+                    .expect("restored terminal did not fit the current pane");
+                let remote = client.as_ref().unwrap().clone();
+                let runtime = this.update(cx, |v, _| v.host.handle.clone()).unwrap();
+                let sessions = runtime
+                    .spawn(async move { remote.sessions().await })
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let session = sessions
+                    .iter()
+                    .find(|s| Some(&s.session_id) == retained.as_ref())
+                    .unwrap();
+                assert_eq!(
+                    (session.columns as usize, session.rows as usize),
+                    (after.columns, after.rows)
+                );
+                eprintln!("GPUI remote terminal resized on attach: {before:?} -> {after:?}");
+                this.update(cx, |v, cx| v.restart(cx)).unwrap();
+                step = 5;
+                continue;
+            }
             if key != "type" {
                 let _ = handle.update(cx, |_, w, cx| {
                     w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);

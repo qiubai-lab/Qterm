@@ -82,10 +82,17 @@ pub(super) async fn exercise(view: &View, cx: &mut AsyncApp) -> Result<()> {
     signal(view, cx, &id, 2, false).await?;
     view.update(cx, |v, cx| v.save_notifications(Change::Enabled(true), cx))?;
     wait(view, cx, "enabled", |v| v.notifications.preferences.enabled).await?;
-    signal(view, cx, &id, 3, true).await?;
-    view.update(cx, |v, cx| {
+    view.update(cx, |v, _| {
         // Headless window managers need not activate the test window.
         v.active = true;
+        v.notifications.smoke_delivery = None;
+    })?;
+    signal(view, cx, &id, 3, true).await?;
+    ensure!(
+        view.update(cx, |v, _| v.notifications.smoke_delivery.is_none())?,
+        "visible split triggered a system notification"
+    );
+    view.update(cx, |v, cx| {
         v.change(Action::Focus(id.clone()), cx);
     })?;
     ensure!(
@@ -93,6 +100,26 @@ pub(super) async fn exercise(view: &View, cx: &mut AsyncApp) -> Result<()> {
         "focus left unread marker"
     );
     signal(view, cx, &id, 4, false).await?;
+    #[cfg(unix)]
+    {
+        let (tab, generation) = view.update(cx, |v, cx| {
+            let tab = v.env.doc.active_workspace_id.clone();
+            let generation = v.terminal().unwrap().generation;
+            v.change(Action::Add, cx);
+            v.env.panes[&id]
+                .session
+                .as_ref()
+                .unwrap()
+                .write("printf '\\033]9;ready\\007'\r")
+                .unwrap();
+            (tab, generation)
+        })?;
+        wait(view, cx, "hidden workspace OSC 9", |v| {
+            v.env.panes[&id].unread && v.notifications.smoke_delivery == Some(generation)
+        })
+        .await?;
+        view.update(cx, |v, cx| v.change(Action::Switch(tab), cx))?;
+    }
     let previous = view.update(cx, |v, cx| {
         let generation = v.terminal().unwrap().generation;
         v.reconnect(Target::Local { directory: None }, cx);

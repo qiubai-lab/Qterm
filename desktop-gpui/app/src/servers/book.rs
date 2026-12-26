@@ -5,6 +5,21 @@ use gpui::Context;
 use qterm_runtime::servers::{Change, Entry};
 
 impl Workbench {
+    // The menu and manager load the book before connecting. Key by canonical
+    // origin so switching environments or reordering recent entries is harmless.
+    pub(super) fn sync_server_colors(&mut self, entries: &[Entry]) {
+        self.server_icon_colors = entries
+            .iter()
+            .filter_map(|e| e.icon_color.map(|color| (e.origin.clone(), color)))
+            .collect();
+    }
+
+    pub(crate) fn server_icon_color(&self, origin: &str) -> Option<u32> {
+        self.server_icon_colors
+            .get(origin)
+            .map(|&c| self.theme().server_icon(c))
+    }
+
     pub(super) fn device_unlocked(&self) -> bool {
         std::iter::once(&self.env)
             .chain(&self.parked)
@@ -27,6 +42,7 @@ impl Workbench {
                 if !v.device_unlocked() {
                     return;
                 }
+                v.sync_server_colors(&entries);
                 let mgr = ServerManager::open(entries, initial_new, preferred_origin.as_deref());
                 if let Some(existing) = v
                     .dialogs
@@ -60,9 +76,11 @@ impl Workbench {
                 return;
             }
             let previous = m.selected_entry().cloned();
-            let raw_endpoint = m.endpoint_field.value().to_owned();
-            let raw_name = m.name_field.value().to_owned();
-            match Entry::new(&raw_name, &raw_endpoint) {
+            match Entry::with_icon_color(
+                m.name_field.value(),
+                m.endpoint_field.value(),
+                m.icon_color,
+            ) {
                 Ok(entry) => {
                     m.busy = true;
                     m.status = None;
@@ -86,15 +104,13 @@ impl Workbench {
             self.finish_server_connect(target_origin, cx);
             return;
         }
-        let change = Change::Save {
-            previous,
-            entry: entry.clone(),
-        };
+        let change = Change::Save { previous, entry };
         self.io(
             cx,
             move |host| Ok(host.change_server(change)),
             move |v, result, cx| match result {
                 Ok(entries) => {
+                    v.sync_server_colors(&entries);
                     if connect {
                         v.finish_server_connect(target_origin, cx);
                     } else if let Some(d) = v.dialogs.last_mut()
@@ -163,6 +179,7 @@ impl Workbench {
                         cx,
                         move |host| host.change_server(Change::Delete(target)),
                         move |v, entries, cx| {
+                            v.sync_server_colors(&entries);
                             if let Some(d) = v.dialogs.last_mut()
                                 && let Some(m) = d.server_manager.as_mut()
                             {

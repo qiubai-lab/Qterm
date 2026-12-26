@@ -217,7 +217,7 @@ impl Workbench {
                         "server",
                         size::ICON_SM,
                         if self.env.remote.is_some() {
-                            t.accent
+                            self.server_icon_color(&server).unwrap_or(t.accent)
                         } else {
                             t.icon
                         },

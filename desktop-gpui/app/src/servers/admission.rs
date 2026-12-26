@@ -38,6 +38,7 @@ impl Workbench {
             cx,
             |host| host.saved_servers(),
             |v, saved, cx| {
+                v.sync_server_colors(&saved);
                 v.show(Dialog::new("切换运行环境").env_menu(EnvMenu { saved }), cx);
             },
         );

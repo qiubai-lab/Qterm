@@ -3,7 +3,9 @@ use super::manager::ServerManager;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     dialogs::{Dialog, Field},
-    ui::{ButtonTone, action_button, feedback_slot, icon, section_heading, status_badge},
+    ui::{
+        ButtonTone, HoverTipExt, action_button, feedback_slot, icon, section_heading, status_badge,
+    },
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -22,79 +24,127 @@ impl Workbench {
         let connected = selected.is_some_and(|e| self.server_origin_connected(&e.origin));
         let a11y = a11y && active;
         let previous;
-        let (endpoint, name) = if active {
-            (&mgr.endpoint_field, &mgr.name_field)
+        let (endpoint, name, color) = if active {
+            (&mgr.endpoint_field, &mgr.name_field, mgr.icon_color)
         } else {
-            previous = (
-                Field::new(
-                    "服务器地址",
-                    selected.map(|e| e.origin.clone()).unwrap_or_default(),
-                    false,
-                )
-                .required(),
-                Field::new(
-                    "显示名称",
-                    selected.map(|e| e.name.clone()).unwrap_or_default(),
-                    false,
-                ),
-            );
-            (&previous.0, &previous.1)
+            previous = ServerManager::fields(selected);
+            (
+                &previous.0,
+                &previous.1,
+                selected.and_then(|e| e.icon_color),
+            )
         };
         let insecure = ServerManager::is_insecure_http(endpoint.value());
-
-        let heading = div()
-            .flex()
+        let focused = active && mgr.active_field == ServerManager::COLOR_FIELD;
+        let label = color.map_or_else(|| "跟随主题".to_owned(), |c| format!("#{c:06X}"));
+        let color_button = div()
+            .id("srv-icon-color")
+            .role(Role::Button)
+            .aria_label(format!("工作区标签图标颜色 · {label}"))
+            .hover_tip(format!("选择工作区标签图标颜色 · {label}"), t)
+            .h(px(size::CONTROL_MD))
             .flex_shrink_0()
+            .px(px(space::MD))
+            .flex()
             .items_center()
-            .gap(px(space::MD))
+            .gap(px(space::SM))
+            .bg(rgb(t.control_bg()))
+            .border_1()
+            .border_color(rgb(if focused { t.focus } else { t.border }))
+            .rounded(px(radius::MD))
+            .typo(Type::LABEL)
+            .text_color(rgb(t.text))
+            .when(focused, |el| {
+                el.aria_active_descendant().shadow(t.input_focus_shadow())
+            })
+            .when(!mgr.busy && active, |el| {
+                el.cursor_pointer()
+                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.focus)))
+                    .on_click(cx.listener(|v, _, _, cx| v.open_server_color_picker(cx)))
+            })
             .child(
                 div()
-                    .size(px(size::CONTROL_LG))
+                    .size(px(size::ICON_SM))
                     .flex_shrink_0()
-                    .rounded(px(radius::LG))
-                    .bg(rgb(t.accent_bg))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon(
-                        if selected.is_some() { "server" } else { "plus" },
-                        size::ICON_MD,
-                        t.accent,
-                    )),
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .bg(rgb(color.unwrap_or(t.signature))),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(space::XXS))
-                    .child(
-                        div()
-                            .typo(Type::TITLE_SM)
-                            .text_color(rgb(t.text_strong))
-                            .truncate()
-                            .child(
-                                selected.map_or_else(|| "新服务器".to_owned(), |e| e.name.clone()),
-                            ),
-                    )
-                    .child(div().typo(Type::CAPTION).text_color(rgb(t.muted)).child(
-                        if connected {
-                            "正在使用此运行环境"
-                        } else {
-                            "配置地址，连接后登录"
-                        },
-                    )),
-            )
-            .when(connected, |row| {
-                row.child(status_badge(
-                    "已连接",
-                    None,
-                    t.accent,
-                    t.accent_bg,
-                    t.group_heading_border(),
-                ))
-            });
+            .child("标签图标颜色")
+            .child(icon("chevronDown", size::ICON_XS, t.muted));
+
+        let heading =
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(space::MD))
+                .child(
+                    div()
+                        .size(px(size::CONTROL_LG))
+                        .flex_shrink_0()
+                        .rounded(px(radius::LG))
+                        .bg(rgb(t.server_icon_bg(color)))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon(
+                            if selected.is_some() || color.is_some() {
+                                "server"
+                            } else {
+                                "plus"
+                            },
+                            size::ICON_MD,
+                            color.map_or(t.accent, |c| t.server_icon(c)),
+                        )),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::XXS))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(space::SM))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .typo(Type::TITLE_SM)
+                                        .text_color(rgb(t.text_strong))
+                                        .truncate()
+                                        .child(selected.map_or_else(
+                                            || "新服务器".to_owned(),
+                                            |e| e.name.clone(),
+                                        )),
+                                )
+                                .when(connected, |row| {
+                                    row.child(status_badge(
+                                        "已连接",
+                                        None,
+                                        t.accent,
+                                        t.accent_bg,
+                                        t.group_heading_border(),
+                                    ))
+                                }),
+                        )
+                        .child(
+                            div()
+                                .typo(Type::CAPTION)
+                                .text_color(rgb(t.muted))
+                                .truncate()
+                                .child(if connected {
+                                    "正在使用此运行环境"
+                                } else {
+                                    "连接后登录"
+                                }),
+                        ),
+                )
+                .child(color_button);
 
         let inline_input =
             |idx: usize, field: &Field, placeholder: &'static str, disabled: bool| {
@@ -121,6 +171,7 @@ impl Workbench {
                             d.child(
                                 div()
                                     .bg(rgb(t.selection))
+                                    .text_color(rgb(t.selection_foreground))
                                     .child(field.visible(range.clone())),
                             )
                         })

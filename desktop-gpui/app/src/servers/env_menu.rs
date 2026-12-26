@@ -8,7 +8,6 @@ use crate::{
 use gpui::{prelude::*, *};
 use qterm_client::Access;
 use qterm_runtime::servers::Entry;
-use uuid::Uuid;
 
 pub struct EnvMenu {
     pub saved: Vec<Entry>,
@@ -89,8 +88,8 @@ impl Workbench {
         };
         let leading_color = if is_locked {
             t.warning
-        } else if is_remote_active {
-            t.selection_marker
+        } else if let Some(origin) = &current_origin {
+            self.server_icon_color(origin).unwrap_or(t.selection_marker)
         } else {
             t.icon
         };
@@ -229,32 +228,7 @@ impl Workbench {
             .child(summary);
 
         // Open environments section (compact single-row entries)
-        let mut envs: Vec<(Uuid, String, &'static str, bool, bool)> = Vec::new();
-        for env in std::iter::once(&self.env).chain(&self.parked) {
-            if env.id == self.env.id {
-                continue;
-            }
-            if let Some(remote) = &env.remote {
-                let origin = remote.client.origin();
-                let name = menu
-                    .saved
-                    .iter()
-                    .find(|e| e.origin == origin)
-                    .map_or_else(|| origin.clone(), |e| e.name.clone());
-                let (st, tone) = access_status_label(remote.access, env.locked);
-                envs.push((env.id, name, st, true, tone == 1));
-            } else {
-                envs.push((
-                    env.id,
-                    "本机工作台".to_owned(),
-                    if env.locked { "已锁定" } else { "本机" },
-                    false,
-                    false,
-                ));
-            }
-        }
-
-        if !envs.is_empty() {
+        if !self.parked.is_empty() {
             let mut sec = div()
                 .mt(px(6.))
                 .pt(px(6.))
@@ -271,7 +245,26 @@ impl Workbench {
                         .text_color(rgb(t.dim))
                         .child("已打开环境"),
                 );
-            for (idx, (id, name, st, is_remote, ok)) in envs.into_iter().enumerate() {
+            for (idx, env) in self.parked.iter().enumerate() {
+                let id = env.id;
+                let (name, st, ok, color) = if let Some(remote) = &env.remote {
+                    let origin = remote.client.origin();
+                    let entry = menu.saved.iter().find(|e| e.origin == origin);
+                    let (st, tone) = access_status_label(remote.access, env.locked);
+                    (
+                        entry.map_or(origin, |e| e.name.clone()),
+                        st,
+                        tone == 1,
+                        entry.and_then(|e| e.icon_color),
+                    )
+                } else {
+                    (
+                        "本机工作台".to_owned(),
+                        if env.locked { "已锁定" } else { "本机" },
+                        false,
+                        None,
+                    )
+                };
                 sec = sec.child(
                     div()
                         .id(("env-switch", idx))
@@ -288,7 +281,7 @@ impl Workbench {
                         .items_center()
                         .gap(px(6.))
                         .child(icon(
-                            if !is_remote {
+                            if env.remote.is_none() {
                                 "computer"
                             } else if ok {
                                 "serverSolid"
@@ -296,7 +289,7 @@ impl Workbench {
                                 "server"
                             },
                             size::ICON_XS,
-                            if ok { t.accent } else { t.icon },
+                            color.map_or(if ok { t.accent } else { t.icon }, |c| t.server_icon(c)),
                         ))
                         .child(
                             div()
@@ -374,7 +367,11 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(icon("server", size::ICON_XS, t.icon))
+                        .child(icon(
+                            "server",
+                            size::ICON_XS,
+                            entry.icon_color.map_or(t.icon, |c| t.server_icon(c)),
+                        ))
                         .child(
                             div()
                                 .flex_1()

@@ -149,7 +149,7 @@ fn listed(env: &mut Environment, id: &str, dir: Directory) {
                 let size_str = if entry.is_directory {
                     "—".to_owned()
                 } else {
-                    view::bytes(entry.size)
+                    crate::ui::bytes(entry.size)
                 };
                 let tip_size = if entry.is_directory {
                     "目录"

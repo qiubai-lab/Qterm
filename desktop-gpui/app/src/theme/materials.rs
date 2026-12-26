@@ -3,7 +3,7 @@ use super::Theme;
 use gpui::{Background, BoxShadow, Hsla, Rgba, linear_color_stop, linear_gradient, px, rgb, rgba};
 use qterm_core::domain::settings::AppTheme;
 
-fn blend(a: u32, b: u32, a_weight: u32) -> u32 {
+pub(super) fn blend(a: u32, b: u32, a_weight: u32) -> u32 {
     let b_weight = 100 - a_weight;
     let mix = |shift: u32| {
         let ca = (a >> shift) & 0xff;
@@ -18,6 +18,13 @@ fn with_alpha(color: u32, alpha: u8) -> Rgba {
 }
 
 impl Theme {
+    pub fn server_icon_bg(&self, color: Option<u32>) -> u32 {
+        if self.high_contrast {
+            return self.accent_bg;
+        }
+        color.map_or(self.accent_bg, |c| blend(c, self.surface, 12))
+    }
+
     pub fn kind(&self) -> AppTheme {
         if self.canvas == 0xf3f5f4 {
             AppTheme::Light

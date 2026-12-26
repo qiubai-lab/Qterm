@@ -126,3 +126,24 @@ async fn matching_block_ids_isolate_file_drafts_across_two_origins_and_relogin()
         c.logout().await.unwrap();
     }
 }
+
+#[tokio::test]
+#[ignore = "requires a display and a compiled qterm-server"]
+async fn terminal_file_paste_inserts_paths_without_dialog_and_preserves_input_order() {
+    let fixture = support::Fixture::start().await;
+    let mut app = Command::new(desktop())
+        .arg("--smoke")
+        .current_dir(fixture.tmp.path())
+        .env("QTERM_SMOKE_SCENE", "server-paste")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        app.stdin.take().unwrap(),
+        "{} {}",
+        fixture.origin,
+        fixture.password.as_str()
+    )
+    .unwrap();
+    assert!(app.wait().unwrap().success());
+}

@@ -1,5 +1,6 @@
 mod field;
 mod guide;
+mod server_color;
 mod view;
 use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
@@ -40,6 +41,7 @@ pub struct Dialog {
     pub(crate) key_algorithm: Option<crate::vault::KeyAlgorithmPicker>,
     pub network_dialog: Option<crate::panels::network::dialogs::NetworkDialog>,
     pub server_manager: Option<crate::servers::manager::ServerManager>,
+    server_color: Option<server_color::ServerColor>,
     pub env_menu: Option<crate::servers::env_menu::EnvMenu>,
     pub server_login_dialog: Option<crate::servers::admission::ServerLoginDialog>,
     pub settings_editor: Option<crate::settings::editor::SettingsEditor>,
@@ -79,6 +81,7 @@ impl Dialog {
             key_algorithm: None,
             network_dialog: None,
             server_manager: None,
+            server_color: None,
             env_menu: None,
             server_login_dialog: None,
             settings_editor: None,
@@ -368,6 +371,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(d) = self.dialogs.last()
+            && d.invalid_server_color()
+            && selected
+                .and_then(|i| d.choices.get(i))
+                .is_some_and(|c| c.tone == ButtonTone::Primary)
+        {
+            return;
+        }
         let Some(mut d) = self.retire_dialog(cx) else {
             return;
         };
@@ -706,12 +717,18 @@ impl Workbench {
             }
             match key {
                 "escape" => self.dismiss(window, cx),
+                "enter" | "return" | "space"
+                    if sm.active_field == crate::servers::manager::ServerManager::COLOR_FIELD =>
+                {
+                    self.open_server_color_picker(cx);
+                    return true;
+                }
                 "enter" | "return" => {
                     self.submit_server_manager(true, cx);
                     return true;
                 }
                 "tab" => {
-                    sm.cycle_field(locked_endpoint);
+                    sm.cycle_field(locked_endpoint, m.shift);
                     self.marked.abandon();
                 }
                 "up" | "down" if !sm.entries.is_empty() => {
@@ -828,12 +845,16 @@ impl Workbench {
             return true;
         }
         let count = dialog.choices.len() + dialog.fields.len();
-        // The algorithm grid is a single tab stop before the first text field.
-        if let Some(picker) = &dialog.key_algorithm {
+        // A picker group is a single tab stop before the first text field.
+        if dialog.key_algorithm.is_some() || dialog.server_color.is_some() {
             let on_group = dialog.selected == count;
             match key {
                 "up" | "down" | "left" | "right" if on_group => {
-                    picker.navigate(key);
+                    if let Some(picker) = &dialog.key_algorithm {
+                        picker.navigate(key);
+                    } else {
+                        dialog.step_preset(matches!(key, "left" | "up"));
+                    }
                     cx.notify();
                     return true;
                 }

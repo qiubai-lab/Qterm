@@ -6,15 +6,6 @@ use crate::{
 use gpui::{prelude::*, *};
 use std::ops::Range;
 
-pub(super) fn bytes(n: u64) -> String {
-    match n {
-        0..=1023 => format!("{n} B"),
-        1024..=1_048_575 => format!("{:.1} KiB", n as f64 / 1024.),
-        1_048_576..=1_073_741_823 => format!("{:.1} MiB", n as f64 / 1_048_576.),
-        _ => format!("{:.1} GiB", n as f64 / 1_073_741_824.),
-    }
-}
-
 pub(super) fn format_mode(mode: u32) -> String {
     let bits = mode & 0o777;
     let triad = |shift: u32| {

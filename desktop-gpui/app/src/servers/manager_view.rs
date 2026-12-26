@@ -220,6 +220,11 @@ impl Workbench {
         for (i, entry) in mgr.entries.iter().enumerate() {
             let selected = mgr.selected == Some(i);
             let connected = self.server_origin_connected(&entry.origin);
+            let color = if selected {
+                mgr.icon_color
+            } else {
+                entry.icon_color
+            };
             list_inner = list_inner.child(
                 div()
                     .id(("srv-row", i))
@@ -238,14 +243,14 @@ impl Workbench {
                             .size(px(25.))
                             .flex_shrink_0()
                             .rounded(px(5.))
-                            .bg(rgb(t.accent_bg))
+                            .bg(rgb(t.server_icon_bg(color)))
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(icon(
                                 if connected { "serverSolid" } else { "server" },
                                 13.,
-                                t.accent,
+                                color.map_or(t.accent, |c| t.server_icon(c)),
                             )),
                     )
                     .child(

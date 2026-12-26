@@ -43,6 +43,9 @@ pub struct Status {
     pub cwd: Option<String>,
     pub search: (usize, usize),
     pub warning: Option<String>,
+    // Size used to open this transport, or the latest resize it accepted.
+    // A new remote attachment resets this even if the Session survives.
+    pub(crate) requested_size: Size,
 }
 
 #[derive(Debug)]
@@ -129,6 +132,7 @@ impl Session {
                 cwd: None,
                 search: (0, 0),
                 warning: None,
+                requested_size: size,
             }),
             screen: Mutex::new(Screen::new(role, size)),
             active: AtomicBool::new(true),
@@ -216,14 +220,28 @@ impl Session {
         let _ = self.shared.grid.try_send(Grid::Edit(Edit::Bottom));
         Ok(())
     }
+    pub fn needs_resize(&self, size: Size) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        state.phase == Phase::Ready && state.requested_size != size
+    }
     pub fn resize(&self, size: Size) -> bool {
-        if self.shared.state.lock().unwrap().phase != Phase::Ready {
+        let mut state = self.shared.state.lock().unwrap();
+        if state.phase != Phase::Ready {
             return false;
         }
-        self.shared
+        if state.requested_size == size {
+            return true;
+        }
+        if self
+            .shared
             .controls
             .try_send(Slot::Immediate(Control::Resize(size)))
-            .is_ok()
+            .is_err()
+        {
+            return false;
+        }
+        state.requested_size = size;
+        true
     }
     pub fn decide(&self, nonce: Uuid, accept: bool) -> bool {
         let state = self.shared.state.lock().unwrap();

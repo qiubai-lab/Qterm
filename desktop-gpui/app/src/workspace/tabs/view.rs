@@ -15,6 +15,7 @@ struct Tab {
     title: String,
     origin: String,
     glyph: &'static str,
+    icon_color: Option<u32>,
     locked: bool,
     closable: bool,
     unread: bool,
@@ -27,7 +28,9 @@ impl Workbench {
             .flat_map(|env| {
                 let (glyph, status) =
                     origin_status(env.remote.as_ref().map(|r| r.access), env.locked);
-                let origin = format!("{} · {status}", env.title());
+                let origin = env.title();
+                let icon_color = self.server_icon_color(&origin);
+                let origin = format!("{origin} · {status}");
                 env.doc.workspaces.iter().map(move |w| Tab {
                     key: TabKey {
                         env: env.id,
@@ -36,6 +39,7 @@ impl Workbench {
                     title: w.name.clone(),
                     origin: origin.clone(),
                     glyph,
+                    icon_color,
                     locked: env.locked,
                     closable: !env.locked && env.doc.workspaces.len() > 1,
                     unread: model::all(&w.layout)
@@ -348,7 +352,9 @@ impl Workbench {
             .child(div().absolute().left(px(8.)).child(icon(
                 tab.glyph,
                 13.,
-                if tab.unread {
+                if let Some(color) = tab.icon_color {
+                    color
+                } else if tab.unread {
                     t.danger
                 } else if current {
                     t.tab_indicator_color()
@@ -494,7 +500,8 @@ impl Workbench {
                         }
                     })),
             );
-        } else if tab.unread && !current {
+        }
+        if tab.unread && (tab.icon_color.is_some() || (!current && !can_close)) {
             node = node.child(
                 div()
                     .absolute()

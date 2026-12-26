@@ -20,6 +20,7 @@ pub struct OriginOption {
     pub subtitle: String,
     pub status: &'static str,
     pub is_remote: bool,
+    icon_color: Option<u32>,
     pub count: usize,
     pub available: bool,
     pub reason: Option<&'static str>,
@@ -187,21 +188,23 @@ impl Workbench {
             } else {
                 None
             };
-            let title = if is_remote {
-                env.title()
+            let (title, subtitle, icon_color) = if let Some(remote) = &env.remote {
+                let origin = remote.client.origin();
+                let color = self.server_icon_color(&origin);
+                (origin.clone(), origin, color)
             } else {
-                "本机工作台".to_owned()
-            };
-            let subtitle = if let Some(remote) = &env.remote {
-                remote.client.origin()
-            } else {
-                "当前设备 · 本地终端与文件".to_owned()
+                (
+                    "本机工作台".to_owned(),
+                    "当前设备 · 本地终端与文件".to_owned(),
+                    None,
+                )
             };
             if env_id == self.env.id && available {
                 selected = options.len();
             }
             options.push(OriginOption {
                 env_id,
+                icon_color,
                 title,
                 subtitle,
                 status,
@@ -399,7 +402,15 @@ impl Workbench {
                             .child(icon(
                                 glyph,
                                 size::ICON_SM,
-                                if selected { t.selection_marker } else { t.icon },
+                                if opt.available
+                                    && let Some(color) = opt.icon_color
+                                {
+                                    color
+                                } else if selected {
+                                    t.selection_marker
+                                } else {
+                                    t.icon
+                                },
                             )),
                     )
                     .child(

@@ -80,25 +80,31 @@ impl Staged {
 }
 impl Files {
     pub fn summary(&self) -> String {
-        let count = self.entries.len();
-        let list = self
-            .entries
-            .iter()
-            .take(4)
-            .map(|e| {
-                e.display_name
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(100)
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>();
-        format!(
-            "共 {count} 项\n{}{}",
-            list.join("\n"),
-            if count > 4 { "\n…" } else { "" }
-        )
+        let first: String = self.entries[0]
+            .display_name
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        match self.entries.len() {
+            1 => first,
+            count => format!("{count} 项 · {first} 等"),
+        }
     }
+
+    // Local paste inserts paths directly. Do not walk directories just to
+    // display a size, or fail a paste if metadata is unavailable.
+    async fn local_size(&self) -> Option<u64> {
+        let mut total = 0u64;
+        for entry in &self.entries {
+            let meta = tokio::fs::symlink_metadata(&entry.path).await.ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            total = total.checked_add(meta.len())?;
+        }
+        Some(total)
+    }
+
     pub async fn stage(
         mut self,
         target: Target,
@@ -110,6 +116,9 @@ impl Files {
         }
         let text = match target {
             Target::Local => {
+                if let Some(total) = self.local_size().await {
+                    progress(0, total);
+                }
                 let text = format_local_terminal_paths(
                     self.entries.iter().map(|e| e.path.as_path()),
                     LocalTerminalPathStyle::native(),
@@ -125,6 +134,10 @@ impl Files {
                 let result = Mutex::new(Some(tx));
                 let events = Arc::new(move |event| {
                     let value = match event {
+                        Event::Started { total_bytes, .. } => {
+                            progress(0, total_bytes);
+                            return;
+                        }
                         Event::Progress {
                             transferred_bytes,
                             total_bytes,

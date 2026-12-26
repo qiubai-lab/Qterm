@@ -68,10 +68,14 @@ impl Shared {
                 session_id,
                 ..
             } => {
-                *self.screen.lock().unwrap() =
-                    Screen::new(Role::Viewer, Size::new(columns as _, rows as _));
+                // Attach replays the server's original grid. The first layout
+                // after restoration must compare against that grid, not the
+                // dimensions passed to open (which attach does not negotiate).
+                let size = Size::new(columns as _, rows as _);
+                *self.screen.lock().unwrap() = Screen::new(Role::Viewer, size);
                 self.change(|s| {
                     s.phase = Phase::Connecting("正在恢复画面".into());
+                    s.requested_size = size;
                     s.session_id = Some(session_id);
                     s.cwd = cwd;
                     s.search = (0, 0);
@@ -273,4 +277,66 @@ async fn pump(channel: &mut Channel, driver: &Driver) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Slot;
+    use serde_json::json;
+
+    #[test]
+    fn each_attachment_uses_the_retained_grid_until_the_terminal_is_ready() {
+        let pane = Size::new(100, 30);
+        let (session, driver) = Session::create(Role::Viewer, pane).unwrap();
+        let packet = |packet| driver.shared.remote_packet(packet, 0);
+        let attach = |columns, rows| {
+            packet(Packet::Ready {
+                session_id: "retained".into(),
+                columns,
+                rows,
+                cwd: None,
+                status: "connected".into(),
+            });
+            assert!(!session.needs_resize(pane));
+            assert!(!session.resize(pane));
+            packet(Packet::Restored);
+            packet(Packet::Event(
+                json!({"type": "stateChanged", "state": "connected"}),
+            ));
+        };
+
+        // The open size equals the layout, but not the retained screen. A
+        // reconnect can also lose a resize already queued on the old channel.
+        for (columns, rows) in [(132, 39), (80, 24)] {
+            attach(columns, rows);
+            assert!(session.needs_resize(pane));
+            assert!(session.resize(pane));
+            assert!(!session.needs_resize(pane));
+            assert!(session.resize(pane));
+            assert!(
+                matches!(driver.controls.try_recv(), Ok(Slot::Immediate(Control::Resize(size))) if size == pane)
+            );
+            assert!(driver.controls.is_empty());
+        }
+
+        attach(100, 30);
+        assert!(!session.needs_resize(pane));
+        assert!(driver.controls.is_empty());
+    }
+
+    #[test]
+    fn a_full_control_queue_does_not_mark_the_resize_as_sent() {
+        let (session, driver) = Session::create(Role::Viewer, Size::new(80, 24)).unwrap();
+        driver.shared.phase(Phase::Ready);
+        while !driver.controls.is_full() {
+            session.write("x").unwrap();
+        }
+        let pane = Size::new(91, 28);
+        assert!(!session.resize(pane));
+        assert!(session.needs_resize(pane));
+        driver.controls.try_recv().unwrap();
+        assert!(session.resize(pane));
+        assert!(!session.needs_resize(pane));
+    }
 }

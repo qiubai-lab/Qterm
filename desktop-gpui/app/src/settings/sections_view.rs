@@ -300,7 +300,7 @@ impl Workbench {
                         "settings-notify-enabled",
                         "终端通知",
                         Some("实验功能"),
-                        "接收 BEL / OSC 9 / OSC 777 提醒，在标签标记未读并在后台发送系统通知。",
+                        "接收 BEL / OSC 9 / OSC 777 提醒，切到其他工作区或应用后发送系统通知。",
                         n.enabled,
                         false,
                         cx.listener(move |v, _, _, cx| {

@@ -1,4 +1,9 @@
-use super::{Duration, Instant, Notifications, Recent};
+use super::{
+    Alert, Destination, Duration, Focus, Instant, Notifications, Preferences, Recent,
+    attention_message,
+};
+use crate::workspace::model::{self, Action};
+use qterm_core::domain::workspace::{SplitDirection, WorkspaceDocument};
 
 #[test]
 fn notification_rate_limits_are_global_and_per_generation() {
@@ -13,8 +18,6 @@ fn notification_rate_limits_are_global_and_per_generation() {
     assert!(queue.allow(&mut a, "hello", at(5)));
     assert!(queue.allow(&mut a, "new", at(7)));
 }
-
-use super::{Alert, Destination, Focus, Preferences, attention_message};
 
 fn enabled() -> Notifications {
     Notifications {
@@ -32,6 +35,27 @@ fn background() -> Destination {
         locked: false,
         focus: Focus::Background,
     }
+}
+
+#[test]
+fn switching_workspaces_turns_a_visible_split_into_a_background_terminal() {
+    let mut doc = model::initial();
+    let id = model::current(&doc).active_block_id.clone();
+    let focus = |doc: &WorkspaceDocument| Focus::for_pane(Some(model::current(doc)), &id, false);
+    assert_eq!(focus(&doc), Focus::Terminal);
+    assert_eq!(
+        Focus::for_pane(Some(model::current(&doc)), &id, true),
+        Focus::Visible
+    );
+    model::apply(
+        &mut doc,
+        Action::Split(model::terminal(None, None), SplitDirection::Horizontal),
+    )
+    .unwrap();
+    assert_eq!(focus(&doc), Focus::Visible);
+    model::apply(&mut doc, Action::Add).unwrap();
+    assert_eq!(focus(&doc), Focus::Background);
+    assert_eq!(Focus::for_pane(None, &id, false), Focus::Background);
 }
 
 #[test]
@@ -100,7 +124,7 @@ fn locked_parked_and_focused_have_separate_side_effect_rules() {
         ),
         (
             Destination {
-                focus: Focus::Other,
+                focus: Focus::Visible,
                 ..background()
             },
             true,
