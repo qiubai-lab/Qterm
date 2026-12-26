@@ -217,9 +217,9 @@ async fn send_socks5_reply(stream: &mut TcpStream, reply: u8) -> io::Result<()> 
 
 pub async fn pump_tcp_channel(mut stream: TcpStream, channel: Channel<Msg>) -> io::Result<()> {
     let mut channel = channel.into_stream();
+    // copy_bidirectional shuts down both writers. A second russh shutdown
+    // sends another EOF and can cause the peer to disconnect the SSH session.
     tokio::io::copy_bidirectional(&mut stream, &mut channel).await?;
-    let _ = channel.shutdown().await;
-    let _ = stream.shutdown().await;
     Ok(())
 }
 

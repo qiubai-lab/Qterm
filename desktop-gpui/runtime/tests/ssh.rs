@@ -258,12 +258,16 @@ async fn forwarding(e: Endpoint, profile: String, echo: u32) -> u16 {
     for stop in [true, false] {
         let rules = e.network(Command::Start(id.clone())).await.unwrap();
         assert!(rules.running.contains(id));
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        socket.write_all(b"hello").await.unwrap();
-        let mut buf = [0; 5];
-        socket.read_exact(&mut buf).await.unwrap();
-        assert_eq!(&buf, b"hello");
-        drop(socket);
+        // Completing one forwarded channel must leave the SSH session usable.
+        for _ in 0..2 {
+            let mut socket = TcpStream::connect(address).await.unwrap();
+            socket.write_all(b"hello").await.unwrap();
+            let mut buf = [0; 5];
+            socket.read_exact(&mut buf).await.unwrap();
+            assert_eq!(&buf, b"hello");
+            socket.shutdown().await.unwrap();
+            assert_eq!(socket.read(&mut buf).await.unwrap(), 0);
+        }
         if stop {
             assert!(
                 e.network(Command::Stop(id.clone()))
