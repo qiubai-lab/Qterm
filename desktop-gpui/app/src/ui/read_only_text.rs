@@ -194,7 +194,7 @@ impl ReadOnlyText {
             )
     }
 
-    fn selectable(
+    pub(crate) fn selectable(
         &self,
         id: &'static str,
         label: &'static str,

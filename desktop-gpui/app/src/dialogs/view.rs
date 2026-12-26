@@ -4,7 +4,7 @@ use crate::ui::transition;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     theme::mono,
-    ui::{ButtonTone, action_button, badge, feedback_slot, icon, tool},
+    ui::{ButtonTone, action_button, badge, dialog_shell, feedback_slot, icon, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -276,6 +276,10 @@ impl Workbench {
         }
         if d.about_dialog {
             return self.about_dialog_view(d, cx);
+        }
+        if let Some(failure) = &d.save_failure {
+            let panel = self.unsaved_workspace_panel(d, failure, cx);
+            return self.dialog_backdrop(d, panel, cx);
         }
         let is_danger = d
             .choices
@@ -551,22 +555,7 @@ impl Workbench {
                             ))
                         }),
                 );
-        let mut panel = div()
-            .id("dialog")
-            .role(Role::Dialog)
-            .aria_label(d.title.clone())
-            .flex()
-            .flex_col()
-            .w(px(panel_width))
-            .max_w(relative(0.92))
-            .max_h(relative(0.86))
-            .overflow_hidden()
-            .rounded(px(radius::XL))
-            .bg(t.floating_bg())
-            .border_1()
-            .border_color(t.floating_border())
-            .shadow(t.floating_shadow())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        let mut panel = dialog_shell("dialog", d.title.clone(), panel_width, t)
             .child(header)
             .child(body);
         if d.footer_mode {
@@ -631,8 +620,15 @@ impl Workbench {
             footer = footer.child(buttons);
             panel = panel.child(footer);
         }
-        let persistent = d.persistent;
-        let closing = d.closing;
+        self.dialog_backdrop(d, panel, cx)
+    }
+
+    fn dialog_backdrop(
+        &self,
+        d: &Dialog,
+        panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .absolute()
             .inset_0()
@@ -640,16 +636,16 @@ impl Workbench {
             .items_center()
             .justify_center()
             .occlude()
-            .when(d.server_color.is_some() && !closing, |layer| {
+            .when(d.server_color.is_some() && !d.closing, |layer| {
                 Self::server_color_drag_layer(layer, cx)
             })
-            .when(!persistent && !closing, |backdrop| {
+            .when(!d.persistent && !d.closing, |backdrop| {
                 backdrop.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
                 )
             })
-            .child(panel)
+            .child(panel.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
             .into_any_element()
     }
 }

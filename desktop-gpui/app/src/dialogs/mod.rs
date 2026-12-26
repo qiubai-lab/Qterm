@@ -1,7 +1,9 @@
 mod field;
 mod guide;
+mod navigation;
 mod server_color;
 mod terminal_link;
+mod unsaved;
 mod view;
 use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
@@ -28,6 +30,7 @@ pub struct Dialog {
     description: String,
     pub(super) detail_card: Option<String>,
     pub(crate) link_target: Option<crate::ui::ReadOnlyText>,
+    save_failure: Option<unsaved::SaveFailure>,
     width: f32,
     pub(super) footer_mode: bool,
     pub fields: Vec<Field>,
@@ -69,6 +72,7 @@ impl Dialog {
             description: String::new(),
             detail_card: None,
             link_target: None,
+            save_failure: None,
             width: 440.,
             footer_mode: false,
             fields: Vec::new(),
@@ -429,8 +433,8 @@ impl Workbench {
         };
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
-        if let Some(target) = &dialog.link_target
-            && (m.platform || m.control)
+        if (m.platform || m.control)
+            && let Some(target) = dialog.copy_target()
         {
             match key {
                 "a" => {
@@ -867,67 +871,15 @@ impl Workbench {
             cx.notify();
             return true;
         }
-        let count = dialog.choices.len() + dialog.fields.len();
-        // A picker group is a single tab stop before the first text field.
-        if dialog.key_algorithm.is_some() || dialog.server_color.is_some() {
-            let on_group = dialog.selected == count;
-            match key {
-                "up" | "down" | "left" | "right" if on_group => {
-                    if let Some(picker) = &dialog.key_algorithm {
-                        picker.navigate(key);
-                    } else {
-                        dialog.step_preset(matches!(key, "left" | "up"));
-                    }
-                    cx.notify();
-                    return true;
-                }
-                "tab" | "up" | "down" => {
-                    let prev = key == "up" || key == "tab" && m.shift;
-                    dialog.selected =
-                        (dialog.selected + if prev { count } else { 1 }) % (count + 1);
-                    if dialog.selected == count {
-                        dialog.scroll.scroll_to_item(0);
-                    } else if dialog.selected < dialog.fields.len() {
-                        dialog.scroll.scroll_to_item(dialog.selected + 1);
-                    }
-                    self.marked.abandon();
-                    cx.notify();
-                    return true;
-                }
-                "enter" | "return" if on_group => {
-                    self.submit_top_dialog(window, cx);
-                    return true;
-                }
-                _ => {}
-            }
-        }
         match key {
             "escape" => self.dismiss(window, cx),
+            "enter" | "return" if dialog.picker_selected() => self.submit_top_dialog(window, cx),
             "enter" | "return" => {
-                let i = dialog
-                    .selected
-                    .checked_sub(dialog.fields.len())
-                    .unwrap_or_else(|| {
-                        dialog
-                            .choices
-                            .iter()
-                            .position(|c| c.tone == ButtonTone::Primary)
-                            .unwrap_or(0)
-                    });
-                self.finish(Some(i), window, cx);
+                let index = dialog.enter_choice();
+                self.finish(Some(index), window, cx);
             }
-            "tab" | "up" | "down" if count > 0 => {
-                let prev = key == "up" || key == "tab" && m.shift;
-                dialog.selected = (dialog.selected + if prev { count - 1 } else { 1 }) % count;
-                let offset = usize::from(!dialog.description.is_empty())
-                    + usize::from(dialog.detail_card.is_some() || dialog.link_target.is_some())
-                    + usize::from(
-                        dialog.selected >= dialog.fields.len()
-                            && (dialog.error.is_some() || self.notice.is_some()),
-                    );
-                dialog.scroll.scroll_to_item(dialog.selected + offset);
-                self.marked.abandon();
-            }
+            _ if dialog.navigate_picker(key) => {}
+            _ if dialog.navigate(key, m.shift, self.notice.is_some()) => self.marked.abandon(),
             _ if !e.prefer_character_input => {
                 if !dialog.current_field().is_some_and(|f| f.key(key, m, cx)) {
                     return false;

@@ -469,10 +469,10 @@ impl Workbench {
                 env.queue
                     .as_ref()
                     .filter(|q| q.pending())
-                    .map(|q| (env.id, env.title(), q.error.clone()))
+                    .map(|q| (env, q.error.as_deref()))
             })
             .collect::<Vec<_>>();
-        if pending.iter().any(|(_, _, err)| err.is_none()) {
+        if pending.iter().any(|(_, err)| err.is_none()) {
             let mut progress = Dialog::new("正在保存工作区")
                 .description("保存完成后将自动退出。")
                 .action("back", "取消退出", |_, _, _, _| {});
@@ -480,26 +480,9 @@ impl Workbench {
             self.show(progress, cx);
             return false;
         }
-        if let Some((env, title, Some(err))) = pending.first().cloned() {
-            let body = format!("{title} · {err}。退出后将丢弃所有环境尚未保存的布局。");
+        if let Some(&(env, Some(error))) = pending.first() {
             self.show(
-                Dialog::new("工作区未保存")
-                    .description(body)
-                    .action("close", "取消", |_, _, _, _| {})
-                    .action("refresh", "切换并重试保存", move |v, _, _, cx| {
-                        v.switch(env, cx);
-                        if !v.env.locked {
-                            v.save()
-                        }
-                    })
-                    .action(
-                        "logout",
-                        "丢弃未保存的布局并退出",
-                        |v, _, w, _| {
-                            v.save_placement(w);
-                            w.remove_window()
-                        },
-                    ),
+                Dialog::unsaved_workspace(env, error, self.env.id, pending.len()),
                 cx,
             );
             return false;

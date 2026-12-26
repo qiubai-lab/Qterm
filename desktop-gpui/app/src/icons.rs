@@ -72,6 +72,9 @@ impl AssetSource for Icons {
                 r#"<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.1 2.5 2.5 5-5.2"/>"#
             }
             "alertCircle" => r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v6M12 17h.01"/>"#,
+            "alertTriangle" => {
+                r#"<path d="M10.3 4.4a2 2 0 0 1 3.4 0l8 13.2a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z"/><path d="M12 9v4.5M12 17h.01"/>"#
+            }
             "copy" => {
                 r#"<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>"#
             }

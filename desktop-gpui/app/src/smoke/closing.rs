@@ -12,8 +12,8 @@ pub async fn run(handle: AnyWindowHandle, view: WeakEntity<Workbench>, cx: &mut 
             .await;
         if handle
             .update(cx, |_, w, cx| {
-                let retry = view
-                    .update(cx, |v, cx| {
+                let keys = view
+                    .update(cx, |v, cx| -> &[&str] {
                         let file = v.host.root.join("device/workspaces.json");
                         let pending = v.env.queue.as_ref().is_none_or(|q| q.pending());
                         let id = v.env.doc.active_workspace_id.clone();
@@ -33,11 +33,24 @@ pub async fn run(handle: AnyWindowHandle, view: WeakEntity<Workbench>, cx: &mut 
                             1 if v.dialogs.last().is_some_and(|d| d.title == "工作区未保存") =>
                             {
                                 assert!(file.is_dir());
-                                fs::remove_dir(file).unwrap();
                                 phase = 2;
-                                return true;
+                                return &["enter"];
                             }
-                            2 if !pending && v.dialogs.is_empty() => {
+                            2 | 3 if v.dialogs.is_empty() => {
+                                // Enter defaults to cancel. Escape must also be safe
+                                // when the destructive action has keyboard focus.
+                                assert!(pending && file.is_dir());
+                                assert!(!v.request_close(w, cx));
+                                assert_eq!(v.dialogs.last().unwrap().title, "工作区未保存");
+                                if phase == 2 {
+                                    phase = 3;
+                                    return &["left", "escape"];
+                                }
+                                fs::remove_dir(file).unwrap();
+                                phase = 4;
+                                return &["tab", "enter"];
+                            }
+                            4 if !pending && v.dialogs.is_empty() => {
                                 assert!(fs::read_to_string(&file).unwrap().contains("pending"));
                                 v.change(Action::Rename(id.clone(), "cancel".into()), cx);
                                 assert!(!v.request_close(w, cx));
@@ -47,17 +60,15 @@ pub async fn run(handle: AnyWindowHandle, view: WeakEntity<Workbench>, cx: &mut 
                                 assert!(!v.request_close(w, cx));
                                 assert!(v.dialogs.last().unwrap().close_after_save);
                                 fs::write(v.host.root.join("smoke.ok"), "closing").unwrap();
-                                phase = 3;
+                                phase = 5;
                             }
                             _ => {}
                         }
-                        false
+                        &[]
                     })
-                    .unwrap_or(false);
-                if retry {
-                    for key in ["tab", "enter"] {
-                        w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
-                    }
+                    .unwrap_or_default();
+                for key in keys {
+                    w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
                 }
             })
             .is_err()

@@ -4,7 +4,11 @@ use super::{
     controls::spring_switch,
     editor::{CREDENTIAL_PRESETS, SettingsEditor, TERMINAL_LOCK_PRESETS, format_lock_badge},
 };
-use crate::{theme::mono, ui::icon, workbench::Workbench};
+use crate::{
+    design::{Type, Typography, radius, size},
+    theme::mono,
+    workbench::Workbench,
+};
 use gpui::{prelude::*, *};
 use qterm_core::domain::settings::TerminalSettings;
 use qterm_runtime::notifications::Change as NotificationChange;
@@ -343,16 +347,20 @@ impl Workbench {
             .gap(px(12.))
             .child(
                 div()
-                    .size(px(36.))
-                    .rounded(px(9.))
-                    .bg(rgb(t.accent_bg))
+                    .size(px(size::ICON_LG * 2.))
+                    .rounded(px(radius::LG))
+                    .bg(rgb(t.control_bg()))
                     .border_1()
-                    .border_color(rgb(t.group_heading_border()))
+                    .border_color(rgb(t.border))
                     .flex()
                     .items_center()
                     .justify_center()
                     .flex_shrink_0()
-                    .child(icon("terminal", 18., t.signature)),
+                    .font_family(mono())
+                    .typo(Type::DISPLAY)
+                    .text_color(rgb(t.text_strong))
+                    .child(">")
+                    .child(div().text_color(rgb(t.accent)).child("_")),
             )
             .child(
                 div()
