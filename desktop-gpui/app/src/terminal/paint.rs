@@ -60,6 +60,7 @@ pub struct Paint<'a> {
     pub grid: GridBox,
     pub theme: Theme,
     pub frame: &'a Frame,
+    pub hovered_link: std::ops::Range<usize>,
     pub focused: bool,
     pub cursor_visible: bool,
     pub marked: &'a str,
@@ -112,6 +113,12 @@ impl Paint<'_> {
         if cell.dim && !t.high_contrast {
             fg = ((fg & 0xfefefe) >> 1) + ((bg & 0xfefefe) >> 1);
         }
+        let hovered = self
+            .hovered_link
+            .contains(&(pos.row * self.frame.size.columns + pos.col));
+        if hovered {
+            fg = t.accent;
+        }
         if cell.selected {
             bg = t.selection;
             fg = t.selection_foreground;
@@ -129,7 +136,7 @@ impl Paint<'_> {
             bg,
             bold: cell.bold,
             italic: cell.italic,
-            underline: cell.underline || cell.link.is_some(),
+            underline: cell.underline || cell.link.is_some() || hovered,
             strike: cell.strike,
             wide: cell.wide,
         }

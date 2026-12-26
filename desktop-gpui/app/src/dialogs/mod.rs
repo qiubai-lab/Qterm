@@ -1,6 +1,7 @@
 mod field;
 mod guide;
 mod server_color;
+mod terminal_link;
 mod view;
 use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
@@ -26,6 +27,7 @@ pub struct Dialog {
     pub(super) status_pill: Option<(String, bool)>,
     description: String,
     pub(super) detail_card: Option<String>,
+    pub(crate) link_target: Option<crate::ui::ReadOnlyText>,
     width: f32,
     pub(super) footer_mode: bool,
     pub fields: Vec<Field>,
@@ -66,6 +68,7 @@ impl Dialog {
             status_pill: None,
             description: String::new(),
             detail_card: None,
+            link_target: None,
             width: 440.,
             footer_mode: false,
             fields: Vec::new(),
@@ -426,6 +429,26 @@ impl Workbench {
         };
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
+        if let Some(target) = &dialog.link_target
+            && (m.platform || m.control)
+        {
+            match key {
+                "a" => {
+                    target.select_all();
+                    cx.notify();
+                    return true;
+                }
+                "c" => {
+                    if !self.smoke
+                        && let Some(text) = target.selected_text()
+                    {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+                    }
+                    return true;
+                }
+                _ => {}
+            }
+        }
         if dialog.host_info_dialog.is_some() {
             if key == "escape" {
                 self.dismiss(window, cx);
@@ -897,7 +920,7 @@ impl Workbench {
                 let prev = key == "up" || key == "tab" && m.shift;
                 dialog.selected = (dialog.selected + if prev { count - 1 } else { 1 }) % count;
                 let offset = usize::from(!dialog.description.is_empty())
-                    + usize::from(dialog.detail_card.is_some())
+                    + usize::from(dialog.detail_card.is_some() || dialog.link_target.is_some())
                     + usize::from(
                         dialog.selected >= dialog.fields.len()
                             && (dialog.error.is_some() || self.notice.is_some()),

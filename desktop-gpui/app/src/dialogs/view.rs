@@ -281,8 +281,11 @@ impl Workbench {
             .choices
             .iter()
             .any(|c| matches!(c.tone, ButtonTone::DangerFilled));
-        let is_compact_confirm =
-            d.fields.is_empty() && d.detail_card.is_none() && d.footer_mode && d.width <= 440.;
+        let is_compact_confirm = d.fields.is_empty()
+            && d.detail_card.is_none()
+            && d.link_target.is_none()
+            && d.footer_mode
+            && d.width <= 440.;
         let panel_width = if is_compact_confirm {
             364.
         } else if !d.fields.is_empty() && d.detail_card.is_none() && d.width <= 440. {
@@ -319,6 +322,7 @@ impl Workbench {
                             | "edit"
                             | "server"
                             | "mergeConflict"
+                            | "externalLink"
                     )
                 })
                 .unwrap_or("alertCircle")
@@ -359,6 +363,9 @@ impl Workbench {
                     .line_height(px(19.))
                     .child(d.description.clone()),
             );
+        }
+        if let Some(target) = &d.link_target {
+            body = body.child(self.link_target_view(target, cx));
         }
         if let Some(card) = &d.detail_card {
             body = body.child(

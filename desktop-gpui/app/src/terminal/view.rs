@@ -337,8 +337,10 @@ impl Workbench {
             })
         });
         let measuring = self.smoke && active;
+        let interactive =
+            self.dialogs.is_empty() && self.popover.is_none() && self.selection.is_none();
         let grid = canvas(
-            move |bounds, _, cx| {
+            move |bounds, window, cx| {
                 let grid = GridBox::new(bounds, font_size, cx);
                 let _ = view.update(cx, |v, cx| {
                     if terminal_focus && let Some((p, _)) = cursor {
@@ -346,12 +348,18 @@ impl Workbench {
                     }
                     v.measured(&block, grid, cx);
                 });
-                grid
+                let hitbox =
+                    interactive.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal));
+                (grid, hitbox)
             },
-            move |_, grid, window, cx| {
+            move |_, (grid, hitbox), window, cx| {
                 if let Some(frame) = frame {
+                    let hovered_link = hitbox
+                        .map(|h| super::links::hover(grid, &frame, h, window))
+                        .unwrap_or_default();
                     Paint {
                         grid,
+                        hovered_link,
                         theme: t,
                         frame: &frame,
                         focused,

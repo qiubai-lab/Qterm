@@ -1,14 +1,17 @@
 use super::input::{self, Mouse};
-use crate::{dialogs::Dialog, workbench::Workbench, workspace::model::Action};
+use crate::{workbench::Workbench, workspace::model::Action};
 use gpui::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollEvent, Window,
 };
 use qterm_runtime::Edit;
-use qterm_terminal::{MouseMode, Position, SelectionKind};
+use qterm_terminal::{Link, MouseMode, Position, SelectionKind};
+use uuid::Uuid;
+
 pub struct Selection {
     id: String,
     last: Position,
+    link: Option<(Uuid, Link)>,
 }
 
 impl Workbench {
@@ -43,12 +46,21 @@ impl Workbench {
         }
         self.change(Action::Focus(id.to_owned()), cx);
         window.focus(&self.focus, cx);
-        if self.report(
-            Mouse::Press(event.button),
-            event.position,
-            event.modifiers,
-            cx,
-        ) {
+        let link = if event.button == MouseButton::Left && event.click_count == 1 {
+            self.env
+                .pane()
+                .and_then(|p| p.pointer_link(event.position, event.modifiers))
+        } else {
+            None
+        };
+        if link.is_none()
+            && self.report(
+                Mouse::Press(event.button),
+                event.position,
+                event.modifiers,
+                cx,
+            )
+        {
             return;
         }
         let Some(pane) = self.env.pane() else { return };
@@ -59,26 +71,6 @@ impl Workbench {
         } else if event.button == MouseButton::Middle {
             self.paste(cx);
         } else if event.button == MouseButton::Left {
-            if (event.modifiers.control || event.modifiers.platform)
-                && let Some(url) = pane.frame.as_ref().and_then(|f| f.link_at(pos))
-            {
-                let generation = pane.generation();
-                self.show(
-                    Dialog::new("在系统浏览器中打开链接？")
-                        .description(url.clone())
-                        .footer()
-                        .action("close", "取消", |_, _, _, _| {})
-                        .primary_action("externalLink", "打开链接", move |view, _, _, cx| {
-                            if generation.is_some()
-                                && view.env.pane().and_then(super::Pane::generation) == generation
-                            {
-                                cx.open_url(&url);
-                            }
-                        }),
-                    cx,
-                );
-                return;
-            }
             let kind = match event.click_count {
                 2 => SelectionKind::Word,
                 3.. => SelectionKind::Line,
@@ -89,6 +81,7 @@ impl Workbench {
             self.selection = Some(Selection {
                 id: id.into(),
                 last: pos,
+                link,
             });
         }
     }
@@ -106,6 +99,7 @@ impl Workbench {
             }
             let pos = g.hit(event.position);
             if pos != sel.last {
+                sel.link = None;
                 sel.last = pos;
                 self.edit(Edit::Extend(pos));
             }
@@ -119,7 +113,25 @@ impl Workbench {
         }
     }
     pub fn up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if self.selection.take().is_some() || self.env.locked || !self.dialogs.is_empty() {
+        let selection = self.selection.take();
+        if self.env.locked || !self.dialogs.is_empty() {
+            return;
+        }
+        if let Some(sel) = selection {
+            // Recheck the visible destination on release. Terminal output can
+            // change between the two events, even with a stationary pointer.
+            if event.button == MouseButton::Left
+                && sel.id == self.env.active()
+                && let Some((generation, link)) = sel.link
+                && let Some(pane) = self.env.pane()
+                && pane.grid.is_some_and(|g| g.hit(event.position) == sel.last)
+                && let Some((current, target)) = pane.pointer_link(event.position, event.modifiers)
+                && generation == current
+                && link == target
+            {
+                self.confirm_terminal_link(generation, link, cx);
+            }
+            cx.notify();
             return;
         }
         if self
@@ -148,6 +160,9 @@ impl Workbench {
         let lines = pane.scroll.trunc().clamp(-60., 60.) as i32;
         if lines == 0 {
             return;
+        }
+        if let Some(sel) = &mut self.selection {
+            sel.link = None;
         }
         pane.scroll -= lines as f32;
         let modes = pane.modes();

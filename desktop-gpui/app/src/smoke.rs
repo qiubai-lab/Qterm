@@ -15,6 +15,7 @@ mod editor;
 mod guide;
 mod key_generation;
 mod layout_stability;
+mod links;
 pub mod metrics;
 mod motion;
 mod notifications;
@@ -68,6 +69,26 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         metrics::run(handle, this, cx, mode).await;
         return;
     }
+    // macOS stops requesting frames for a fully occluded window. Keep the
+    // disposable test window's layout and hit testing current without presenting it.
+    #[cfg(target_os = "macos")]
+    let _hidden_frames = cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+            if handle
+                .update(cx, |_, window, cx| {
+                    if !window.is_visible() {
+                        window.draw(cx).clear(cx);
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
     if mode == "closing" {
         closing::run(handle, this, cx).await;
         return;
@@ -81,6 +102,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         return;
     }
     let validation = match mode.as_str() {
+        "links" => Some(links::exercise(handle, &this, cx).await),
         "motion" => Some(motion::exercise(handle, &this, cx).await),
         "guide" => Some(guide::exercise(handle, &this, cx).await),
         "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),

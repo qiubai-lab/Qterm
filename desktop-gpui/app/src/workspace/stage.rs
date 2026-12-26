@@ -403,6 +403,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                             grid,
                             theme: t,
                             frame,
+                            hovered_link: 0..0,
                             focused: false,
                             cursor_visible: false,
                             marked: "",

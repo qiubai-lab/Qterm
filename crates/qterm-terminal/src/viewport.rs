@@ -146,43 +146,6 @@ impl Frame {
         }
         text
     }
-
-    pub fn link_at(&self, pos: Position) -> Option<String> {
-        if pos.col >= self.size.columns || pos.row >= self.size.rows {
-            return None;
-        }
-        if let Some(uri) = self.row(pos.row)[pos.col].link.as_deref() {
-            return crate::http_link(uri);
-        }
-        let mut start = pos.row;
-        while start > 0 && self.wrapped[start - 1] {
-            start -= 1;
-        }
-        let mut end = pos.row;
-        while end + 1 < self.size.rows && self.wrapped[end] {
-            end += 1;
-        }
-        let mut word = String::new();
-        let mut hit = false;
-        for y in start..=end {
-            for (x, cell) in self.row(y).iter().enumerate() {
-                if !cell.spacer && (cell.ch.is_whitespace() || "<>\"'".contains(cell.ch)) {
-                    if hit {
-                        return crate::http_link(word.trim_end_matches(['.', ',', ')', ']', ';']));
-                    }
-                    word.clear();
-                    continue;
-                }
-                if y == pos.row && x == pos.col {
-                    hit = true;
-                }
-                if !cell.spacer {
-                    word.push(cell.ch);
-                }
-            }
-        }
-        hit.then(|| crate::http_link(word.trim_end_matches(['.', ',', ')', ']', ';'])))?
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

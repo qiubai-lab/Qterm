@@ -18,7 +18,20 @@ async fn ready(s: &Session, marker: bool) {
             Phase::Ready
                 if !marker
                     || s.try_frame().is_some_and(|f| {
-                        (0..f.size.rows).any(|i| f.text(i).trim() == "remote-restored")
+                        let Some(row) =
+                            (0..f.size.rows).find(|&i| f.text(i).trim() == "remote-restored")
+                        else {
+                            return false;
+                        };
+                        // Check the live stream and the server snapshot after reattachment.
+                        if cfg!(unix) {
+                            let link = f
+                                .link_span_at(qterm_terminal::Position { row, col: 2 })
+                                .unwrap();
+                            assert_eq!(link.source, qterm_terminal::LinkSource::Osc8);
+                            assert_eq!(link.uri, "https://example.org/actual");
+                        }
+                        true
                     }) =>
             {
                 return;
@@ -137,7 +150,7 @@ async fn viewer_replays_retained_screen_and_waits_for_explicit_termination() {
         let cmd = if cfg!(windows) {
             "set SAVED=remote\recho %SAVED%-restored\r"
         } else {
-            "printf 'remote-%s\\n' restored\r"
+            "printf '\\033]8;;https://example.org/actual\\007remote-%s\\033]8;;\\007\\n' restored\r"
         };
         s.write(cmd).unwrap();
         ready(&s, true).await;

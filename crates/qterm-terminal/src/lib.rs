@@ -1,6 +1,7 @@
 //! Window-independent terminal state. One owner advances the parser and
 //! publishes visible cells. The server owns replies for remote sessions.
 mod conpty;
+mod links;
 mod protocol;
 mod snapshot;
 mod stream;
@@ -16,6 +17,7 @@ use alacritty_terminal::{
 use std::sync::{Arc, Mutex};
 use stream::Stream;
 
+pub use links::{Link, LinkSource};
 pub use protocol::http_link;
 pub use viewport::{Cell, Color, Cursor, Frame, Modes, MouseMode, Position, SelectionKind};
 
