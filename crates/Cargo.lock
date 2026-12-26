@@ -3250,7 +3250,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-client"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -3269,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes-gcm",
  "argon2 0.5.3",
@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "qterm-core",
  "serde",
@@ -3306,7 +3306,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-server"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "argon2 0.5.3",
  "axum",
@@ -3337,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-terminal"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
