@@ -1,7 +1,7 @@
 use super::Dialog;
 use crate::{
     design::{Type, Typography, size, space},
-    ui::{ReadOnlyText, read_only_frame, tool},
+    ui::{ReadOnlyText, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -77,10 +77,6 @@ impl Workbench {
                         ),
                     ),
             )
-            .child(
-                read_only_frame(t, target.focused())
-                    .min_h(px(size::READ_ONLY_TEXT_MIN))
-                    .child(target.view("terminal-url", "实际访问地址", t, cx)),
-            )
+            .child(target.preview("terminal-url", "实际访问地址", 3, t, cx))
     }
 }

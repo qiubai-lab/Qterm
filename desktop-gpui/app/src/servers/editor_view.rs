@@ -34,7 +34,6 @@ impl Workbench {
                 selected.and_then(|e| e.icon_color),
             )
         };
-        let insecure = ServerManager::is_insecure_http(endpoint.value());
         let focused = active && mgr.active_field == ServerManager::COLOR_FIELD;
         let label = color.map_or_else(|| "跟随主题".to_owned(), |c| format!("#{c:06X}"));
         let color_button = div()
@@ -334,24 +333,6 @@ impl Workbench {
                 "终端、文件操作和网络转发均在远端",
             ));
 
-        let note_color = if insecure { t.warning } else { t.muted };
-        let transport_note = div()
-            .flex()
-            .items_center()
-            .gap(px(space::XS))
-            .typo(Type::CAPTION)
-            .text_color(rgb(note_color))
-            .child(icon(
-                if insecure { "alertCircle" } else { "lock" },
-                size::ICON_XS,
-                note_color,
-            ))
-            .child(if insecure {
-                "HTTP 未加密，仅用于可信网络"
-            } else {
-                "建议使用 HTTPS 加密连接"
-            });
-
         // Share spare height between the rows and the gaps. Short windows
         // keep both inputs at full size while giving up the extra padding.
         let section = || div().flex().flex_col().flex_grow(0.25).gap(px(space::XS));
@@ -366,11 +347,7 @@ impl Workbench {
             .child(heading)
             .child(
                 section()
-                    .child(
-                        section_heading("连接配置", t)
-                            .justify_between()
-                            .child(transport_note),
-                    )
+                    .child(section_heading("连接配置", t))
                     .child(config_card),
             )
             .child(

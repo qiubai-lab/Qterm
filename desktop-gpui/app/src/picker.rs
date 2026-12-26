@@ -1,22 +1,27 @@
-//! One target selector for terminal, files, Git and forwarding. Profiles come from
-//! the active environment. A delayed directory response may only decorate its own picker.
+//! Shared connection selector for workspace blocks and SSH jump hosts.
+//! A delayed directory response may only decorate its own block picker.
 use crate::{
     design::{Type, Typography, radius, size, space},
     dialogs::{Dialog, Field},
     popover::{Popover, clamp_origin},
+    profiles::manager::{ConnectionEditor, EditorTab},
     ui::{HoverTipExt, icon, transition},
     workbench::Workbench,
     workspace::model,
 };
 use gpui::{prelude::*, *};
-use qterm_core::domain::{profile::ConnectionProfile, workspace::LayoutNode};
+use qterm_core::domain::{
+    profile::{ConnectionProfile, ProfileId},
+    workspace::LayoutNode,
+};
 use qterm_runtime::account::profiles::{Edit, Group};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Entry {
     Local,
-    Target(String),
+    Direct,
+    Target(ProfileId),
     Group(usize),
     New,
     Manage,
@@ -39,14 +44,25 @@ struct GroupList {
     members: Vec<Entry>,
 }
 
+enum Destination {
+    Block {
+        block: String,
+        token: Uuid,
+    },
+    Jump {
+        instance: Uuid,
+        editing_id: Option<String>,
+        row: usize,
+    },
+}
+
 pub struct ConnectionPicker {
-    token: Uuid,
-    block: String,
+    destination: Destination,
     current: Option<String>,
     field: Field,
     groups: Vec<GroupList>,
     base: Vec<Entry>,
-    profiles: Vec<(String, String)>,
+    profiles: Vec<(ProfileId, String)>,
     selected: usize,
     group: Option<usize>,
     child: usize,
@@ -59,7 +75,10 @@ pub(crate) fn index_key(p: &ConnectionProfile) -> String {
     format!("{}\n{}\n{}", p.name(), p.host(), p.username()).to_lowercase()
 }
 
-fn build_groups(profiles: &[ConnectionProfile], groups: &[Group]) -> Vec<GroupList> {
+fn build_groups<'a>(
+    profiles: impl IntoIterator<Item = &'a ConnectionProfile>,
+    groups: &[Group],
+) -> Vec<GroupList> {
     let mut lists: Vec<_> = groups
         .iter()
         .map(|g| GroupList {
@@ -76,13 +95,102 @@ fn build_groups(profiles: &[ConnectionProfile], groups: &[Group]) -> Vec<GroupLi
             .group_id()
             .and_then(|id| groups.iter().position(|g| g.id == id.as_str()))
             .unwrap_or(groups.len());
-        lists[i].members.push(Entry::Target(p.id().as_str().into()));
+        lists[i].members.push(Entry::Target(p.id().clone()));
     }
     lists.retain(|g| !g.members.is_empty());
     lists
 }
 
 impl ConnectionPicker {
+    fn new<'a>(
+        destination: Destination,
+        current: Option<String>,
+        mut base: Vec<Entry>,
+        profiles: impl Iterator<Item = &'a ConnectionProfile> + Clone,
+        groups: &[Group],
+        recent: &[String],
+    ) -> Self {
+        let groups = build_groups(profiles.clone(), groups);
+        let profiles: Vec<_> = profiles.map(|p| (p.id().clone(), index_key(p))).collect();
+        base.extend(
+            recent
+                .iter()
+                .filter_map(|id| profiles.iter().find(|(pid, _)| pid.as_str() == id))
+                .take(6)
+                .map(|(id, _)| Entry::Target(id.clone())),
+        );
+        Self {
+            destination,
+            current,
+            field: Field::new("搜索连接", String::new(), false),
+            groups,
+            base,
+            profiles,
+            selected: 0,
+            group: None,
+            child: 0,
+            scroll: Default::default(),
+            subscroll: Default::default(),
+            submenu: Default::default(),
+        }
+    }
+
+    pub(crate) fn for_jump(
+        editor: &ConnectionEditor,
+        row: usize,
+        remote: bool,
+        recent: &[String],
+    ) -> Option<Self> {
+        let current = editor
+            .jump_rows
+            .get(row)?
+            .as_ref()
+            .map(|id| id.as_str().to_owned());
+        let candidates = editor.jump_candidates_for(row, remote);
+        Some(Self::new(
+            Destination::Jump {
+                instance: editor.instance,
+                editing_id: editor.editing_id.clone(),
+                row,
+            },
+            current,
+            vec![Entry::Direct],
+            candidates
+                .iter()
+                .filter_map(|(profile, check)| check.is_ok().then_some(*profile)),
+            &editor.directory.groups,
+            recent,
+        ))
+    }
+
+    fn apply_jump(&self, editor: &mut ConnectionEditor, entry: Entry) {
+        let Destination::Jump {
+            instance,
+            editing_id,
+            row,
+        } = &self.destination
+        else {
+            return;
+        };
+        if editor.instance != *instance
+            || editor.editing_id != *editing_id
+            || editor.tab != EditorTab::Jump
+        {
+            return;
+        }
+        let Some(slot) = editor.jump_rows.get_mut(*row) else {
+            return;
+        };
+        match entry {
+            Entry::Target(id) => *slot = Some(id),
+            Entry::Direct => {
+                *slot = None;
+                editor.jump_rows.truncate(*row + 1);
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn query(&self) -> &str {
         self.field.value()
     }
@@ -96,12 +204,12 @@ impl ConnectionPicker {
                 .map(|(id, _)| Entry::Target(id.clone()))
                 .collect();
         }
-        self.base
-            .iter()
-            .cloned()
-            .chain((0..self.groups.len()).map(Entry::Group))
-            .chain([Entry::New, Entry::Manage])
-            .collect()
+        let mut rows = self.base.clone();
+        rows.extend((0..self.groups.len()).map(Entry::Group));
+        if matches!(self.destination, Destination::Block { .. }) {
+            rows.extend([Entry::New, Entry::Manage]);
+        }
+        rows
     }
     fn section(&self, entry: &Entry, index: usize) -> Option<&'static str> {
         if !self.query().trim().is_empty() {
@@ -153,44 +261,23 @@ impl Workbench {
         if current.is_some() && !self.has_live_session(&block) {
             base.push(Entry::Retry);
         }
-        base.extend(
-            self.env
-                .doc
-                .recent_profile_ids
-                .iter()
-                .filter(|id| self.env.profiles.iter().any(|p| p.id().as_str() == *id))
-                .take(6)
-                .cloned()
-                .map(Entry::Target),
-        );
-        let mut menu = Popover::new(self.last_pointer).width(292.);
-        menu.picker = Some(ConnectionPicker {
-            token,
-            block,
+        let mut menu = Popover::new(self.last_pointer);
+        menu.picker = Some(ConnectionPicker::new(
+            Destination::Block { block, token },
             current,
-            field: Field::new("搜索连接", String::new(), false),
-            groups: build_groups(&self.env.profiles, &[]),
             base,
-            profiles: self
-                .env
-                .profiles
-                .iter()
-                .map(|p| (p.id().as_str().to_owned(), index_key(p)))
-                .collect(),
-            selected: 0,
-            group: None,
-            child: 0,
-            scroll: Default::default(),
-            subscroll: Default::default(),
-            submenu: Default::default(),
-        });
+            self.env.profiles.iter(),
+            &[],
+            &self.env.doc.recent_profile_ids,
+        ));
         self.open_popover(menu, cx);
         self.account_result(
             cx,
             |a| a.directory(Edit::Load),
             move |v, result, _| {
                 if let Some(p) = v.popover.as_mut().and_then(|m| m.picker.as_mut())
-                    && p.token == token
+                    && let Destination::Block { token: active, .. } = p.destination
+                    && active == token
                     && let Ok(directory) = result
                 {
                     p.groups = build_groups(&v.env.profiles, &directory.groups);
@@ -205,7 +292,18 @@ impl Workbench {
         let Some(p) = self.popover.as_ref().and_then(|m| m.picker.as_ref()) else {
             return;
         };
-        let block = p.block.clone();
+        let Destination::Block { block, .. } = &p.destination else {
+            if let Some(editor) = self
+                .dialogs
+                .last_mut()
+                .and_then(|d| d.connection_editor.as_mut())
+            {
+                p.apply_jump(editor, entry);
+            }
+            self.close_popover(cx);
+            return;
+        };
+        let block = block.clone();
         let current = p.current.clone();
         self.close_popover(cx);
         if !self.can_change_target(cx)
@@ -219,10 +317,10 @@ impl Workbench {
             Entry::New => self.add_profile(cx),
             Entry::Manage => self.manage_profiles(cx),
             Entry::Retry => self.restart(cx),
-            Entry::Group(_) => {}
+            Entry::Group(_) | Entry::Direct => {}
             Entry::Target(_) | Entry::Local => {
                 let target = match entry {
-                    Entry::Target(id) => Some(id),
+                    Entry::Target(id) => Some(id.as_str().to_owned()),
                     _ => None,
                 };
                 if current == target {
@@ -294,6 +392,14 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let searching = !p.field.value().trim().is_empty();
+        let profiles = match p.destination {
+            Destination::Block { .. } => self.env.profiles.as_slice(),
+            Destination::Jump { .. } => self
+                .dialogs
+                .last()
+                .and_then(|d| d.connection_editor.as_ref())
+                .map_or(&[][..], |editor| editor.directory.profiles.as_slice()),
+        };
         let mut list = div()
             .id(if sub { "picker-sub" } else { "picker-list" })
             .flex()
@@ -322,13 +428,18 @@ impl Workbench {
                     "系统默认 Shell".into(),
                     p.current.is_none(),
                 ),
+                Entry::Direct => (
+                    "computer",
+                    "直接连接".into(),
+                    "不使用中间节点".into(),
+                    p.current.is_none(),
+                ),
                 Entry::New => ("plus", "添加 SSH 连接".into(), String::new(), false),
                 Entry::Manage => ("settings", "连接管理".into(), String::new(), false),
                 Entry::Retry => ("refresh", "重新连接".into(), String::new(), false),
                 Entry::Group(g) => ("files", p.groups[*g].name.clone(), String::new(), false),
                 Entry::Target(id) => {
-                    let Some(profile) = self.env.profiles.iter().find(|pr| pr.id().as_str() == id)
-                    else {
+                    let Some(profile) = profiles.iter().find(|pr| pr.id() == id) else {
                         continue;
                     };
                     let endpoint = format!(
@@ -345,22 +456,29 @@ impl Workbench {
                         },
                         profile.name().into(),
                         endpoint,
-                        p.current.as_ref() == Some(id),
+                        p.current.as_deref() == Some(id.as_str()),
                     )
                 }
             };
-            let fg = if checked {
+            let ink = |color| {
+                if active && t.high_contrast {
+                    t.selection_foreground
+                } else {
+                    color
+                }
+            };
+            let fg = ink(if checked {
                 t.selection_marker
             } else if active {
                 t.text_strong
             } else {
                 t.text
-            };
-            let icon_color = if checked || active {
+            });
+            let icon_color = ink(if checked || active {
                 t.selection_marker
             } else {
                 t.icon
-            };
+            });
             let hint = if detail.is_empty() {
                 label.clone()
             } else {
@@ -402,7 +520,7 @@ impl Workbench {
                             .bottom(px(5.))
                             .w(px(2.))
                             .rounded_r(px(2.))
-                            .bg(rgb(t.selection_marker)),
+                            .bg(rgb(ink(t.selection_marker))),
                     )
                 })
                 .hover(move |s| {
@@ -426,7 +544,7 @@ impl Workbench {
                                     .truncate()
                                     .font_family(crate::theme::mono())
                                     .typo(Type::CAPTION)
-                                    .text_color(rgb(t.muted))
+                                    .text_color(rgb(ink(t.muted)))
                                     .child(detail),
                             )
                         }),
@@ -437,10 +555,10 @@ impl Workbench {
                         div()
                             .typo(Type::CAPTION)
                             .font_features(crate::theme::tabular_figures())
-                            .text_color(rgb(t.dim))
+                            .text_color(rgb(ink(t.dim)))
                             .child(p.groups[g].members.len().to_string()),
                     )
-                    .child(icon("forward", size::ICON_XS, t.muted))
+                    .child(icon("forward", size::ICON_XS, ink(t.muted)))
                 })
                 .on_mouse_move(cx.listener(move |v, _, _, cx| {
                     if let Some(p) = v.popover.as_mut().and_then(|m| m.picker.as_mut()) {
@@ -512,7 +630,7 @@ impl Workbench {
             .count() as f32
             * 18.;
         let row_h = |e: &Entry| {
-            if matches!(e, Entry::Target(_) | Entry::Local) {
+            if matches!(e, Entry::Target(_) | Entry::Local | Entry::Direct) {
                 size::MENU_ROW_DETAIL
             } else {
                 size::MENU_ROW
@@ -580,6 +698,7 @@ impl Workbench {
             .child(
                 div()
                     .bg(rgb(t.selection))
+                    .text_color(rgb(t.selection_foreground))
                     .child(field.visible(range.clone())),
             )
             .child(
@@ -605,7 +724,10 @@ impl Workbench {
         let input = div()
             .id("connection-search")
             .role(Role::TextInput)
-            .aria_label("搜索连接")
+            .aria_label(match p.destination {
+                Destination::Block { .. } => field.label.clone(),
+                Destination::Jump { row, .. } => format!("搜索连接，选择跃点 {}", row + 1),
+            })
             .aria_value(field.value().to_owned())
             .aria_active_descendant()
             .flex()
@@ -1066,41 +1188,171 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnectionPicker, Entry, Field, GroupList, Uuid};
+    use super::{ConnectionEditor, ConnectionPicker, Destination, EditorTab, Entry, Group, Uuid};
+    use qterm_core::domain::{
+        credential::CredentialId,
+        profile::{AuthPreference as Auth, ConnectionProfile, ProfileGroupId, ProfileId},
+    };
+    use qterm_runtime::account::profiles::Directory;
+    use std::rc::Rc;
+
+    fn id(value: &str) -> ProfileId {
+        ProfileId::parse(value).unwrap()
+    }
+
+    fn profile(name: &str, auth: Auth, group: Option<&str>) -> ConnectionProfile {
+        ConnectionProfile::new(
+            id(name),
+            name,
+            format!("{name}.test"),
+            22,
+            "ops",
+            auth,
+            None,
+        )
+        .unwrap()
+        .with_group_id(group.map(|g| ProfileGroupId::parse(g).unwrap()))
+    }
+
     #[test]
     fn typing_filters_targets_and_resets_submenu_and_selection() {
-        let mut picker = ConnectionPicker {
-            token: Uuid::nil(),
-            block: "block".into(),
-            current: None,
-            field: Field::new("", String::new(), false),
-            groups: vec![GroupList {
-                name: "研发".into(),
-                members: vec![Entry::Target("dev".into())],
-            }],
-            base: vec![Entry::Local, Entry::Target("dev".into())],
-            profiles: vec![
-                ("dev".into(), "开发机\n10.0.0.1\nadmin".into()),
-                ("prod".into(), "生产\n10.0.0.2\nops".into()),
-            ],
-            selected: 2,
-            group: Some(0),
-            child: 0,
-            scroll: Default::default(),
-            subscroll: Default::default(),
-            submenu: Default::default(),
-        };
-        assert_eq!(picker.rows()[2], Entry::Group(0));
+        let profiles = [
+            ConnectionProfile::new(
+                id("dev"),
+                "开发机",
+                "10.0.0.1",
+                22,
+                "admin",
+                Auth::SshAgent,
+                None,
+            )
+            .unwrap(),
+            profile("prod", Auth::SshAgent, None),
+        ];
+        let mut picker = ConnectionPicker::new(
+            Destination::Block {
+                block: "block".into(),
+                token: Uuid::nil(),
+            },
+            None,
+            vec![Entry::Local],
+            profiles.iter(),
+            &[],
+            &["dev".into()],
+        );
+        assert_eq!(
+            picker.rows(),
+            [
+                Entry::Local,
+                Entry::Target(id("dev")),
+                Entry::Group(0),
+                Entry::New,
+                Entry::Manage,
+            ]
+        );
+        picker.expand(2, Some(0));
         assert_eq!(picker.section(&picker.rows()[1], 1), Some("最近连接"));
         assert_eq!(picker.section(&picker.rows()[2], 2), Some("连接分组"));
         for term in ["开发", "0.0.1", "AdMin"] {
             picker.field.take();
             picker.insert(term);
-            assert_eq!(picker.rows(), vec![Entry::Target("dev".into())]);
+            assert_eq!(picker.rows(), [Entry::Target(id("dev"))]);
             assert_eq!(picker.selected, 0);
             assert!(picker.group.is_none());
         }
         picker.insert("xx");
         assert!(picker.rows().is_empty());
+    }
+
+    #[test]
+    fn jump_groups_recents_and_search_only_include_eligible_profiles() {
+        let dir = Rc::new(Directory {
+            profiles: vec![
+                profile("target", Auth::SshAgent, None),
+                profile("used", Auth::SshAgent, Some("lab")),
+                profile("manual", Auth::Manual, Some("empty")),
+                profile("unbound", Auth::Password, None),
+                profile("agent", Auth::SshAgent, Some("lab")),
+                profile("saved", Auth::PrivateKey, None)
+                    .with_credential_id(Some(CredentialId::parse("key").unwrap())),
+            ],
+            groups: vec![
+                Group {
+                    id: "empty".into(),
+                    name: "不可用".into(),
+                },
+                Group {
+                    id: "lab".into(),
+                    name: "实验室".into(),
+                },
+            ],
+            credentials: None,
+        });
+        let recent = ["target", "used", "manual", "unbound", "saved", "agent"].map(str::to_owned);
+        let mut editor = ConnectionEditor::open(dir, Some("target"));
+        editor.jump_rows = vec![Some(id("used")), Some(id("agent"))];
+        let mut picker = ConnectionPicker::for_jump(&editor, 1, false, &recent).unwrap();
+        assert_eq!(picker.current.as_deref(), Some("agent"));
+        assert_eq!(
+            picker.rows(),
+            [
+                Entry::Direct,
+                Entry::Target(id("saved")),
+                Entry::Target(id("agent")),
+                Entry::Group(0),
+                Entry::Group(1),
+            ]
+        );
+        assert_eq!(picker.groups[0].name, "实验室");
+        assert_eq!(picker.groups[0].members, [Entry::Target(id("agent"))]);
+        assert_eq!(picker.groups[1].name, "未分组");
+        assert_eq!(picker.groups[1].members, [Entry::Target(id("saved"))]);
+        picker.insert("ops");
+        assert_eq!(
+            picker.rows(),
+            [Entry::Target(id("agent")), Entry::Target(id("saved"))]
+        );
+
+        let mut remote = ConnectionPicker::for_jump(&editor, 1, true, &recent).unwrap();
+        assert_eq!(
+            remote.rows(),
+            [Entry::Direct, Entry::Target(id("saved")), Entry::Group(0)]
+        );
+        assert_eq!(remote.groups[0].name, "未分组");
+        remote.insert("agent");
+        assert!(remote.rows().is_empty());
+    }
+
+    #[test]
+    fn jump_selection_only_changes_the_open_editor_and_direct_truncates_the_route() {
+        let dir = Rc::new(Directory {
+            profiles: vec![
+                profile("first", Auth::SshAgent, None),
+                profile("second", Auth::SshAgent, None),
+                profile("third", Auth::SshAgent, None),
+            ],
+            groups: vec![],
+            credentials: None,
+        });
+        let mut editor = ConnectionEditor::open_new(dir.clone());
+        editor.select_tab(EditorTab::Jump);
+        editor.jump_rows = vec![Some(id("first")), None, Some(id("third"))];
+        let picker = ConnectionPicker::for_jump(&editor, 1, false, &[]).unwrap();
+        picker.apply_jump(&mut editor, picker.groups[0].members[0].clone());
+        assert_eq!(
+            editor.to_input().jump_profile_ids,
+            ["first", "second", "third"]
+        );
+
+        let picker = ConnectionPicker::for_jump(&editor, 1, false, &[]).unwrap();
+        let mut other = ConnectionEditor::open_new(dir);
+        other.select_tab(EditorTab::Jump);
+        other.jump_rows = editor.jump_rows.clone();
+        picker.apply_jump(&mut other, Entry::Direct);
+        assert_eq!(other.jump_rows, editor.jump_rows);
+        picker.apply_jump(&mut editor, Entry::Direct);
+        assert_eq!(editor.jump_rows, [Some(id("first")), None]);
+        assert_eq!(editor.to_input().jump_profile_ids, ["first"]);
+        assert!(ConnectionPicker::for_jump(&editor, 2, false, &[]).is_none());
     }
 }

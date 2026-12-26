@@ -117,7 +117,7 @@ curl --fail http://127.0.0.1:1425/healthz
 
 在桌面「服务环境」中连接 **http://192.168.1.10:1425**。host 模式不需要发布端口；确保宿主机该端口没有被其他进程占用，且防火墙允许目标内网访问。如只允许某张网卡监听，可将 `QTERM_BIND_HOST` 设为 `192.168.1.10`，此时健康检查地址也改为 `http://192.168.1.10:1425/healthz`。
 
-HTTP 不加密登录密码、会话 Cookie、文件和终端流量。GPUI 连接非回环 HTTP 时会要求确认。HTTP Cookie 保留 HttpOnly / SameSite=Strict；登录、主密码、严格 Origin 校验和会话所有权仍然生效。
+HTTP 不加密登录密码、会话 Cookie、文件和终端流量。使用 HTTP 时，GPUI 登录窗口在「服务器地址」旁显示红色「不安全」标签，点击「登录」后直接连接。HTTP Cookie 保留 HttpOnly / SameSite=Strict。登录、主密码、严格 Origin 校验和会话所有权仍然生效。
 
 ### 案例二：域名 HTTPS 与同机 Nginx
 

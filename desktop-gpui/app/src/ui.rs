@@ -454,22 +454,24 @@ pub fn tool_with_hint(
         .when(!label.is_empty(), |d| d.px(px(space::MD)).child(label))
 }
 
+fn hint_frame(t: Theme) -> Div {
+    div()
+        .max_w(px(size::TOOLTIP_MAX_WIDTH))
+        .px(px(space::MD))
+        .py(px(space::XS))
+        .rounded(px(radius::MD))
+        .bg(t.floating_bg())
+        .border_1()
+        .border_color(t.floating_border())
+        .shadow(t.tooltip_shadow())
+        .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+        .text_color(rgb(t.text_strong))
+}
+
 struct Hint(SharedString, Theme);
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let t = self.1;
-        div()
-            .max_w(px(size::TOOLTIP_MAX_WIDTH))
-            .px(px(space::MD))
-            .py(px(space::XS))
-            .rounded(px(radius::MD))
-            .bg(t.floating_bg())
-            .border_1()
-            .border_color(t.floating_border())
-            .shadow(t.tooltip_shadow())
-            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
-            .text_color(rgb(t.text_strong))
-            .child(self.0.clone())
+        hint_frame(self.1).child(self.0.clone())
     }
 }
 

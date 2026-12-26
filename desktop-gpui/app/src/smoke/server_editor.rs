@@ -199,5 +199,43 @@ pub(super) async fn exercise(
     ensure!(view.update(cx, |v, _| manager(v).map(|m| m.icon_color.is_none()))??);
     ensure!(host.saved_servers().map_err(anyhow::Error::msg)?[0].icon_color == Some(0x00abcd));
     eprintln!("Server color presets, drag, HEX, cancel, save and reset passed");
+
+    // The HTTP badge must not move the password input. Stop at the login
+    // form so neither synthetic origin receives a network request.
+    key("escape", cx)?;
+    view.update(cx, |v, cx| v.toggle_contrast(cx))?;
+    let mut password_caret = None;
+    for (address, theme) in [
+        ("http://dev.test:8080", AppTheme::Cyberpunk),
+        ("https://dev.test", AppTheme::Light),
+        ("http://dev.test:8080", AppTheme::Dark),
+    ] {
+        let entry = Entry::new("开发服务器", address).map_err(anyhow::Error::msg)?;
+        view.update(cx, |v, cx| {
+            v.env.settings.appearance.theme = theme;
+            let form = ServerManager::open(vec![entry], false, None);
+            v.show(Dialog::new("服务器管理").server_manager(form), cx);
+            v.submit_server_manager(true, cx);
+        })?;
+        cx.background_executor()
+            .timer(Duration::from_millis(400))
+            .await;
+        let caret = view
+            .update(cx, |v, _| {
+                let login = v.dialogs.last()?;
+                (login.server_login_dialog.as_ref()?.address_locked
+                    && login.fields[0].value() == address
+                    && login.selected == 1)
+                    .then_some(v.caret)
+                    .flatten()
+            })?
+            .context("missing password input on server login")?;
+        ensure!(
+            *password_caret.get_or_insert(caret) == caret,
+            "HTTP badge moved the password field"
+        );
+        key("escape", cx)?;
+    }
+    eprintln!("HTTP and HTTPS login dialogs keep the password input aligned");
     Ok(())
 }

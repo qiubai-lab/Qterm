@@ -1,9 +1,12 @@
 //! Connection Manager sidebar (210px): fixed two-button toolbar,
 //! collapsible group headings, drag-and-drop & context menus.
 use super::manager::{ConnectionEditor, ProfileDrag, UNGROUPED_KEY, auth_short_label};
-use crate::design::{motion, radius, size, space};
-use crate::ui::HoverTipExt;
-use crate::{theme::mono, ui::icon, workbench::Workbench};
+use crate::{
+    design::{motion, opacity, radius, size, space},
+    theme::{mono, tabular_figures},
+    ui::{HoverTipExt, icon},
+    workbench::Workbench,
+};
 use gpui::{prelude::*, *};
 
 impl Workbench {
@@ -41,16 +44,7 @@ impl Workbench {
                     .hover(move |s| s.bg(rgb(t.hover)))
                     .child(icon("plus", 11., t.icon))
                     .child("新建连接")
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        if let Some(d) = v.dialogs.last_mut()
-                            && let Some(editor) = d.connection_editor.as_mut()
-                        {
-                            editor.reset_new(None);
-                            d.error = None;
-                        }
-                        v.marked.abandon();
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|v, _, _, cx| v.new_inline_profile(None, cx))),
             )
             .child(
                 div()
@@ -120,20 +114,47 @@ impl Workbench {
             found |= !members.is_empty();
             let collapsed = query.is_empty() && ed.collapsed.contains(&group_key);
             let toggle_key = group_key.clone();
-            let drop_target_group = group_idx.map(|_| group_key.clone());
+            let group_id = group_idx.map(|_| group_key.clone());
+            let drop_target_group = group_id.clone();
             let count = members.len();
             let group_for_menu = group_idx.map(|gi| ed.directory.groups[gi].clone());
+            let add_hint = format!("在「{group_name}」中新建连接");
+            let add = div()
+                .id(("conn-grp-add", si))
+                .group("conn-grp-add")
+                .role(Role::Button)
+                .aria_label(add_hint.clone())
+                .hover_tip(add_hint, t)
+                .size(px(size::CONTROL_XS))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .active(|s| s.opacity(opacity::PRESSED))
+                .child(
+                    svg()
+                        .path("plus.svg")
+                        .size(px(size::ICON_MD))
+                        .text_color(rgb(t.accent))
+                        .group_hover("conn-grp-add", move |s| s.text_color(rgb(t.text_strong))),
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.new_inline_profile(group_id.clone(), cx);
+                }));
 
             let heading = div()
                 .id(("conn-grp", si))
                 .h(px(size::CONNECTION_GROUP))
                 .flex_shrink_0()
-                .px(px(6.))
-                .rounded(px(6.))
+                .pl(px(space::SM))
+                .pr(px(space::XXS))
+                .rounded(px(radius::MD))
                 .cursor_pointer()
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(space::SM))
                 .bg(rgb(t.group_heading_bg()))
                 .border_1()
                 .border_color(rgb(t.group_heading_border()))
@@ -164,6 +185,7 @@ impl Workbench {
                     div()
                         .min_w(px(18.))
                         .h(px(15.))
+                        .flex_shrink_0()
                         .px(px(4.))
                         .rounded_full()
                         .flex()
@@ -173,10 +195,12 @@ impl Workbench {
                         .border_1()
                         .border_color(rgb(t.group_heading_border()))
                         .text_size(px(9.))
+                        .font_features(tabular_figures())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(t.accent))
                         .child(count.to_string()),
                 )
+                .child(add)
                 .on_click(cx.listener(move |v, _, _, cx| {
                     if let Some(editor) = v
                         .dialogs

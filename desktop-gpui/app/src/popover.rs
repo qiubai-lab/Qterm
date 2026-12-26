@@ -308,6 +308,7 @@ impl Workbench {
         }
         let height = pop.estimated_height().min(f32::from(viewport.height) - 16.);
         let origin = clamp_origin(pop.anchor, pop.width, height, viewport);
+        let layer_id = pop.layer_id;
 
         let mut list = div()
             .id("popover-list")
@@ -407,21 +408,15 @@ impl Workbench {
                                 .bg(rgb(if danger { t.danger } else { t.selection_marker })),
                         )
                     })
-                    .hover(move |s| {
-                        if danger {
-                            s.bg(rgb(t.danger_bg))
-                                .border_color(rgb(t.danger))
-                                .text_color(rgb(t.danger))
-                        } else if active {
-                            s.bg(t.active_row_bg())
-                                .border_color(t.active_row_border())
-                                .text_color(rgb(t.text_strong))
-                        } else {
-                            s.bg(t.row_hover_bg())
-                                .border_color(t.row_hover_border())
-                                .text_color(rgb(t.text_strong))
+                    .on_mouse_move(cx.listener(move |v, _, _, cx| {
+                        if let Some(menu) = v.popover.as_mut()
+                            && menu.layer_id == layer_id
+                            && menu.selected != i
+                        {
+                            menu.selected = i;
+                            cx.notify();
                         }
-                    })
+                    }))
                     .child(icon(
                         item.icon,
                         size::ICON_XS,

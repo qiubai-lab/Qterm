@@ -1,4 +1,5 @@
 //! Selectable, soft-wrapped output. The original string owns all selection offsets.
+use super::{HoverTipExt, ScrollMetrics, ScrollReveal, hint_frame, overlay_scrollbar};
 use crate::{
     design::{Type, Typography, radius, space},
     theme::{Theme, mono},
@@ -20,6 +21,41 @@ impl Selection {
     }
 }
 
+struct PreviewTip {
+    text: SharedString,
+    theme: Theme,
+    scroll: ScrollHandle,
+}
+
+impl Render for PreviewTip {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Leave room for the anchor and show whole lines at either end.
+        let line = px(Type::CAPTION.line);
+        let lines = (window.viewport_size().height * 0.4 / line).floor().max(1.);
+        hint_frame(self.theme)
+            .relative()
+            .font_family(mono())
+            .child(
+                div()
+                    .id("preview-tip")
+                    .max_h(line * lines)
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(self.text.clone()),
+            )
+            .child(overlay_scrollbar(
+                "preview-tip",
+                ScrollMetrics::Handle(self.scroll.clone()),
+                ScrollReveal {
+                    visible: true,
+                    ..Default::default()
+                },
+                self.theme,
+                cx.reduce_motion(),
+            ))
+    }
+}
+
 /// Create a fresh instance when the source changes, so an old selection or
 /// scroll offset can never be applied to a different value.
 #[derive(Clone)]
@@ -27,6 +63,7 @@ pub(crate) struct ReadOnlyText {
     text: SharedString,
     selection: Rc<Cell<Option<Selection>>>,
     pub(crate) scroll: ScrollHandle,
+    pub(crate) tip_scroll: ScrollHandle,
 }
 
 impl ReadOnlyText {
@@ -35,6 +72,7 @@ impl ReadOnlyText {
             text: text.into(),
             selection: Default::default(),
             scroll: Default::default(),
+            tip_scroll: Default::default(),
         }
     }
 
@@ -107,6 +145,62 @@ impl ReadOnlyText {
         t: Theme,
         cx: &mut Context<Workbench>,
     ) -> Stateful<Div> {
+        self.selectable(id, label, t, cx)
+            .absolute()
+            .inset_0()
+            .overflow_y_scroll()
+    }
+
+    /// Size the preview to the wrapped text and keep the original value for selection and copy.
+    pub(crate) fn preview(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        max_lines: usize,
+        t: Theme,
+        cx: &mut Context<Workbench>,
+    ) -> Stateful<Div> {
+        let text = self.text.clone();
+        let tip = self.tip_scroll.clone();
+        let wheel = tip.clone();
+        read_only_frame(t, self.focused())
+            .flex_none()
+            .id(id)
+            .hover_tip_view(move |_, cx| {
+                tip.set_offset(Point::default());
+                cx.new(|_| PreviewTip {
+                    text: text.clone(),
+                    theme: t,
+                    scroll: tip.clone(),
+                })
+                .into()
+            })
+            // The bubble disappears when the pointer leaves the preview.
+            // Scroll it from the preview if the full value exceeds the window.
+            .on_scroll(move |event, window, cx| {
+                let max = wheel.max_offset().y;
+                if max > px(0.) {
+                    let dy = event.delta.pixel_delta(px(Type::CAPTION.line)).y;
+                    let y = (wheel.offset().y + dy).clamp(-max, px(0.));
+                    wheel.set_offset(point(px(0.), y));
+                    window.refresh();
+                    cx.stop_propagation();
+                }
+            })
+            .child(
+                self.selectable("preview-text", label, t, cx)
+                    .line_clamp(max_lines)
+                    .text_ellipsis(),
+            )
+    }
+
+    fn selectable(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        t: Theme,
+        cx: &mut Context<Workbench>,
+    ) -> Stateful<Div> {
         let mut text = StyledText::new(self.text.clone());
         if let Some(range) = self
             .selection
@@ -124,11 +218,19 @@ impl ReadOnlyText {
             )]);
         }
         let layout = text.layout().clone();
+        let source_len = self.text.len();
         let hit = move |position: Point<Pixels>| {
             if position.y >= layout.bounds().bottom() {
-                return layout.len();
+                return source_len;
             }
-            layout.index_for_position(position).unwrap_or_else(|at| at)
+            let index = layout.index_for_position(position).unwrap_or_else(|at| at);
+            // The ellipsis represents the entire omitted suffix. Its UTF-8 end
+            // offset isn't necessarily a character boundary in the source.
+            if index == layout.len() {
+                source_len
+            } else {
+                index
+            }
         };
         let press = self.clone();
         let start = hit.clone();
@@ -175,9 +277,6 @@ impl ReadOnlyText {
             .aria_label(label)
             .aria_value(self.text.clone())
             .when(self.focused(), |d| d.aria_active_descendant())
-            .absolute()
-            .inset_0()
-            .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .p(px(space::MD))
             .font_family(mono())

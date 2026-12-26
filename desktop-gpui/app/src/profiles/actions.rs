@@ -1,6 +1,6 @@
 //! Connection Manager popovers, context menus, duplicate, and drag-to-group actions.
 use super::manager::{ConnectionEditor, UNGROUPED_KEY, duplicate_profile_name, profile_to_input};
-use crate::{dialogs::Dialog, popover::Popover, workbench::Workbench};
+use crate::{dialogs::Dialog, picker::ConnectionPicker, popover::Popover, workbench::Workbench};
 use gpui::Context;
 use qterm_core::domain::profile::{AuthPreference as Auth, ConnectionProfile};
 use qterm_protocol::sessions::ForgetHostKeyDto;
@@ -8,6 +8,17 @@ use qterm_runtime::account::profiles::{Edit, Group};
 use std::rc::Rc;
 
 impl Workbench {
+    pub(super) fn new_inline_profile(&mut self, group_id: Option<String>, cx: &mut Context<Self>) {
+        if let Some(dialog) = self.dialogs.last_mut()
+            && let Some(editor) = dialog.connection_editor.as_mut()
+        {
+            editor.reset_new(group_id);
+            dialog.error = None;
+            self.marked.abandon();
+            cx.notify();
+        }
+    }
+
     pub(crate) fn move_inline_profile_to_group(
         &mut self,
         profile_id: String,
@@ -234,65 +245,23 @@ impl Workbench {
     }
 
     pub(crate) fn pick_inline_jump(&mut self, row_index: usize, cx: &mut Context<Self>) {
-        let remote = self.env.remote.is_some();
-        let Some(candidates) = self
+        let Some(picker) = self
             .dialogs
             .last()
             .and_then(|d| d.connection_editor.as_ref())
-            .map(|ed| {
-                ed.jump_candidates_for(row_index, remote)
-                    .into_iter()
-                    .filter(|(_, check)| check.is_ok())
-                    .map(|(p, _)| {
-                        (
-                            p.id().clone(),
-                            format!(
-                                "{}  ·  {}@{}:{}",
-                                p.name(),
-                                p.username(),
-                                p.host(),
-                                p.port()
-                            ),
-                        )
-                    })
-                    .collect::<Vec<_>>()
+            .and_then(|editor| {
+                ConnectionPicker::for_jump(
+                    editor,
+                    row_index,
+                    self.env.remote.is_some(),
+                    &self.env.doc.recent_profile_ids,
+                )
             })
         else {
             return;
         };
-        let mut menu = Popover::new(self.last_pointer)
-            .title(format!("选择跃点 {}", row_index + 1))
-            .width(300.)
-            .item(
-                "computer",
-                "直接连接（不使用中间节点）",
-                move |v, _, cx| {
-                    if let Some(ed) = v
-                        .dialogs
-                        .last_mut()
-                        .and_then(|d| d.connection_editor.as_mut())
-                    {
-                        ed.jump_rows.truncate(row_index + 1);
-                        if let Some(slot) = ed.jump_rows.get_mut(row_index) {
-                            *slot = None;
-                        }
-                        cx.notify();
-                    }
-                },
-            );
-        for (pid, label) in candidates {
-            menu = menu.item("server", label, move |v, _, cx| {
-                if let Some(ed) = v
-                    .dialogs
-                    .last_mut()
-                    .and_then(|d| d.connection_editor.as_mut())
-                    && let Some(slot) = ed.jump_rows.get_mut(row_index)
-                {
-                    *slot = Some(pid);
-                    cx.notify();
-                }
-            });
-        }
+        let mut menu = Popover::new(self.last_pointer);
+        menu.picker = Some(picker);
         self.open_popover(menu, cx);
     }
 
@@ -303,14 +272,7 @@ impl Workbench {
         let menu = Popover::new(self.last_pointer)
             .width(180.)
             .item("plus", "在此分组新建连接", move |v, _, cx| {
-                if let Some(d) = v.dialogs.last_mut()
-                    && let Some(ed) = d.connection_editor.as_mut()
-                {
-                    ed.reset_new(Some(g_new));
-                    d.error = None;
-                }
-                v.marked.abandon();
-                cx.notify();
+                v.new_inline_profile(Some(g_new), cx)
             })
             .item("edit", "重命名分组", move |v, _, cx| {
                 v.group_form(Some(g_rename), cx)

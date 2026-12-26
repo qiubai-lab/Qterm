@@ -2,13 +2,13 @@ use super::env_menu::EnvMenu;
 use crate::{
     design::{Type, Typography, radius, size, space},
     dialogs::{Dialog, Field},
-    theme::mono,
+    theme::{Theme, mono},
     ui::{ButtonTone, HoverTipExt, action_button, feedback_slot, icon, status_badge},
     workbench::Workbench,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, MouseButton, Role, canvas, div, fill, prelude::*,
-    px, rgb, transparent_black,
+    AnyElement, Context, Div, FontWeight, IntoElement, MouseButton, Role, canvas, div, fill,
+    prelude::*, px, rgb, transparent_black,
 };
 use qterm_client::{Access, Client, Error};
 use std::sync::Arc;
@@ -18,6 +18,53 @@ use zeroize::Zeroizing;
 pub struct ServerLoginDialog {
     pub address_locked: bool,
     pub reveal_password: bool,
+}
+
+// Use the client's URL parser for both the warning and the login decision.
+fn uses_http(address: &str) -> bool {
+    qterm_client::endpoint(address, true).is_ok_and(|url| url.scheme() == "http")
+}
+
+fn login_client(address: &str) -> qterm_client::Result<Arc<Client>> {
+    Client::new(address, uses_http(address))
+}
+
+fn login_label(field: &Field, locked: bool, t: Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .h(px(Type::BODY.line))
+        .gap(px(space::XXS))
+        .typo(Type::LABEL)
+        .text_color(rgb(t.muted))
+        .when(!locked && field.required, |row| {
+            row.child(
+                div()
+                    .typo(Type::LABEL.weight(FontWeight::BOLD))
+                    .text_color(rgb(t.danger))
+                    .child("∗"),
+            )
+        })
+        .child(field.label.clone())
+        .when(!field.secret && uses_http(field.value()), |row| {
+            row.child(
+                status_badge("不安全", None, t.danger, t.danger_bg, t.danger)
+                    .ml(px(space::XS))
+                    .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                    .id("server-login-http-warning")
+                    .role(Role::Label)
+                    .aria_label("不安全，HTTP 连接未加密"),
+            )
+        })
+        .when(locked, |row| {
+            row.child(div().flex_1()).child(
+                div()
+                    .typo(Type::MICRO)
+                    .text_color(rgb(t.dim))
+                    .child("已锁定"),
+            )
+        })
 }
 
 impl Workbench {
@@ -101,27 +148,7 @@ impl Workbench {
                 .primary_action("connect", "登录", |v, f, _, cx| {
                     let address = f[0].take();
                     let password = Zeroizing::new(f[1].take());
-                    match qterm_client::endpoint(&address, false) {
-                        Ok(_) => v.initialize_server(address, password, false, cx),
-                        Err(Error::Unencrypted) => v.show(
-                            Dialog::new("连接未加密的服务器？")
-                                .subtitle(address.clone())
-                                .description(
-                                    "HTTP 将明文传送密码和会话凭证。仅在已确认安全的网络使用。",
-                                )
-                                .footer()
-                                .action("close", "取消", |_, _, _, _| {})
-                                .danger_filled_action(
-                                    "connect",
-                                    "继续使用 HTTP",
-                                    move |v, _, _, cx| {
-                                        v.initialize_server(address, password, true, cx)
-                                    },
-                                ),
-                            cx,
-                        ),
-                        Err(e) => v.message(e.to_string(), cx),
-                    }
+                    v.initialize_server(address, password, cx);
                 }),
             cx,
         )
@@ -135,12 +162,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let addr_value = d
-            .fields
-            .first()
-            .map(|f| f.value().to_owned())
-            .unwrap_or_default();
-        let is_https = addr_value.trim().starts_with("https://");
 
         let header = div()
             .flex()
@@ -214,39 +235,13 @@ impl Workbench {
             );
 
         let address_block: AnyElement = if login.address_locked {
-            let (proto_label, proto_fg, proto_bg, proto_border, proto_icon) = if is_https {
-                (
-                    "HTTPS",
-                    t.accent,
-                    t.accent_bg,
-                    t.group_heading_border(),
-                    "lock",
-                )
-            } else {
-                ("HTTP", t.warning, t.warning_bg, t.warning, "unlock")
-            };
+            let address = &d.fields[0];
+            let is_https = address.value().starts_with("https://");
             div()
                 .flex()
                 .flex_col()
                 .gap(px(space::XS))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .typo(Type::LABEL)
-                                .text_color(rgb(t.muted))
-                                .child("服务器地址"),
-                        )
-                        .child(
-                            div()
-                                .typo(Type::MICRO)
-                                .text_color(rgb(t.dim))
-                                .child("已锁定"),
-                        ),
-                )
+                .child(login_label(address, true, t))
                 .child(
                     div()
                         .h(px(34.))
@@ -258,7 +253,11 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .gap(px(space::MD))
-                        .child(icon(proto_icon, size::ICON_XS, proto_fg))
+                        .child(icon(
+                            if is_https { "lock" } else { "unlock" },
+                            size::ICON_XS,
+                            if is_https { t.accent } else { t.muted },
+                        ))
                         .child(
                             div()
                                 .flex_1()
@@ -267,15 +266,17 @@ impl Workbench {
                                 .font_family(mono())
                                 .typo(Type::BODY)
                                 .text_color(rgb(t.text_strong))
-                                .child(addr_value),
+                                .child(address.value().to_owned()),
                         )
-                        .child(status_badge(
-                            proto_label,
-                            None,
-                            proto_fg,
-                            proto_bg,
-                            proto_border,
-                        )),
+                        .when(is_https, |row| {
+                            row.child(status_badge(
+                                "HTTPS",
+                                None,
+                                t.accent,
+                                t.accent_bg,
+                                t.group_heading_border(),
+                            ))
+                        }),
                 )
                 .into_any_element()
         } else {
@@ -568,21 +569,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(space::XS))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::XXS))
-                    .typo(Type::LABEL)
-                    .text_color(rgb(t.muted))
-                    .child(
-                        div()
-                            .typo(Type::LABEL.weight(FontWeight::BOLD))
-                            .text_color(rgb(t.danger))
-                            .child("∗"),
-                    )
-                    .child(field.label.clone()),
-            )
+            .child(login_label(field, false, t))
             .child(
                 div()
                     .id(("server-login-field", index))
@@ -639,14 +626,13 @@ impl Workbench {
         &mut self,
         address: String,
         password: Zeroizing<String>,
-        cleartext_confirmed: bool,
         cx: &mut Context<Self>,
     ) {
         // Reading the OS trust store may block. The ordinary IO guard also
         // drops the temporary secret if this environment locks or switches.
         self.io(
             cx,
-            move |_| Client::new(&address, cleartext_confirmed).map_err(|e| e.to_string()),
+            move |_| login_client(&address).map_err(|e| e.to_string()),
             move |view, client, cx| view.admission(client, Some(password), cx),
         );
     }
@@ -872,5 +858,45 @@ impl Workbench {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, login_client, uses_http};
+
+    #[test]
+    fn login_accepts_http_with_an_inline_warning_only_for_http() {
+        for address in [
+            "http://dev.test:1425",
+            " HTTP://DEV.TEST:1425/ ",
+            "http://[::1]",
+        ] {
+            assert!(uses_http(address));
+            assert!(
+                login_client(address)
+                    .unwrap()
+                    .origin()
+                    .starts_with("http://")
+            );
+        }
+        assert!(!uses_http("https://dev.test"));
+        assert_eq!(
+            login_client("https://dev.test").unwrap().origin(),
+            "https://dev.test"
+        );
+    }
+
+    #[test]
+    fn login_still_rejects_invalid_origins() {
+        for address in [
+            "",
+            "ftp://dev.test",
+            "http://user@dev.test",
+            "http://dev.test/path",
+        ] {
+            assert!(!uses_http(address));
+            assert!(matches!(login_client(address), Err(Error::InvalidEndpoint)));
+        }
     }
 }

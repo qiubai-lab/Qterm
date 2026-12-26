@@ -90,10 +90,6 @@ impl ServerManager {
             (i, false) => i + 1,
         };
     }
-
-    pub fn is_insecure_http(endpoint: &str) -> bool {
-        endpoint.trim().to_ascii_lowercase().starts_with("http://")
-    }
 }
 
 #[cfg(test)]
@@ -129,11 +125,11 @@ mod tests {
         let mut mgr = ServerManager::open(sample_entries(), false, None);
         assert_eq!(mgr.selected, Some(0));
         assert_eq!(mgr.name_field.value(), "开发服务器");
-        assert!(!ServerManager::is_insecure_http(mgr.endpoint_field.value()));
+        assert_eq!(mgr.endpoint_field.value(), "https://dev.example.com");
 
         mgr.select(Some(1));
         assert_eq!(mgr.selected, Some(1));
-        assert!(ServerManager::is_insecure_http(mgr.endpoint_field.value()));
+        assert_eq!(mgr.endpoint_field.value(), "http://10.0.0.5:8080");
         assert_eq!(mgr.stage_dir, 1.0);
 
         mgr.select(None);

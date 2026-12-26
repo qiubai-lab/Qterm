@@ -1,7 +1,7 @@
 //! Exercise overlapping transitions without touching a real profile or changing
 //! system accessibility preferences.
 use super::{AppTheme, Workbench, tui};
-use crate::{dialogs::Dialog, popover::Popover};
+use crate::{design::size, dialogs::Dialog, popover::Popover};
 use anyhow::{Context, Result, ensure};
 use gpui::{
     AnyWindowHandle, AsyncApp, Keystroke, MouseMoveEvent, PlatformInput, WeakEntity, point, px,
@@ -25,6 +25,17 @@ pub(super) async fn exercise(
             w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
         })
     };
+    let hover = |position, cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position,
+                    ..Default::default()
+                }),
+                cx,
+            )
+        })
+    };
     let grid = |cx: &mut AsyncApp| view.update(cx, |v, _| v.env.pane()?.grid.map(|g| g.bounds));
     let baseline = grid(cx)?.context("missing terminal bounds")?;
     wait(cx, 450).await;
@@ -34,24 +45,39 @@ pub(super) async fn exercise(
         baseline.left() + px(127.),
         baseline.center().x,
     ] {
-        handle.update(cx, |_, w, cx| {
-            w.dispatch_event(
-                PlatformInput::MouseMove(MouseMoveEvent {
-                    position: point(x, baseline.top() - px(20.)),
-                    ..Default::default()
-                }),
-                cx,
-            );
-        })?;
+        hover(point(x, baseline.top() - px(20.)), cx)?;
         wait(cx, 180).await;
     }
+    let menu_at = point(baseline.center().x, baseline.top());
+    let selected = |label: &str, cx: &mut AsyncApp| {
+        view.update(cx, |v, _| {
+            v.popover
+                .as_ref()
+                .and_then(|menu| menu.items.get(menu.selected))
+                .is_some_and(|item| item.label == label)
+        })
+    };
     for theme in [AppTheme::Dark, AppTheme::Light, AppTheme::Cyberpunk] {
+        hover(menu_at, cx)?;
         view.update(cx, |v, cx| {
             cx.set_reduce_motion(false);
             v.env.settings.appearance.theme = theme;
-            v.toggle_search(cx);
+            v.context_menu(cx);
         })?;
         wait(cx, 230).await;
+        ensure!(selected("粘贴", cx)?, "unexpected default menu item");
+        let second_row = size::MENU_HEADER + size::MENU_PADDING + 1.5 * size::MENU_ROW;
+        hover(menu_at + point(px(size::MENU_ROW), px(second_row)), cx)?;
+        wait(cx, 230).await;
+        ensure!(selected("全选", cx)?, "hover did not move menu selection");
+        key("down", cx)?;
+        ensure!(selected("查找", cx)?, "keyboard ignored hovered item");
+        key("enter", cx)?;
+        wait(cx, 230).await;
+        ensure!(
+            view.update(cx, |v, _| v.search_query().is_some())?,
+            "Enter did not activate Find"
+        );
         key("escape", cx)?;
         wait(cx, 45).await;
         view.update(cx, |v, cx| v.toggle_search(cx))?;

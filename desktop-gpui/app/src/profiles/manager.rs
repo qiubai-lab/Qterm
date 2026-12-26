@@ -185,6 +185,7 @@ impl ConnectionEditor {
     pub fn reset_new(&mut self, group_id: Option<String>) {
         self.switch_profile(None);
         self.tab = EditorTab::Basic;
+        self.detail_scroll.set_offset(Default::default());
         self.fields = blank_fields();
         self.active_field = Some(0);
         self.group_id = group_id;
@@ -531,6 +532,31 @@ mod tests {
         editor.reset_new(None);
         assert_eq!(editor.profile_entry.as_ref().unwrap().0, -1.);
         assert!(editor.editing_id.is_none());
+    }
+
+    #[test]
+    fn new_connection_presets_the_requested_group_without_expanding_it() {
+        let mut editor = ConnectionEditor::open_new(Rc::new(Directory {
+            profiles: vec![],
+            groups: vec![Group {
+                id: "lab".into(),
+                name: "实验室".into(),
+            }],
+            credentials: None,
+        }));
+        editor.fields[0].insert("旧草稿");
+        editor.select_tab(EditorTab::Jump);
+        editor.reset_new(Some("lab".into()));
+        assert_eq!(editor.tab, EditorTab::Basic);
+        assert_eq!(editor.active_field, Some(0));
+        assert!(editor.fields[0].value().is_empty());
+        assert_eq!(editor.group_name(), "实验室");
+        assert_eq!(editor.to_input().group_id.as_deref(), Some("lab"));
+        assert!(editor.collapsed.contains("lab"));
+
+        editor.reset_new(None);
+        assert_eq!(editor.group_name(), "未分组");
+        assert_eq!(editor.to_input().group_id, None);
     }
 
     #[test]
