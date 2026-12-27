@@ -15,6 +15,8 @@ pub struct CatalogChanges {
     pub profiles: u64,
     pub settings: u64,
     pub sessions: u64,
+    pub credentials: u64,
+    pub network: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

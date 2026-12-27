@@ -58,7 +58,7 @@ impl Config {
     }
 }
 
-fn public_origin(origin: &str, allow_http: bool) -> Result<url::Url, String> {
+pub(crate) fn public_origin(origin: &str, allow_http: bool) -> Result<url::Url, String> {
     let url = url::Url::parse(origin).map_err(|_| "Invalid QTERM_PUBLIC_ORIGIN")?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(url.scheme() == "https" || url.scheme() == "http" && (loopback || allow_http))

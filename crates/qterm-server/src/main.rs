@@ -6,6 +6,7 @@ mod access_transport;
 mod auth;
 mod catalog;
 mod config;
+mod configuration_sync;
 mod connection;
 mod credential_management;
 mod data_access;

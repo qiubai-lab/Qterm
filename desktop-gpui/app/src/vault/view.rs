@@ -575,7 +575,7 @@ impl Workbench {
                         t,
                         false,
                     )
-                    .on_click(cx.listener(|v, _, _, cx| v.setup_password(None, None, cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.setup_password(None, cx))),
                 );
             }
         }

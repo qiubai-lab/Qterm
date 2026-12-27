@@ -84,8 +84,11 @@ pub async fn detach(state: &ServerState, owner: &str, transport: &str) {
     let _gate = state.vault_gate.lock().await;
     // A broken vault must never leave a disconnected workspace accessible.
     let locked = requires_lock(state).unwrap_or(true);
-    if state.auth.access.detach(owner, transport, locked) && locked {
-        seal(state);
+    if state.auth.access.detach(owner, transport, locked) {
+        state.sync_grant.lock().unwrap().take();
+        if locked {
+            seal(state);
+        }
     }
 }
 

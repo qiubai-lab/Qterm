@@ -2,7 +2,7 @@
 use super::admission::{ServerLoginDialog, login_client};
 use crate::{
     design::{Type, Typography, radius, size, space},
-    dialogs::Dialog,
+    dialogs::{Dialog, Submission},
     settings::controls::spring_switch,
     workbench::Workbench,
 };
@@ -129,7 +129,7 @@ impl Workbench {
                 if let Some((client, key)) = credential
                     && v.device_unlocked()
                 {
-                    v.admit_server(client, Attempt::Device(key), None, cx);
+                    v.admit_server(client, Attempt::Device(key), None, None, cx);
                 } else {
                     v.login_form(origin, cx);
                 }
@@ -142,10 +142,11 @@ impl Workbench {
         address: String,
         password: Zeroizing<String>,
         remember: bool,
+        submission: Submission,
         cx: &mut Context<Self>,
     ) {
         // Initializing the OS trust store can block the UI thread.
-        self.io(
+        self.io_result(
             cx,
             move |_| {
                 let client = login_client(&address).map_err(|e| e.to_string())?;
@@ -155,8 +156,18 @@ impl Workbench {
                     .map_err(|e| e.to_string())?;
                 Ok((client, key))
             },
-            move |v, (client, key), cx| {
-                v.admit_server(client, Attempt::Password(password), key, cx);
+            move |v, result, cx| match result {
+                Ok((client, key)) if submission.is_current(v) => {
+                    v.admit_server(
+                        client,
+                        Attempt::Password(password),
+                        key,
+                        Some(submission),
+                        cx,
+                    );
+                }
+                Ok(_) => submission.close(v, cx),
+                Err(error) => submission.fail(v, error, cx),
             },
         );
     }
@@ -171,6 +182,7 @@ impl Workbench {
             client,
             password.map_or(Attempt::Takeover, Attempt::Password),
             None,
+            None,
             cx,
         );
     }
@@ -180,6 +192,7 @@ impl Workbench {
         client: Arc<Client>,
         attempt: Attempt,
         enrollment: Option<DeviceKey>,
+        submission: Option<Submission>,
         cx: &mut Context<Self>,
     ) {
         if std::iter::once(&self.env).chain(&self.parked).any(|e| {
@@ -191,12 +204,18 @@ impl Workbench {
                     )
             })
         }) {
-            self.message("此服务已连接，请从服务环境切换", cx);
+            let error = "此服务已连接，请从服务环境切换";
+            if let Some(submission) = submission {
+                submission.fail(self, error, cx);
+            } else {
+                self.message(error, cx);
+            }
             return;
         }
         let connecting = client.clone();
         let epoch = self.access_epoch;
         let returning = matches!(attempt, Attempt::Device(_));
+        let takeover = matches!(attempt, Attempt::Takeover);
         let store = self.device_store.clone();
         let task = self.host.handle.spawn(async move {
             let result = match attempt {
@@ -229,18 +248,36 @@ impl Workbench {
             }
             (result, enrollment, warning)
         });
-        self.message("正在验证服务器与登录权限…", cx);
+        if submission.is_none() {
+            self.message("正在验证服务器与登录权限…", cx);
+        }
         cx.spawn(async move |view, cx| {
             let (outcome, enrollment, warning) =
                 task.await.unwrap_or((Err(Error::Disconnected), None, None));
             let _ = view.update(cx, |v, cx| {
-                if epoch != v.access_epoch || (returning && !v.device_unlocked()) {
+                if epoch != v.access_epoch
+                    || (returning && !v.device_unlocked())
+                    || submission.is_some_and(|s| !s.is_current(v))
+                {
+                    if let Some(submission) = submission {
+                        submission.close(v, cx);
+                    }
                     client.disconnect();
                     return;
+                }
+                if let Some(submission) = submission {
+                    match &outcome {
+                        Err(error) if !takeover => {
+                            return submission.fail(v, error.to_string(), cx);
+                        }
+                        Ok(Access::Ready | Access::Locked) => {} // Switching clears the overlays.
+                        _ => submission.close(v, cx),
+                    }
                 }
                 match outcome {
                     Ok(Access::Occupied) => {
                         let origin = client.origin();
+                        let enrollment = std::cell::Cell::new(enrollment);
                         v.show(
                             Dialog::new("已有客户端在线")
                                 .subtitle(origin.clone())
@@ -249,9 +286,20 @@ impl Workbench {
                                 ))
                                 .footer()
                                 .action("close", "取消", |_, _, _, _| {})
-                                .primary_action("connect", "确认接管", move |v, _, _, cx| {
-                                    v.admit_server(client, Attempt::Takeover, enrollment, cx)
-                                }),
+                                .submit_action(
+                                    "connect",
+                                    "确认接管",
+                                    "接管中",
+                                    move |v, _, submission, cx| {
+                                        v.admit_server(
+                                            client.clone(),
+                                            Attempt::Takeover,
+                                            enrollment.take(),
+                                            Some(submission),
+                                            cx,
+                                        )
+                                    },
+                                ),
                             cx,
                         )
                     }

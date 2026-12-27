@@ -1,3 +1,4 @@
+//! Shared snapshot, journal and recovery for directory merges and sync.
 use crate::domain::configuration_merge::MergeResult;
 use atomic_write_file::AtomicWriteFile;
 use std::{
@@ -6,7 +7,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const FILES: [&str; 3] = ["connections.json", "network-forwards.json", "secrets.vault"];
+pub const FILES: [&str; 4] = [
+    "connections.json",
+    "network-forwards.json",
+    "secrets.vault",
+    "config-sync.json",
+];
 pub type Snapshot = Vec<Option<Vec<u8>>>;
 
 pub fn data_directory(root: &Path) -> MergeResult<PathBuf> {
@@ -22,9 +28,17 @@ pub fn data_directory(root: &Path) -> MergeResult<PathBuf> {
 }
 
 pub fn snapshot(data: &Path) -> MergeResult<Snapshot> {
+    read_snapshot(data, 3)
+}
+
+pub fn sync_snapshot(data: &Path) -> MergeResult<Snapshot> {
+    read_snapshot(data, FILES.len())
+}
+fn read_snapshot(data: &Path, count: usize) -> MergeResult<Snapshot> {
     let data = data.canonicalize().map_err(|_| "无法读取数据目录")?;
     FILES
         .iter()
+        .take(count)
         .enumerate()
         .map(|(i, name)| {
             let path = data.join(name);
@@ -62,7 +76,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> MergeResult<()> {
     file.commit().map_err(|_| "无法提交配置文件")
 }
 
-pub fn copy_snapshot(data: &Path, values: &Snapshot) -> MergeResult<()> {
+pub fn copy_snapshot(data: &Path, values: &[Option<Vec<u8>>]) -> MergeResult<()> {
     for (name, bytes) in FILES.iter().zip(values) {
         if let Some(bytes) = bytes {
             write(&data.join(name), bytes)?;
@@ -99,7 +113,7 @@ pub fn recover(data: &Path) -> MergeResult<()> {
         return Err("合并恢复记录超过大小上限");
     }
     let old: Snapshot = serde_json::from_slice(&bytes).map_err(|_| "合并恢复记录损坏")?;
-    if old.len() != FILES.len() {
+    if old.len() != 3 && old.len() != FILES.len() {
         return Err("合并恢复记录无效");
     }
     restore(data, &old)?;
@@ -129,8 +143,12 @@ pub(super) fn commit_with(
         return Err("存在未恢复的合并，请重启 Qterm");
     }
     let bytes = serde_json::to_vec(old).map_err(|_| "无法生成合并备份")?;
-    let backup = data.join(format!(".merge-backup-{}.json", uuid::Uuid::new_v4()));
-    write(&backup, &bytes)?;
+    // Keep the user-requested directory merge backup. Routine sync needs
+    // only a rollback journal, not a permanent vault copy on every click.
+    if old.len() == 3 {
+        let backup = data.join(format!(".merge-backup-{}.json", uuid::Uuid::new_v4()));
+        write(&backup, &bytes)?;
+    }
     write(&journal, &bytes)?;
     if let Err(error) = apply() {
         recover(data)?;

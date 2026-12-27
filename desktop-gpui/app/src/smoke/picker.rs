@@ -22,7 +22,7 @@ async fn open_setup(view: &View, cx: &mut AsyncApp) -> Result<()> {
                 .and_then(|d| d.credential_manager.as_ref())
                 .is_some_and(|m| m.mode == crate::vault::editor::VaultMode::Uninitialized);
             if ready {
-                v.setup_password(None, None, cx);
+                v.setup_password(None, cx);
             }
             ready
         })? {
@@ -40,7 +40,8 @@ async fn fields(view: &View, cx: &mut AsyncApp, expected: &str) -> Result<()> {
         if view.update(cx, |v, _| {
             v.dialogs.len() == 2
                 && v.dialogs.last().is_some_and(|form| {
-                    form.fields.len() == 2
+                    !form.is_submitting()
+                        && form.fields.len() == 2
                         && form.title == "初始化密码保险库"
                         && form
                             .fields

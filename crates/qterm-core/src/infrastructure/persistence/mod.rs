@@ -13,5 +13,7 @@ pub mod json_notification_settings_repository;
 
 pub mod configuration_gate;
 pub mod configuration_merge;
+pub mod configuration_sync;
+mod configuration_transaction;
 pub mod directory_lease;
 pub mod recovery_file;

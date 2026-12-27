@@ -97,13 +97,15 @@ pub async fn serve(
     }
     let notify = if request.method() != axum::http::Method::GET {
         match path.split('/').nth(1) {
-            Some("profiles" | "groups") => Some(true),
+            Some("profiles" | "groups" | "credentials" | "network") => Some(true),
             Some("settings") => Some(false),
             _ => None,
         }
     } else {
         None
     };
+    let credential_change = path.starts_with("/credentials");
+    let network_change = path.starts_with("/network/rules");
     let permit = Permit::new(&state, &owner)?;
     // Stop receiving upload bodies too. Already accepted mutations are never replayed.
     let (parts, body) = request.into_parts();
@@ -115,7 +117,11 @@ pub async fn serve(
         && let Some(profiles) = notify
     {
         state.catalog_changes.send_modify(|changes| {
-            if profiles {
+            if credential_change {
+                changes.credentials += 1
+            } else if network_change {
+                changes.network += 1
+            } else if profiles {
                 changes.profiles += 1
             } else {
                 changes.settings += 1

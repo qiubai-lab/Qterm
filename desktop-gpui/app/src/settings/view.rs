@@ -36,6 +36,7 @@ impl Workbench {
         &self,
         d: &Dialog,
         ed: &SettingsEditor,
+        viewport: Size<Pixels>,
         a11y: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -140,7 +141,7 @@ impl Workbench {
                 );
 
         let sidebar = self.settings_sidebar(ed, cx);
-        let detail = self.settings_detail_panel(ed, a11y, cx);
+        let detail = self.settings_detail_panel(ed, viewport, a11y, cx);
 
         let panel = div()
             .id("dialog")
@@ -363,6 +364,7 @@ impl Workbench {
     fn settings_detail_panel(
         &self,
         ed: &SettingsEditor,
+        viewport: Size<Pixels>,
         a11y: bool,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -375,7 +377,9 @@ impl Workbench {
                 let a11y = a11y && active;
                 let (_, _, _, title, subtitle) = tab.meta();
                 let content = match tab {
-                    SettingsTab::General => self.settings_general_stage(ed, a11y, cx),
+                    SettingsTab::General => {
+                        return self.settings_general_stage(ed, viewport, a11y, cx);
+                    }
                     SettingsTab::Appearance => self.settings_appearance_stage(ed, cx),
                     SettingsTab::Typography => self.settings_typography_stage(ed, a11y, cx),
                     SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),

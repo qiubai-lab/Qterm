@@ -18,6 +18,15 @@ fn desktop() -> PathBuf {
 #[tokio::test]
 #[ignore = "requires a display and a compiled qterm-server"]
 async fn real_window_locks_resumes_restarts_and_preserves_local_terminal() {
+    window_with_vault("server").await;
+}
+
+#[tokio::test]
+#[ignore = "requires a display and a compiled qterm-server"]
+async fn real_window_sync_requires_three_passwords_and_applies_preview() {
+    window_with_vault("sync").await;
+}
+async fn window_with_vault(scene: &str) {
     let fixture = support::Fixture::start().await;
     let client = fixture.login().await;
     let recovery = client.post("/vault/recovery", json!(null)).await.unwrap();
@@ -34,11 +43,17 @@ async fn real_window_locks_resumes_restarts_and_preserves_local_terminal() {
         )
         .await
         .unwrap();
+    if scene == "sync" {
+        client
+            .post("/groups", json!({"name":"smoke group"}))
+            .await
+            .unwrap();
+    }
     client.logout().await.unwrap();
     let mut app = Command::new(desktop())
         .arg("--smoke")
         .current_dir(fixture.tmp.path())
-        .env("QTERM_SMOKE_SCENE", "server")
+        .env("QTERM_SMOKE_SCENE", scene)
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
@@ -51,6 +66,9 @@ async fn real_window_locks_resumes_restarts_and_preserves_local_terminal() {
     )
     .unwrap();
     assert!(app.wait().unwrap().success());
+    if scene == "sync" {
+        return;
+    }
     let client = fixture.client();
     if client.login(fixture.password.clone()).await.unwrap() == qterm_client::Access::Locked {
         client

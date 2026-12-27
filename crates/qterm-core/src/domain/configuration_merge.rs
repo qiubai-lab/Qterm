@@ -6,7 +6,8 @@ use crate::domain::{
 
 pub type MergeResult<T> = Result<T, &'static str>;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct MergeOptions {
     pub connections: bool,
     pub network: bool,

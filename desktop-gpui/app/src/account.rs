@@ -30,7 +30,7 @@ impl Workbench {
         };
         let scope = match account.scope() {
             Ok(scope) => scope,
-            Err(e) => return self.message(e, cx),
+            Err(e) => return done(self, Err(e), cx),
         };
         let future = job(account);
         let task = self.host.handle.spawn(async move {

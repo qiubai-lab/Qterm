@@ -110,6 +110,7 @@ impl EntityInputHandler for Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.popover.as_ref().is_some_and(|p| p.picker.is_none())
+            || self.dialogs.last().is_some_and(|d| d.is_submitting())
             || (self.env.locked && self.dialogs.is_empty() && !self.lock_screen_accepts_password())
         {
             return;

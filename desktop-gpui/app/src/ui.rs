@@ -6,7 +6,7 @@ mod read_only_text;
 pub(crate) use read_only_text::{ReadOnlyText, read_only_frame};
 pub mod transition;
 use crate::{
-    design::{Type, Typography, opacity, radius, size, space},
+    design::{Type, Typography, motion, opacity, radius, size, space},
     theme::Theme,
 };
 use gpui::{prelude::*, *};
@@ -344,6 +344,45 @@ pub fn action_button(
         .active(|s| s.opacity(opacity::PRESSED))
         .when(!name.is_empty(), |d| d.child(icon(name, size::ICON_SM, fg)))
         .child(label)
+}
+
+/// Keep the original icon and label in flow so the button still sizes to them.
+/// The status only paints over the primary button's interior.
+pub fn primary_progress(
+    button: Stateful<Div>,
+    status: &'static str,
+    t: Theme,
+    cx: &App,
+) -> Stateful<Div> {
+    let reduced = cx.reduce_motion();
+    let spinner = svg()
+        .path("spinner.svg")
+        .size(px(size::ICON_SM))
+        .flex_shrink_0()
+        .text_color(rgb(t.primary_action_contrast))
+        .when(!reduced, |svg| {
+            svg.with_timed_transformation(TimedTransformation::rotation(
+                motion::duration(motion::SPINNER, reduced),
+                Transformation::default(),
+            ))
+        });
+    button
+        .relative()
+        .aria_label(status)
+        .cursor(CursorStyle::Arrow)
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(radius::MD))
+                .bg(rgb(t.primary_action))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(space::XS))
+                .child(spinner)
+                .child(status),
+        )
 }
 
 pub fn tool(

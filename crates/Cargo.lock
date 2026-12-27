@@ -3285,6 +3285,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "sha2",
  "ssh2-config-rs",
  "tempfile",
  "tokio",

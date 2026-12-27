@@ -35,7 +35,7 @@ fn current(state: &ServerState, owner: &str) -> Result<()> {
         Err(ApiError::unauthorized())
     }
 }
-fn editable(state: &ServerState, id: &str) -> Result<()> {
+pub(crate) fn editable(state: &ServerState, id: &str) -> Result<()> {
     if state
         .network_running
         .lock()

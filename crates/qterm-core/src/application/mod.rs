@@ -18,6 +18,7 @@ pub mod workspace_service;
 pub mod notification_service;
 
 pub mod configuration_merge;
+pub mod configuration_sync;
 pub mod session_route;
 #[cfg(test)]
 mod session_route_tests;

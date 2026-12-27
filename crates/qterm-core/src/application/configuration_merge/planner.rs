@@ -244,7 +244,7 @@ fn same_name(candidate: &str, source: &str) -> bool {
         && prefix == source.chars().take(80 - suffix_length).collect::<String>()
 }
 
-fn listener(kind: &crate::domain::network::ForwardRuleKind) -> (bool, &str, u16) {
+pub(crate) fn listener(kind: &crate::domain::network::ForwardRuleKind) -> (bool, &str, u16) {
     use crate::domain::network::ForwardRuleKind::*;
     match kind {
         Local {

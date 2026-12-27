@@ -28,6 +28,7 @@ pub struct Remote {
     pub access: Access,
     pub inventory: HashMap<String, Retained>,
     pub revision: u64,
+    pub loading: bool,
     pub error: Option<String>,
 }
 impl Environment {
@@ -240,6 +241,7 @@ impl Workbench {
                 access,
                 inventory: HashMap::new(),
                 revision: 0,
+                loading: false,
                 error: None,
             }),
         });
@@ -268,6 +270,7 @@ impl Workbench {
             return;
         };
         server.access = next;
+        server.loading = false;
         server.revision = server.revision.wrapping_add(1);
         env.locked = true;
         // Dropping viewers pauses data. Never DELETE on access loss.

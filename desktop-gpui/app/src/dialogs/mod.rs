@@ -3,6 +3,7 @@ pub(crate) mod field_line;
 mod guide;
 mod navigation;
 mod server_color;
+mod submission;
 mod terminal_link;
 mod unsaved;
 mod view;
@@ -10,6 +11,8 @@ use crate::{ui::ButtonTone, workbench::Workbench};
 pub use field::Field;
 use gpui::{Context, KeyDownEvent, Window};
 use std::time::Instant;
+use submission::ChoiceAction;
+pub(crate) use submission::Submission;
 
 pub(super) type Callback =
     Box<dyn FnOnce(&mut Workbench, &mut [Field], &mut Window, &mut Context<Workbench>)>;
@@ -18,13 +21,14 @@ pub struct Choice {
     pub(super) label: String,
     pub(super) icon: &'static str,
     pub(super) tone: ButtonTone,
-    run: Option<Callback>,
+    run: Option<ChoiceAction>,
 }
 
 pub struct Dialog {
     pub(crate) layer_id: u64,
     transition: crate::ui::transition::Transition,
     scroll: gpui::ScrollHandle,
+    pub(crate) button_bounds: Option<gpui::ScrollHandle>,
     pub title: String,
     pub(super) subtitle: Option<String>,
     pub(super) status_pill: Option<(String, bool)>,
@@ -36,6 +40,7 @@ pub struct Dialog {
     pub(super) footer_mode: bool,
     pub fields: Vec<Field>,
     choices: Vec<Choice>,
+    pending: Option<(usize, &'static str)>,
     pub selected: usize,
     cancel: Option<Callback>,
     pub error: Option<String>,
@@ -51,6 +56,7 @@ pub struct Dialog {
     pub env_menu: Option<crate::servers::env_menu::EnvMenu>,
     pub server_login_dialog: Option<crate::servers::admission::ServerLoginDialog>,
     pub settings_editor: Option<crate::settings::editor::SettingsEditor>,
+    pub sync_wizard: Option<Box<crate::settings::sync::Wizard>>,
     pub merge_wizard: Option<crate::settings::merge::MergeWizard>,
     pub git_repo_dialog: Option<crate::panels::git::menus::GitRepoDialog>,
     pub git_preview_dialog: Option<crate::panels::git::preview::GitPreviewDialog>,
@@ -78,6 +84,7 @@ impl Dialog {
             footer_mode: false,
             fields: Vec::new(),
             choices: Vec::new(),
+            pending: None,
             selected: 0,
             cancel: None,
             error: None,
@@ -94,6 +101,7 @@ impl Dialog {
             server_login_dialog: None,
             settings_editor: None,
             merge_wizard: None,
+            sync_wizard: None,
             git_repo_dialog: None,
             git_preview_dialog: None,
             workspace_origin_dialog: None,
@@ -103,6 +111,7 @@ impl Dialog {
             about_dialog: false,
             guide: None,
             scroll: Default::default(),
+            button_bounds: None,
         }
     }
     pub fn wide(mut self) -> Self {
@@ -252,7 +261,7 @@ impl Dialog {
             label: label.into(),
             icon,
             tone,
-            run: Some(Box::new(run)),
+            run: Some(ChoiceAction::Close(Box::new(run))),
         });
         self
     }
@@ -264,6 +273,9 @@ impl Dialog {
         self
     }
     pub fn current_field(&mut self) -> Option<&mut Field> {
+        if self.is_submitting() {
+            return None;
+        }
         if let Some(ed) = self.connection_editor.as_mut() {
             return ed.current_field_mut();
         }
@@ -354,6 +366,9 @@ impl Workbench {
             mgr.secret_field = mgr.secret_field.presentation();
             mgr.passphrase_field = mgr.passphrase_field.presentation();
         }
+        if let Some(w) = &mut dialog.sync_wizard {
+            w.cancel();
+        }
         if let Some(wizard) = &mut dialog.merge_wizard {
             wizard.password_field = wizard.password_field.presentation();
             wizard.verified_password = None;
@@ -384,12 +399,26 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(d) = self.dialogs.last()
-            && d.invalid_server_color()
+        let Some(d) = self.dialogs.last_mut() else {
+            return;
+        };
+        if d.is_submitting() {
+            return;
+        }
+        if d.invalid_server_color()
             && selected
                 .and_then(|i| d.choices.get(i))
                 .is_some_and(|c| c.tone == ButtonTone::Primary)
         {
+            return;
+        }
+        if let Some((submission, run, mut fields)) = selected.and_then(|i| d.start_submission(i)) {
+            self.marked.abandon();
+            self.cancel_pointer();
+            self.last_input = Instant::now();
+            window.focus(&self.focus, cx);
+            cx.notify();
+            run(self, &mut fields, submission, cx);
             return;
         }
         let Some(mut d) = self.retire_dialog(cx) else {
@@ -399,7 +428,10 @@ impl Workbench {
             Some(index) => d
                 .choices
                 .get_mut(index)
-                .and_then(|choice| choice.run.take()),
+                .and_then(|choice| match choice.run.take()? {
+                    ChoiceAction::Close(run) => Some(run),
+                    ChoiceAction::Submit(..) => unreachable!(),
+                }),
             None => d.cancel.take(),
         };
         // Register the exit before the callback, which may lock or switch environments.
@@ -437,6 +469,9 @@ impl Workbench {
         let Some(dialog) = self.dialogs.last_mut() else {
             return false;
         };
+        if dialog.is_submitting() {
+            return true;
+        }
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         if (m.platform || m.control)
@@ -808,6 +843,33 @@ impl Workbench {
                         return false;
                     }
                     ed.validation = None;
+                    window.notify_text_input_changed(&self.focus);
+                }
+                _ => return false,
+            }
+            cx.notify();
+            return true;
+        }
+        if let Some(w) = dialog.sync_wizard.as_mut() {
+            if dialog.persistent {
+                return true;
+            }
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" | "return" => self.sync_next(cx),
+                "tab" if !dialog.fields.is_empty() => {
+                    dialog.selected = (dialog.selected + if m.shift { 2 } else { 1 }) % 3;
+                    self.marked.abandon();
+                }
+                _ if !e.prefer_character_input => {
+                    if !dialog
+                        .fields
+                        .get_mut(dialog.selected)
+                        .is_some_and(|f| f.key(key, m, cx))
+                    {
+                        return false;
+                    }
+                    w.error = None;
                     window.notify_text_input_changed(&self.focus);
                 }
                 _ => return false,

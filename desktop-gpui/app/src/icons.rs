@@ -93,6 +93,7 @@ impl AssetSource for Icons {
             "forward" => r#"<path d="m9 6 6 6-6 6"/>"#,
             "chevronDown" => r#"<path d="m6 9 6 6 6-6"/>"#,
             "refresh" => r#"<path d="M19 7v5h-5"/><path d="M18 12a6 6 0 1 0-1.8 4.3"/>"#,
+            "spinner" => r#"<path stroke-width="3" d="M12 3a9 9 0 1 1-9 9"/>"#,
             "sync" => {
                 r#"<path d="M4 10a8 8 0 0 1 14-4" stroke-width="3"/><path d="m21 7-6-5v10Z" fill="black" stroke="none"/><path d="M20 14a8 8 0 0 1-14 4" stroke-width="3"/><path d="m3 17 6-5v10Z" fill="black" stroke="none"/>"#
             }

@@ -1,6 +1,7 @@
 //! Native Qterm v2 transport. A client is bound to exactly one origin, one
 //! in-memory cookie jar and one owner proof. It never serves or fetches HTML.
 mod access;
+mod configuration_sync;
 mod device;
 pub use device::DeviceKey;
 mod events;

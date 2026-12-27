@@ -34,7 +34,12 @@ pub enum ListenerExposure {
     Exposed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ForwardRuleKind {
     Local {
         bind_host: String,

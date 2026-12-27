@@ -1,4 +1,4 @@
-mod files;
+use super::configuration_transaction as files;
 #[cfg(test)]
 mod tests;
 

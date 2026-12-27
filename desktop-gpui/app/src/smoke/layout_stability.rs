@@ -164,6 +164,42 @@ pub(super) async fn exercise(
         }
     }
 
+    // The General page should fit with the last path row still visible,
+    // including the smallest supported window and a long directory notice.
+    for (width, height, theme) in [
+        (768., 564., AppTheme::Cyberpunk),
+        (640., 480., AppTheme::Light),
+        (520., 410., AppTheme::Dark),
+    ] {
+        handle.update(cx, |_, w, _| w.resize(size(px(width), px(height))))?;
+        this.update(cx, |v, cx| {
+            v.app_settings.appearance.theme = theme;
+            let ed = v
+                .dialogs
+                .last_mut()
+                .unwrap()
+                .settings_editor
+                .as_mut()
+                .unwrap();
+            ed.select_tab(SettingsTab::General);
+            ed.location_managed = true;
+            ed.pending_root = Some("long-configuration-directory/".repeat(6));
+            cx.notify();
+        })?;
+        cx.background_executor()
+            .timer(Duration::from_millis(350))
+            .await;
+        let page = scroll.bounds_for_item(0).context("missing general page")?;
+        ensure!(
+            page.size.height > px(0.)
+                && scroll.max_offset().y == px(0.)
+                && page.bottom() <= scroll.bounds().bottom(),
+            "General page {width}×{height} has {:?} overflow, {:?} available",
+            scroll.max_offset(),
+            scroll.bounds()
+        );
+    }
+
     println!("QTERM_LAYOUT_STABILITY_OK {:?}", expected);
     Ok(())
 }

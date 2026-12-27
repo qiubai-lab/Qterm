@@ -1,4 +1,5 @@
 mod crypto;
+pub mod sync;
 use crypto::*;
 use std::{
     collections::HashSet,

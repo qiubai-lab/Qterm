@@ -7,6 +7,8 @@ pub mod merge;
 mod merge_steps_view;
 mod merge_view;
 mod sections_view;
+pub mod sync;
+mod sync_view;
 mod view;
 
 use crate::{
@@ -360,6 +362,7 @@ impl Workbench {
                 .settings_editor(editor),
             cx,
         );
+        self.load_sync_history(cx);
         if local {
             let host = self.host.clone();
             let job = self

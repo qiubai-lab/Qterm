@@ -128,6 +128,7 @@ pub mod motion {
     pub const DRAWER_EXIT: u64 = 120;
     pub const PAGE: u64 = 150;
     pub const SLOW: u64 = 280;
+    pub const SPINNER: u64 = 900;
 
     /// Auto-dismiss durations for transient feedback notices.
     pub const NOTICE_DISMISS_INFO_MS: u64 = 2400;

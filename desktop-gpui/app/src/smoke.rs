@@ -9,6 +9,7 @@ use qterm_core::domain::{settings::AppTheme, workspace::SplitDirection};
 use qterm_runtime::Phase;
 use std::time::Duration;
 mod accessibility;
+mod auth_progress;
 mod closing;
 mod drag;
 mod editor;
@@ -103,6 +104,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
     }
     let validation = match mode.as_str() {
         "layout_stability" => Some(layout_stability::exercise(handle, &this, cx).await),
+        "auth-progress" => Some(auth_progress::exercise(handle, &this, cx).await),
         "links" => Some(links::exercise(handle, &this, cx).await),
         "motion" => Some(motion::exercise(handle, &this, cx).await),
         "workspace-motion" => Some(motion::workspace_switch(handle, &this, cx).await),
@@ -143,7 +145,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         realms::run(this, cx).await;
         return;
     }
-    if mode == "server" {
+    if matches!(mode.as_str(), "server" | "sync") {
         server::run(handle, this, cx).await;
         return;
     }

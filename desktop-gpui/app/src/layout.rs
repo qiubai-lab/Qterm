@@ -426,7 +426,7 @@ impl Render for Workbench {
         let (below, above) = self.popover_layers(window.viewport_size(), cx);
         root = root
             .children(below)
-            .children(self.dialog_layers(window.is_a11y_active(), cx))
+            .children(self.dialog_layers(window.viewport_size(), window.is_a11y_active(), cx))
             .children(above);
         root = root.child(self.hover_tip.clone());
         for env in std::iter::once(&mut self.env).chain(&mut self.parked) {

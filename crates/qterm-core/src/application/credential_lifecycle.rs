@@ -61,6 +61,11 @@ impl<V: CredentialVault> CredentialLifecycle<V> {
             .unwrap_or_else(|value| value.into_inner())
     }
 
+    /// Scope sensitive operations to the current lock/unlock generation.
+    pub fn generation(&self) -> u64 {
+        self.session().generation
+    }
+
     pub fn status(&self) -> Result<VaultStatus, CredentialError> {
         self.service.status()
     }

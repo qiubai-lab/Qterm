@@ -397,6 +397,15 @@ impl Workbench {
             } else {
                 "computer"
             };
+            let (icon_fg, icon_bg, icon_border) = if opt.available
+                && let Some(ink) = opt.icon_color
+            {
+                t.server_icon_badge(ink)
+            } else if selected {
+                (t.selection_marker, t.accent_bg, t.group_heading_border())
+            } else {
+                (t.icon, t.raised, t.border)
+            };
             let badge_label = opt.reason.unwrap_or(opt.status);
             let badge_dot = if !opt.available {
                 Some(t.warning)
@@ -454,32 +463,16 @@ impl Workbench {
                     .gap(px(space::MD))
                     .child(
                         div()
-                            .size(px(28.))
+                            .size(px(size::CONTROL_MD))
                             .rounded(px(radius::MD))
-                            .bg(rgb(if selected { t.accent_bg } else { t.raised }))
+                            .bg(rgb(icon_bg))
                             .border_1()
-                            .border_color(rgb(if selected {
-                                t.group_heading_border()
-                            } else {
-                                t.border
-                            }))
+                            .border_color(rgb(icon_border))
                             .flex()
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
-                            .child(icon(
-                                glyph,
-                                size::ICON_SM,
-                                if opt.available
-                                    && let Some(color) = opt.icon_color
-                                {
-                                    color
-                                } else if selected {
-                                    t.selection_marker
-                                } else {
-                                    t.icon
-                                },
-                            )),
+                            .child(icon(glyph, size::ICON_SM, icon_fg)),
                     )
                     .child(
                         div()

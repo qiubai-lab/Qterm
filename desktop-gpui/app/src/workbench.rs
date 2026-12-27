@@ -77,6 +77,7 @@ pub struct Workbench {
     pub scrim: std::rc::Rc<crate::ui::transition::Transition>,
     pub lock_password: crate::dialogs::Field,
     pub lock_error: Option<String>,
+    pub unlock_pending: bool,
     pub popover: Option<crate::popover::Popover>,
     pub closing_popovers: Vec<crate::popover::Popover>,
     pub hover_tip: gpui::Entity<crate::ui::HoverTipOverlay>,
@@ -211,6 +212,7 @@ impl Workbench {
             scrim: Default::default(),
             lock_password: crate::dialogs::Field::new("主密码", String::new(), true),
             lock_error: None,
+            unlock_pending: false,
             popover: None,
             closing_popovers: Vec::new(),
             hover_tip,
@@ -297,6 +299,7 @@ impl Workbench {
 
     /// A locked or different environment must not retain outgoing surfaces.
     pub fn clear_overlays(&mut self, cx: &mut Context<Self>) {
+        self.unlock_pending = false;
         self.overlay_seq = self.overlay_seq.wrapping_add(1);
         self.dialogs.clear();
         self.closing_dialogs.clear();

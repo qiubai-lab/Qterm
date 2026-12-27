@@ -1,6 +1,6 @@
 //! Top chrome bar, right utility rail, and workspace lock overlay.
 use crate::{
-    design::{Type, Typography, radius, size, space},
+    design::{Type, Typography, motion, radius, size, space},
     platform::window::{bind_maximize, titlebar_drag_region},
     theme::Theme,
     ui::{ButtonTone, HoverTipExt, action_button, icon},
@@ -78,8 +78,12 @@ impl Workbench {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.access == qterm_client::Access::Ready);
-        let server_width = 28.;
-        let environment_controls = if history { 58. } else { 28. };
+        let server_width = size::CONTROL_MD;
+        let environment_controls = if history {
+            server_width * 2. + space::XXS
+        } else {
+            server_width
+        };
         let available = width - brand - controls - environment_controls - 28. - 10.;
         let tabs = self.workspace_tabs(available, cx);
         let server = self.env.title();
@@ -87,6 +91,46 @@ impl Workbench {
             self.server_status()
         } else {
             "服务环境".into()
+        };
+        let environments = div()
+            .id("environments")
+            .role(Role::Button)
+            .aria_label(format!("服务环境 · {server}"))
+            .hover_tip(format!("{status} · {server}"), t)
+            .w(px(server_width))
+            .h(px(size::TAB))
+            .flex_shrink_0()
+            .rounded(px(radius::MD))
+            .border_1()
+            .border_color(transparent_black())
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |s| s.bg(rgb(t.hover)))
+            .on_click(cx.listener(|v, _, _, cx| v.servers(cx)));
+        let environments = if self.env.remote.is_some() {
+            let color = self.server_icon_color(&server);
+            let reduced = cx.reduce_motion() || t.high_contrast;
+            // Keep the animation mounted across remote tabs. Returning to local resets it.
+            environments
+                .with_animation(
+                    "server-highlight",
+                    Animation::new(motion::duration(motion::BASE, reduced))
+                        .with_easing(motion::ease_out_cubic),
+                    move |button, progress| {
+                        let (ink, bg, border) = t.server_highlight(color, progress);
+                        button
+                            .bg(bg)
+                            .border_color(border)
+                            .child(icon("server", size::ICON_SM, ink))
+                    },
+                )
+                .into_any_element()
+        } else {
+            environments
+                .child(icon("server", size::ICON_SM, t.icon))
+                .into_any_element()
         };
         let mut buttons = div()
             .flex()
@@ -218,38 +262,7 @@ impl Workbench {
                         }),
                 )
             })
-            .child(
-                div()
-                    .id("environments")
-                    .role(Role::Button)
-                    .aria_label(format!("服务环境 · {server}"))
-                    .hover_tip(format!("{status} · {server}"), t)
-                    .w(px(server_width))
-                    .h(px(size::TAB))
-                    .rounded(px(radius::MD))
-                    .border_1()
-                    .border_color(if self.env.remote.is_some() {
-                        rgb(t.group_heading_border()).into()
-                    } else {
-                        transparent_black()
-                    })
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(self.env.remote.is_some(), |d| d.bg(rgb(t.accent_bg)))
-                    .hover(move |s| s.bg(rgb(t.hover)))
-                    .child(icon(
-                        "server",
-                        size::ICON_SM,
-                        if self.env.remote.is_some() {
-                            self.server_icon_color(&server).unwrap_or(t.accent)
-                        } else {
-                            t.icon
-                        },
-                    ))
-                    .on_click(cx.listener(|v, _, _, cx| v.servers(cx))),
-            )
+            .child(environments)
             .child(buttons)
             .into_any_element()
     }
@@ -386,10 +399,19 @@ impl Workbench {
             && remote_origin
                 .as_deref()
                 .is_some_and(|s| s.starts_with("http://"));
-        let title = if is_locked {
-            "终端已锁定"
+        let loading = self.env.remote.as_ref().is_some_and(|r| r.loading);
+        let disconnected = !is_locked && !loading;
+        let (title, glyph) = if loading {
+            ("正在加载服务端工作区", "server")
+        } else if is_locked {
+            ("终端已锁定", "lock")
         } else {
-            "服务连接已中断"
+            ("服务连接已中断", "disconnect")
+        };
+        let progress = if loading {
+            Some("加载中")
+        } else {
+            self.unlock_pending.then_some("解锁中")
         };
         let subtitle = if let Some(origin) = remote_origin {
             origin
@@ -408,7 +430,7 @@ impl Workbench {
             .px(px(space::XL))
             .py(px(space::LG + 2.))
             .rounded_t(px(radius::XL - 1.))
-            .bg(t.dialog_header_bg(!is_locked))
+            .bg(t.dialog_header_bg(disconnected))
             .border_b_1()
             .border_color(rgb(t.subtle))
             .flex()
@@ -419,20 +441,24 @@ impl Workbench {
                     .size(px(30.))
                     .flex_shrink_0()
                     .rounded(px(radius::MD))
-                    .bg(rgb(if is_locked { t.accent_bg } else { t.danger_bg }))
-                    .border_1()
-                    .border_color(rgb(if is_locked {
-                        t.group_heading_border()
+                    .bg(rgb(if disconnected {
+                        t.danger_bg
                     } else {
+                        t.accent_bg
+                    }))
+                    .border_1()
+                    .border_color(rgb(if disconnected {
                         t.danger
+                    } else {
+                        t.group_heading_border()
                     }))
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(icon(
-                        if is_locked { "lock" } else { "disconnect" },
+                        glyph,
                         size::ICON_MD,
-                        if is_locked { t.accent } else { t.danger },
+                        if disconnected { t.danger } else { t.accent },
                     )),
             )
             .child(
@@ -470,6 +496,8 @@ impl Workbench {
                     .text_color(rgb(if http_unlock { t.warning } else { t.muted }))
                     .child(if http_unlock {
                         crate::servers::admission::HTTP_UNLOCK_WARNING
+                    } else if loading {
+                        "正在读取工作区布局、连接配置和终端会话。"
                     } else if is_locked {
                         "输入主密码以同时解锁终端和凭证库；终端和文件会话继续在后台运行。"
                     } else {
@@ -479,7 +507,7 @@ impl Workbench {
 
         if is_locked {
             let field = &self.lock_password;
-            let active = self.active && self.popover.is_none();
+            let active = self.active && self.lock_screen_accepts_password();
             let mut line = self.field_line(field, active);
             line.placeholder = "输入主密码";
             body = body.child(
@@ -535,13 +563,18 @@ impl Workbench {
                 )
                 .h(px(30.))
                 .px(px(14.))
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    if is_locked {
-                        v.submit_lock_unlock(cx);
-                    } else {
-                        v.unlock(cx);
-                    }
-                })),
+                .when_some(progress, |b, status| {
+                    crate::ui::primary_progress(b, status, t, cx)
+                })
+                .when(progress.is_none(), |b| {
+                    b.on_click(cx.listener(move |v, _, _, cx| {
+                        if is_locked {
+                            v.submit_lock_unlock(cx);
+                        } else {
+                            v.unlock(cx);
+                        }
+                    }))
+                }),
             );
 
         div()
@@ -564,7 +597,16 @@ impl Workbench {
                     .flex_col()
                     .child(header)
                     .child(body)
-                    .child(footer),
+                    .child(footer)
+                    .when(progress.is_some(), |card| {
+                        card.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .occlude()
+                                .cursor(CursorStyle::Arrow),
+                        )
+                    }),
             )
             .into_any_element()
     }

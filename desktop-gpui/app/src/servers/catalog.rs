@@ -51,7 +51,12 @@ impl Workbench {
         let Some(server) = self.environment(id).and_then(|e| e.remote.as_mut()) else {
             return;
         };
+        if server.loading {
+            return;
+        }
+        server.loading = true;
         server.error = None;
+        cx.notify();
         server.revision = server.revision.wrapping_add(1);
         let revision = server.revision;
         let client = server.client.clone();
@@ -65,7 +70,11 @@ impl Workbench {
                 let Some(remote) = env.remote.as_mut() else {
                     return;
                 };
-                if revision != remote.revision || remote.client.access() != Access::Ready {
+                if revision != remote.revision {
+                    return;
+                }
+                remote.loading = false;
+                if remote.client.access() != Access::Ready {
                     return;
                 }
                 match result {

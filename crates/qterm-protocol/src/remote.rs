@@ -13,6 +13,7 @@ pub const REQUIRED: &[&str] = &[
     "directAttach",
     "draftManifest",
     "writeReceipts",
+    "configSync",
 ];
 pub const OUTPUT_WINDOW: usize = 256 * 1024;
 pub const ACK_BATCH: usize = OUTPUT_WINDOW / 4;

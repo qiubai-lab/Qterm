@@ -17,17 +17,25 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
         cx.update(|cx| cx.quit());
         return;
     }
+    let sync = std::env::var("QTERM_SMOKE_SCENE").as_deref() == Ok("sync");
+    let local_master = zeroize::Zeroizing::new(uuid::Uuid::new_v4().to_string());
     let mut client = None;
     let mut step = 0;
     let mut original = None;
     let mut local = None;
     let mut retained = None;
     let mut retained_size = None;
+    let mut password_bounds = None;
 
     for _ in 0..500 {
         cx.background_executor()
             .timer(Duration::from_millis(60))
             .await;
+        if sync && matches!(step, 30..=35 | 40..=41) {
+            cx.background_executor()
+                .timer(Duration::from_millis(220))
+                .await;
+        }
         let result = this.update(cx, |v, cx| {
             let ready = v
                 .terminal()
@@ -42,7 +50,47 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                 client = v.remote_client();
             }
             let access = client.as_ref().map(|client| client.access());
+            if sync && matches!(step, 33..=35 | 40..=41) {
+                let wizard = v.dialogs.last().unwrap().sync_wizard.as_ref().unwrap();
+                assert!(wizard.scroll.bounds().size.height > px(0.));
+                assert_eq!(wizard.scroll.max_offset().y, px(0.), "sync step {step}");
+            }
             match step {
+                0 if ready && sync => {
+                    use qterm_core::{
+                        domain::auth::SecretText, ports::credential_vault::CredentialVault,
+                    };
+                    v.host
+                        .vault
+                        .initialize(
+                            SecretText::new(local_master.to_string()),
+                            v.host.vault.prepare_initial_recovery().unwrap(),
+                        )
+                        .unwrap();
+                    use qterm_core::domain::settings::AppTheme;
+                    v.app_settings.appearance.theme =
+                        match std::env::var("QTERM_SMOKE_THEME").as_deref() {
+                            Ok("dark") => AppTheme::Dark,
+                            Ok("light") => AppTheme::Light,
+                            _ => AppTheme::Cyberpunk,
+                        };
+                    v.settings(cx);
+                    v.open_sync(
+                        qterm_core::domain::configuration_sync::Direction::Download,
+                        false,
+                        cx,
+                    );
+                    assert!(v.dialogs.last().unwrap().settings_editor.is_some());
+                    step = 30;
+                }
+                30 => {
+                    let ed = v.dialogs.last().unwrap().settings_editor.as_ref().unwrap();
+                    assert!(ed.detail_scroll.bounds().size.height > px(0.));
+                    assert_eq!(ed.detail_scroll.max_offset().y, px(0.));
+                    v.close_top_dialog(cx);
+                    v.servers(cx);
+                    step = 8;
+                }
                 0 if ready => {
                     original = Some(v.terminal().unwrap().generation);
                     local = Some(v.env.id);
@@ -71,6 +119,10 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     assert!(!prompt.server_login_dialog.as_ref().unwrap().remember.get());
                     prompt.current_field().unwrap().insert(password);
                     cx.notify();
+                    if sync {
+                        step = 1;
+                        return Some("enter");
+                    }
                     step = 20;
                     return Some("tab");
                 }
@@ -99,6 +151,102 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     cx.notify();
                     step = if step == 11 { 10 } else { 4 };
                     return Some("enter");
+                }
+                1 | 10 if sync && ready && v.env.remote.is_some() => {
+                    v.settings(cx);
+                    step = 31;
+                }
+                31 | 32 => {
+                    let ed = v.dialogs.last().unwrap().settings_editor.as_ref().unwrap();
+                    assert!(ed.detail_scroll.bounds().size.height > px(0.));
+                    assert_eq!(ed.detail_scroll.max_offset().y, px(0.));
+                    if step == 31 {
+                        step = 32;
+                        return Some("resize-sync");
+                    }
+                    v.open_sync(
+                        qterm_core::domain::configuration_sync::Direction::Download,
+                        false,
+                        cx,
+                    );
+                    step = 33;
+                }
+                33 => {
+                    step = 34;
+                    return Some("enter");
+                }
+                34 => {
+                    let d = v.dialogs.last_mut().unwrap();
+                    assert_eq!(d.fields.len(), 3);
+                    assert!(d.fields.iter().all(|f| f.secret));
+                    password_bounds = Some(
+                        d.fields
+                            .iter()
+                            .map(|f| f.layout.reveal_bounds().unwrap())
+                            .collect::<Vec<_>>(),
+                    );
+                    step = 35;
+                    return Some("enter");
+                }
+                35 => {
+                    let d = v.dialogs.last_mut().unwrap();
+                    assert!(d.sync_wizard.as_ref().unwrap().error.is_some());
+                    assert_eq!(
+                        password_bounds.as_ref().unwrap(),
+                        &d.fields
+                            .iter()
+                            .map(|f| f.layout.reveal_bounds().unwrap())
+                            .collect::<Vec<_>>()
+                    );
+                    d.current_field().unwrap().insert(&local_master);
+                    step = 36;
+                    return Some("tab");
+                }
+                36 => {
+                    let d = v.dialogs.last_mut().unwrap();
+                    assert_eq!(d.selected, 1);
+                    d.current_field().unwrap().insert(password);
+                    step = 37;
+                    return Some("tab");
+                }
+                37 => {
+                    let d = v.dialogs.last_mut().unwrap();
+                    assert_eq!(d.selected, 2);
+                    d.current_field().unwrap().insert(master);
+                    step = 38;
+                    return Some("enter");
+                }
+                38 | 39 if v.dialogs.last().is_some_and(|d| !d.persistent) => {
+                    let d = v.dialogs.last().unwrap();
+                    let w = d.sync_wizard.as_ref().unwrap();
+                    assert!(w.error.is_none(), "{:?}", w.error);
+                    assert!(d.fields.is_empty());
+                    if step == 38 {
+                        assert_eq!(w.session.as_ref().unwrap().preview.changes.len(), 1);
+                        step = 39;
+                        return Some("enter");
+                    }
+                    assert_eq!(w.history[0].added, 1);
+                    assert_eq!(
+                        v.host.profiles.list_groups().unwrap()[0].name(),
+                        "smoke group"
+                    );
+                    step = 40;
+                }
+                40 => {
+                    v.close_top_dialog(cx);
+                    v.open_sync(
+                        qterm_core::domain::configuration_sync::Direction::Download,
+                        true,
+                        cx,
+                    );
+                    step = 41;
+                }
+                41 => {
+                    let w = v.dialogs.last().unwrap().sync_wizard.as_ref().unwrap();
+                    assert_eq!(w.history.len(), 1);
+                    std::fs::write(v.host.root.join("smoke.ok"), "sync").unwrap();
+                    step = 7;
                 }
                 1 | 10 if ready && v.env.remote.is_some() => {
                     v.change(
@@ -196,6 +344,12 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
             break;
         }
         if let Ok(Some(key)) = result {
+            if key == "resize-sync" {
+                handle
+                    .update(cx, |_, w, _| w.resize(size(px(520.), px(410.))))
+                    .unwrap();
+                continue;
+            }
             if key == "resize" {
                 // Change the window only while the viewer is detached.
                 handle

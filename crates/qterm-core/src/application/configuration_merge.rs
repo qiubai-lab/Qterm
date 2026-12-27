@@ -1,5 +1,5 @@
 mod credentials;
-mod planner;
+pub(super) mod planner;
 #[cfg(test)]
 mod tests;
 
@@ -53,7 +53,7 @@ impl<S: ConfigurationMergeStorage> ConfigurationMergeService<S> {
     }
 }
 
-fn unique_name(name: &str, existing: impl Iterator<Item = String>) -> String {
+pub(super) fn unique_name(name: &str, existing: impl Iterator<Item = String>) -> String {
     let names: Vec<_> = existing.collect();
     if !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
         return name.into();

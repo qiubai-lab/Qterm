@@ -197,9 +197,16 @@ mod tests {
                     check(Theme::swatch_mark(color), color);
                 }
                 assert_eq!(shades.len(), 10);
-                for color in shades.into_iter().chain([0, 0xffffff, t.chrome]) {
-                    let ink = luminance(t.server_icon(color));
-                    for paper in [t.chrome, t.workspace_tab_active_bg, t.hover, t.accent_bg] {
+                for color in shades.into_iter().chain([0, 0xffffff, 0xff00a8, t.chrome]) {
+                    let glyph = t.server_icon(color);
+                    let ink = luminance(glyph);
+                    for paper in [
+                        t.chrome,
+                        t.workspace_tab_active_bg,
+                        t.hover,
+                        t.accent_bg,
+                        t.server_icon_bg(Some(glyph)),
+                    ] {
                         assert!(
                             ratio(ink, luminance(paper)) >= if t.high_contrast { 4.5 } else { 3.0 }
                         );

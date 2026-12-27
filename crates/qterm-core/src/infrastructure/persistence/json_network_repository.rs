@@ -80,7 +80,10 @@ impl JsonNetworkRepository {
         Ok(rules)
     }
 
-    fn save_unlocked(&self, rules: &[ForwardRule]) -> Result<(), NetworkRepositoryError> {
+    pub(super) fn save_unlocked(
+        &self,
+        rules: &[ForwardRule],
+    ) -> Result<(), NetworkRepositoryError> {
         if rules.len() > MAX_RULES {
             return Err(NetworkRepositoryError::CorruptData);
         }

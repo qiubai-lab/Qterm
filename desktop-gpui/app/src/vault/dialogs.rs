@@ -21,16 +21,11 @@ impl Workbench {
         self.show(
             dialog
                 .action("close", "取消", |_, _, _, _| {})
-                .primary_action("unlock", "验证", |v, f, _, cx| {
-                    let pass = f[0].take();
-                    if pass.len() < 12 {
-                        v.show_unlock_vault_dialog(cx);
-                        if let Some(d) = v.dialogs.last_mut() {
-                            d.error = Some("主密码至少需要 12 个字符".into());
-                        }
-                        return;
+                .submit_action("unlock", "验证", "验证中", |v, f, submission, cx| {
+                    if f[0].value().len() < 12 {
+                        return submission.fail(v, "主密码至少需要 12 个字符", cx);
                     }
-                    v.vault_request(Action::Unlock(SecretText::new(pass)), cx);
+                    v.submit_vault(Action::Unlock(SecretText::new(f[0].take())), submission, cx);
                 }),
             cx,
         );
@@ -53,29 +48,27 @@ impl Workbench {
         self.show(
             dialog
                 .action("close", "取消", |_, _, _, _| {})
-                .primary_action("save", "修改主密码", |v, f, _, cx| {
-                    let old = f[0].take();
-                    let new = f[1].take();
-                    let confirm = f[2].take();
-                    if new.len() < 12 {
-                        v.show_change_master_dialog(cx);
-                        if let Some(d) = v.dialogs.last_mut() {
-                            d.error = Some("新主密码至少需要 12 个字符".into());
+                .submit_action(
+                    "save",
+                    "修改主密码",
+                    "修改中",
+                    |v, f, submission, cx| {
+                        if f[1].value().len() < 12 {
+                            return submission.fail(v, "新主密码至少需要 12 个字符", cx);
                         }
-                        return;
-                    }
-                    if new != confirm {
-                        v.show_change_master_dialog(cx);
-                        if let Some(d) = v.dialogs.last_mut() {
-                            d.error = Some("两次输入的新主密码不一致".into());
+                        if f[1].value() != f[2].value() {
+                            return submission.fail(v, "两次输入的新主密码不一致", cx);
                         }
-                        return;
-                    }
-                    v.vault_request(
-                        Action::Change(SecretText::new(old), SecretText::new(new)),
-                        cx,
-                    );
-                }),
+                        v.submit_vault(
+                            Action::Change(
+                                SecretText::new(f[0].take()),
+                                SecretText::new(f[1].take()),
+                            ),
+                            submission,
+                            cx,
+                        );
+                    },
+                ),
             cx,
         );
     }
@@ -132,16 +125,11 @@ impl Workbench {
 
     pub(crate) fn recover_vault(&mut self, cx: &mut Context<Self>) {
         self.pick_paths(false, false, cx, |v, mut files, cx| {
-            v.setup_password(Some(files.remove(0)), None, cx)
+            v.setup_password(Some(files.remove(0)), cx)
         })
     }
 
-    pub(crate) fn setup_password(
-        &mut self,
-        current: Option<PathBuf>,
-        draft: Option<SecretText>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn setup_password(&mut self, current: Option<PathBuf>, cx: &mut Context<Self>) {
         let remote = self.env.remote.is_some();
         let recovering = current.is_some();
         let title = if recovering {
@@ -166,56 +154,58 @@ impl Workbench {
             .subtitle(subtitle)
             .description(desc)
             .footer();
-        let seed = draft.as_ref().map_or("", SecretText::expose);
         form.fields
-            .push(Field::new("主密码（至少 12 位）", seed.into(), true).required());
+            .push(Field::new("主密码（至少 12 位）", String::new(), true).required());
         form.fields
-            .push(Field::new("确认主密码", seed.into(), true).required());
+            .push(Field::new("确认主密码", String::new(), true).required());
         self.show(
-            form.action("close", "取消", |_, _, _, _| {})
-                .primary_action(
-                    "save",
-                    if recovering {
-                        "保存新恢复密钥并重置"
+            form.action("close", "取消", |_, _, _, _| {}).submit_action(
+                "save",
+                if recovering {
+                    "保存新恢复密钥并重置"
+                } else {
+                    "保存到本地并初始化"
+                },
+                if recovering {
+                    "重置中"
+                } else {
+                    "初始化中"
+                },
+                move |v, f, submission, cx| {
+                    if f[0].value().len() < 12 {
+                        return submission.fail(v, "主密码至少需要 12 个字符", cx);
+                    }
+                    if f[0].value() != f[1].value() {
+                        return submission.fail(v, "两次输入的主密码不一致", cx);
+                    }
+                    let password = SecretText::new(f[0].take());
+                    let current = current.clone();
+                    let name = if remote {
+                        "qterm-server-recovery.key"
                     } else {
-                        "保存到本地并初始化"
-                    },
-                    move |v, f, _, cx| {
-                        let pass = f[0].take();
-                        let confirm = f[1].take();
-                        if pass.len() < 12 {
-                            v.setup_password(current, None, cx);
-                            if let Some(d) = v.dialogs.last_mut() {
-                                d.error = Some("主密码至少需要 12 个字符".into());
+                        "qterm-recovery.key"
+                    };
+                    v.save_path(name, cx, move |v, path, cx| {
+                        let Some(replacement) = path.filter(|_| submission.is_current(v)) else {
+                            if let Some(form) = submission.resume(v, cx) {
+                                for field in &mut form.fields {
+                                    field.insert(password.expose());
+                                }
                             }
                             return;
-                        }
-                        if pass != confirm {
-                            v.setup_password(current, None, cx);
-                            if let Some(d) = v.dialogs.last_mut() {
-                                d.error = Some("两次输入的主密码不一致".into());
-                            }
-                            return;
-                        }
-                        let password = SecretText::new(pass);
-                        let name = if remote {
-                            "qterm-server-recovery.key"
-                        } else {
-                            "qterm-recovery.key"
                         };
-                        v.save_path(name, cx, move |v, path, cx| match path {
-                            Some(replacement) => v.vault_request(
-                                Action::SetPassword {
-                                    current,
-                                    replacement,
-                                    password,
-                                },
-                                cx,
-                            ),
-                            None => v.setup_password(current, Some(password), cx),
-                        });
-                    },
-                ),
+                        v.submit_vault(
+                            Action::SetPassword {
+                                current,
+                                replacement,
+                                password,
+                            },
+                            submission,
+                            cx,
+                        );
+                    });
+                },
+            ),
             cx,
         );
     }

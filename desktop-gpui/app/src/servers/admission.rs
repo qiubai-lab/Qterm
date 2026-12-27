@@ -1,9 +1,9 @@
 use super::env_menu::EnvMenu;
 use crate::{
-    design::{Type, Typography, radius, size, space},
+    design::{Type, Typography, opacity, radius, size, space},
     dialogs::{Dialog, Field},
     theme::{Theme, mono},
-    ui::{ButtonTone, HoverTipExt, action_button, feedback_slot, icon, status_badge},
+    ui::{HoverTipExt, feedback_slot, icon, status_badge},
     workbench::Workbench,
 };
 use gpui::{
@@ -149,11 +149,16 @@ impl Workbench {
             dialog
                 .initial(initial_focus)
                 .action("close", "取消", |_, _, _, _| {})
-                .primary_action("connect", "登录", move |v, f, _, cx| {
-                    let address = f[0].take();
-                    let password = Zeroizing::new(f[1].take());
-                    v.initialize_server(address, password, remember.get(), cx);
-                }),
+                .submit_action(
+                    "connect",
+                    "登录",
+                    "登录中",
+                    move |v, f, submission, cx| {
+                        let address = f[0].take();
+                        let password = Zeroizing::new(f[1].take());
+                        v.initialize_server(address, password, remember.get(), submission, cx);
+                    },
+                ),
             cx,
         )
     }
@@ -166,6 +171,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
+        let pending = d.is_submitting();
 
         let header = div()
             .flex()
@@ -235,7 +241,10 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
                     .child(icon("close", size::ICON_SM, t.muted))
-                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
+                    .when(pending, |b| b.opacity(opacity::DISABLED))
+                    .when(!pending, |b| {
+                        b.on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx)))
+                    }),
             );
 
         let address_block: AnyElement = if login.address_locked {
@@ -299,7 +308,7 @@ impl Workbench {
             .child(password_block)
             .child(self.trust_device_row(
                 login,
-                d.selected == d.fields.len(),
+                !pending && d.selected == d.fields.len(),
                 uses_http(d.fields[0].value()),
                 cx,
             ));
@@ -322,38 +331,7 @@ impl Workbench {
                     .min_w_0()
                     .child(feedback_slot(d.error.as_deref(), true, t)),
             )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .child(
-                        action_button(
-                            "server-login-cancel",
-                            "close",
-                            "取消",
-                            ButtonTone::Default,
-                            t,
-                            false,
-                        )
-                        .h(px(30.))
-                        .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
-                    )
-                    .child(
-                        action_button(
-                            "server-login-submit",
-                            "connect",
-                            "登录",
-                            ButtonTone::Primary,
-                            t,
-                            false,
-                        )
-                        .h(px(30.))
-                        .px(px(14.))
-                        .on_click(cx.listener(|v, _, w, cx| v.submit_top_dialog(w, cx))),
-                    ),
-            );
+            .child(self.dialog_buttons(d, cx));
 
         let card = div()
             .id("server-login-card")
@@ -403,7 +381,7 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let field = &dialog.fields[index];
-        let active = dialog.selected == index;
+        let active = !dialog.is_submitting() && dialog.selected == index;
         let mut line = self.field_line(field, active);
         line.placeholder = placeholder;
 
@@ -535,24 +513,8 @@ impl Workbench {
                     .secret("服务器凭证库主密码")
                     .footer()
                     .action("close", "取消", |_, _, _, _| {})
-                    .primary_action("key", "解锁", move |v, f, _, cx| {
-                        let password = Zeroizing::new(f[0].take());
-                        let job = v
-                            .host
-                            .handle
-                            .spawn(async move { client.unlock(password).await });
-                        let id = v.env.id;
-                        cx.spawn(async move |view, cx| {
-                            if let Err(error) = job.await.unwrap_or(Err(Error::Disconnected)) {
-                                let _ = view.update(cx, |v, cx| {
-                                    if v.env.id == id {
-                                        v.unlock(cx);
-                                        v.message(error.to_string(), cx)
-                                    }
-                                });
-                            }
-                        })
-                        .detach();
+                    .submit_action("key", "解锁", "解锁中", |v, f, submission, cx| {
+                        v.submit_unlock(f[0].take(), Some(submission), cx);
                     }),
                 cx,
             ),

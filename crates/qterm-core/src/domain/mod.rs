@@ -15,5 +15,6 @@ pub mod transfer;
 pub mod workspace;
 
 pub mod configuration_merge;
+pub mod configuration_sync;
 
 pub mod session_route;

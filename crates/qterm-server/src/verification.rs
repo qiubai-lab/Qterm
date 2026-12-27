@@ -48,7 +48,7 @@ impl Budget {
 }
 
 pub struct Verification {
-    budgets: [Budget; 4],
+    budgets: [Budget; 5],
     pending: Semaphore,
 }
 impl Default for Verification {
@@ -66,6 +66,7 @@ enum Scope {
     Master,
     Recovery,
     PrivateKey,
+    Sync,
 }
 impl Scope {
     fn request(method: &str, path: &str) -> Option<Self> {
@@ -73,6 +74,7 @@ impl Scope {
             .strip_prefix(qterm_protocol::remote::API)
             .unwrap_or(path);
         match (method, path) {
+            ("POST", qterm_protocol::configuration_sync::AUTHORIZE) => Some(Self::Sync),
             ("POST", "/login" | qterm_protocol::device::LOGIN) => Some(Self::Login),
             ("POST", "/vault/unlock" | "/terminal-lock/unlock") | ("PUT", "/vault/password") => {
                 Some(Self::Master)
@@ -90,6 +92,11 @@ impl Scope {
     }
     fn error(self) -> ApiError {
         match self {
+            Self::Sync => ApiError::new(
+                StatusCode::FORBIDDEN,
+                "syncVerificationFailed",
+                "服务端连接密码或主密码错误，或验证过于频繁",
+            ),
             Self::Login => ApiError::new(StatusCode::UNAUTHORIZED, "invalidLogin", "密码不正确"),
             Self::Master => CredentialError::InvalidMasterPassword.into(),
             Self::Recovery => CredentialError::RecoveryFileMismatch.into(),
@@ -129,7 +136,11 @@ pub async fn serve(
     let mut random = [0u8; 1];
     getrandom::fill(&mut random).map_err(|_| ApiError::storage())?;
     let deadline = started + FAILURE_FLOOR + Duration::from_millis(u64::from(random[0]));
-    let admitted = state.auth.failures.budgets[scope as usize].admit(Instant::now());
+    let admitted = state.auth.failures.budgets[scope as usize].admit(Instant::now())
+        && (!matches!(scope, Scope::Sync)
+            || [Scope::Login, Scope::Master]
+                .iter()
+                .all(|s| state.auth.failures.budgets[*s as usize].admit(Instant::now())));
     let response = if admitted {
         next.run(request).await
     } else {

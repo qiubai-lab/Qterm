@@ -111,6 +111,15 @@ impl JsonProfileRepository {
         Ok(ProfileCatalog { groups, profiles })
     }
 
+    // Only used on the private staging copy. Reload to validate the entire reference graph.
+    pub(super) fn stage_catalog(
+        &self,
+        groups: Vec<ProfileGroup>,
+        profiles: Vec<ConnectionProfile>,
+    ) -> Result<(), ProfileRepositoryError> {
+        self.save_unlocked(&ProfileCatalog { groups, profiles })?;
+        self.load_unlocked().map(|_| ())
+    }
     fn save_unlocked(&self, catalog: &ProfileCatalog) -> Result<(), ProfileRepositoryError> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|_| ProfileRepositoryError::Io)?;

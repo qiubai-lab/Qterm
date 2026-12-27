@@ -8,7 +8,8 @@ const MAX_GROUP_ID_LENGTH: usize = 128;
 const MAX_GROUP_NAME_LENGTH: usize = 80;
 pub const MAX_JUMP_PROFILES: usize = 4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum AuthPreference {
     Password,
     PrivateKey,

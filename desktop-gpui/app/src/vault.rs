@@ -7,7 +7,11 @@ mod key_generation;
 pub(crate) use key_generation::KeyAlgorithmPicker;
 mod view;
 
-use crate::{dialogs::Dialog, ui::ReadOnlyText, workbench::Workbench};
+use crate::{
+    dialogs::{Dialog, Submission},
+    ui::ReadOnlyText,
+    workbench::Workbench,
+};
 use editor::{CredentialManager, CredentialView, PrivateKeyDraft, VaultMode};
 use gpui::{ClipboardItem, Context};
 use qterm_core::domain::auth::SecretText;
@@ -34,18 +38,36 @@ impl Workbench {
         self.vault_request(Action::View, cx)
     }
 
+    fn submit_vault(&mut self, action: Action, submission: Submission, cx: &mut Context<Self>) {
+        let security = self.env.settings.security;
+        let (forget_device, feedback) = match &action {
+            Action::Change(..) => (true, Some("主密码已修改，凭证已完成迁移")),
+            Action::SetPassword {
+                current: Some(_), ..
+            } => (true, Some("主密码已重置，新的恢复密钥已保存")),
+            Action::SetPassword { .. } => (false, Some("凭证库已初始化，恢复密钥已保存")),
+            _ => (false, None),
+        };
+        self.account_result(
+            cx,
+            move |a| a.vault(action, security),
+            move |v, result, cx| {
+                if let Err(error) = result {
+                    return submission.fail(v, error, cx);
+                }
+                if forget_device {
+                    v.forget_current_device(cx);
+                }
+                submission.close(v, cx);
+                v.refresh_credential_manager(None, feedback, cx);
+            },
+        );
+    }
+
     pub(crate) fn vault_request(&mut self, action: Action, cx: &mut Context<Self>) {
         let refresh_profiles = matches!(action, Action::Clear(_) | Action::Delete(_));
         let is_lock = matches!(action, Action::Lock);
         let is_clear = matches!(action, Action::Clear(_));
-        let is_change = matches!(action, Action::Change(_, _));
-        let is_reset = matches!(
-            action,
-            Action::SetPassword {
-                current: Some(_),
-                ..
-            }
-        );
         let is_new_pass = matches!(action, Action::NewPassword(_, _));
         let is_new_key = matches!(action, Action::Import { .. } | Action::Generate { .. });
         let preferred = match &action {
@@ -116,14 +138,7 @@ impl Workbench {
                         v.refresh_credential_manager(None, Some("凭证库已锁定"), cx)
                     }
                     Outcome::Saved => {
-                        if is_change || is_reset {
-                            v.forget_current_device(cx);
-                        }
-                        let msg = if is_change {
-                            Some("主密码已修改，凭证已完成迁移")
-                        } else if is_reset {
-                            Some("主密码已重置，新的恢复密钥已保存")
-                        } else if is_new_pass {
+                        let msg = if is_new_pass {
                             Some("密码凭证已加密保存")
                         } else if is_new_key {
                             Some("私钥已加密保存")

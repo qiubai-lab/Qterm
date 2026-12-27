@@ -2,7 +2,7 @@
 use super::editor::{CredentialManager, PrivateKeyDraft};
 use crate::{
     dialogs::Dialog,
-    ui::{ButtonTone, action_button, icon},
+    ui::{ButtonTone, action_button, icon, primary_progress},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -114,17 +114,14 @@ impl Workbench {
                     action_button(
                         "cred-create-save",
                         "save",
-                        if mgr.busy {
-                            "保存中…"
-                        } else {
-                            "保存凭证"
-                        },
+                        "保存凭证",
                         ButtonTone::Primary,
                         t,
                         false,
                     )
                     .h(px(30.))
-                    .when(!can_save, |b| b.opacity(0.48))
+                    .when(mgr.busy, |b| primary_progress(b, "保存中", t, cx))
+                    .when(!can_save && !mgr.busy, |b| b.opacity(0.48))
                     .when(can_save, |b| {
                         b.on_click(cx.listener(|v, _, _, cx| v.save_new_password_credential(cx)))
                     }),
@@ -458,17 +455,14 @@ impl Workbench {
                         action_button(
                             "cred-pk-save",
                             "save",
-                            if mgr.busy {
-                                "保存中…"
-                            } else {
-                                "保存私钥"
-                            },
+                            "保存私钥",
                             ButtonTone::Primary,
                             t,
                             false,
                         )
                         .h(px(30.))
-                        .when(!can_save, |b| b.opacity(0.48))
+                        .when(mgr.busy, |b| primary_progress(b, "保存中", t, cx))
+                        .when(!can_save && !mgr.busy, |b| b.opacity(0.48))
                         .when(can_save, |b| {
                             b.on_click(
                                 cx.listener(|v, _, _, cx| v.save_new_private_key_credential(cx)),

@@ -19,10 +19,39 @@ fn with_alpha(color: u32, alpha: u8) -> Rgba {
 
 impl Theme {
     pub fn server_icon_bg(&self, color: Option<u32>) -> u32 {
-        if self.high_contrast {
+        let Some(color) = color else {
             return self.accent_bg;
+        };
+        if self.high_contrast {
+            return self.surface;
         }
-        color.map_or(self.accent_bg, |c| blend(c, self.surface, 12))
+        // A stronger tint can push saturated colors below 3:1 on light surfaces.
+        let tint = if self.kind() == AppTheme::Light {
+            8
+        } else {
+            12
+        };
+        blend(color, self.surface, tint)
+    }
+
+    /// Use the same contrast-adjusted ink for the glyph and its outline.
+    pub fn server_icon_badge(&self, ink: u32) -> (u32, u32, u32) {
+        (ink, self.server_icon_bg(Some(ink)), ink)
+    }
+
+    pub fn server_highlight(&self, color: Option<u32>, progress: f32) -> (u32, Rgba, Rgba) {
+        let (ink, bg, border) = color
+            .map(|ink| self.server_icon_badge(ink))
+            .unwrap_or_else(|| (self.accent, self.accent_bg, self.group_heading_border()));
+        if self.high_contrast {
+            return (ink, rgb(bg), rgb(border));
+        }
+        let progress = progress.clamp(0., 1.);
+        (
+            blend(ink, self.icon, (progress * 100.).round() as u32),
+            rgb(bg).opacity(progress),
+            rgb(border).opacity(progress),
+        )
     }
 
     pub fn kind(&self) -> AppTheme {
@@ -546,6 +575,44 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::SERVER_ICON_PRESETS;
+
+    #[test]
+    fn server_icon_outline_matches_the_visible_glyph_across_themes() {
+        for preset in [AppTheme::Dark, AppTheme::Light, AppTheme::Cyberpunk] {
+            let base = Theme::from(preset);
+            for t in [base, base.contrasting(base.contrast_palette())] {
+                for (_, color) in SERVER_ICON_PRESETS {
+                    let ink = t.server_icon(color);
+                    let (glyph, bg, border) = t.server_icon_badge(ink);
+                    assert_eq!((glyph, border), (ink, ink));
+                    assert_eq!(bg, t.server_icon_bg(Some(ink)));
+                    let active = (ink, rgb(bg), rgb(ink));
+                    assert_eq!(t.server_highlight(Some(ink), 1.), active);
+                    if t.high_contrast {
+                        assert_eq!(t.server_highlight(Some(ink), 0.), active);
+                    }
+                }
+                assert_eq!(
+                    t.server_highlight(None, 1.),
+                    (t.accent, rgb(t.accent_bg), rgb(t.group_heading_border()))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn server_highlight_fades_from_local_without_hiding_the_glyph() {
+        let t = Theme::from(AppTheme::Cyberpunk);
+        for color in [None, Some(t.server_icon(SERVER_ICON_PRESETS[4].1))] {
+            let (start, bg, border) = t.server_highlight(color, 0.);
+            assert_eq!((start, bg.a, border.a), (t.icon, 0., 0.));
+            let (mid, bg, border) = t.server_highlight(color, 0.5);
+            assert_ne!(mid, start);
+            assert_ne!(mid, color.unwrap_or(t.accent));
+            assert_eq!((bg.a, border.a), (0.5, 0.5));
+        }
+    }
 
     #[test]
     fn theme_kind_and_materials_resolve_for_all_presets() {

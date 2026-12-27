@@ -4,7 +4,9 @@ use crate::ui::transition;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     theme::mono,
-    ui::{ButtonTone, action_button, badge, dialog_shell, feedback_slot, icon, tool},
+    ui::{
+        ButtonTone, action_button, badge, dialog_shell, feedback_slot, icon, primary_progress, tool,
+    },
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -69,7 +71,12 @@ impl Workbench {
             .into_any_element()
     }
 
-    pub(crate) fn dialog_layers(&mut self, a11y: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(crate) fn dialog_layers(
+        &mut self,
+        viewport: Size<Pixels>,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let reduced = cx.reduce_motion();
         let mut layers = Vec::new();
         // One scrim stays put through child dialogs, replacements and reversals.
@@ -131,20 +138,35 @@ impl Workbench {
             } else {
                 frame.offset
             };
-            let panel = self.render_dialog_entry(d, a11y && !d.closing, cx);
+            let panel = self.render_dialog_entry(d, viewport, a11y && !d.closing, cx);
             let content = div()
                 .absolute()
                 .size_full()
                 .top(px(offset))
                 .left_0()
-                .child(panel);
+                .child(panel)
+                .when(d.is_submitting(), |layer| {
+                    layer.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .occlude()
+                            .cursor(CursorStyle::Arrow),
+                    )
+                });
             layers.push(Self::overlay_layer(d.layer_id, frame, content, cx));
         }
         self.closing_dialogs.retain(|d| !d.transition.hidden());
         layers
     }
 
-    fn render_dialog_entry(&self, d: &Dialog, a11y: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_dialog_entry(
+        &self,
+        d: &Dialog,
+        viewport: Size<Pixels>,
+        a11y: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = self.theme();
         if let Some(conn) = &d.connection_editor {
             return self.connection_editor_view(d, conn, a11y, cx);
@@ -165,7 +187,10 @@ impl Workbench {
             return self.server_login_dialog_view(d, login, a11y, cx);
         }
         if let Some(settings) = &d.settings_editor {
-            return self.settings_dialog_view(d, settings, a11y, cx);
+            return self.settings_dialog_view(d, settings, viewport, a11y, cx);
+        }
+        if let Some(w) = &d.sync_wizard {
+            return self.sync_view(d, w, a11y, cx);
         }
         if let Some(wizard) = &d.merge_wizard {
             return self.merge_wizard_view(d, wizard, a11y, cx);
@@ -251,12 +276,13 @@ impl Workbench {
         let (badge_fg, badge_bg, badge_border) = if is_danger {
             (t.danger, t.danger_bg, t.danger)
         } else if d.server_color.is_some() {
-            let color = super::server_color::parse_color(d.fields[0].value());
-            (
-                color.map_or(t.dim, |c| t.server_icon(c)),
-                t.workspace_tab_active_bg,
-                t.workspace_tab_active_border,
-            )
+            super::server_color::parse_color(d.fields[0].value())
+                .map(|color| t.server_icon_badge(t.server_icon(color)))
+                .unwrap_or((
+                    t.dim,
+                    t.workspace_tab_active_bg,
+                    t.workspace_tab_active_border,
+                ))
         } else {
             (t.accent, t.accent_bg, t.group_heading_border())
         };
@@ -316,7 +342,7 @@ impl Workbench {
             body = body.child(self.server_color_controls(d, picker, cx));
         }
         for (i, field) in d.fields.iter().enumerate() {
-            let active = d.selected == i;
+            let active = !d.is_submitting() && d.selected == i;
             body = body.child(self.render_dialog_field(i, field, active, a11y, false, cx));
         }
         let error = d.error.as_ref().or(self.notice.as_ref());
@@ -395,89 +421,94 @@ impl Workbench {
                     );
             }
         }
-        let header =
-            div()
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .justify_between()
-                .gap(px(space::MD))
-                .px(px(space::XL))
-                .py(px(space::LG + 2.))
-                .rounded_t(px(radius::XL - 1.))
-                .bg(t.dialog_header_bg(is_danger))
-                .border_b_1()
-                .border_color(rgb(t.subtle))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(space::MD))
-                        .min_w_0()
-                        .flex_1()
-                        .child(
-                            div()
-                                .size(px(30.))
-                                .flex_shrink_0()
-                                .rounded(px(radius::MD))
-                                .bg(rgb(badge_bg))
-                                .border_1()
-                                .border_color(rgb(badge_border))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon(header_icon, size::ICON_MD, badge_fg)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .min_w_0()
-                                .gap(px(1.))
-                                .child(
+        let header = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .px(px(space::XL))
+            .py(px(space::LG + 2.))
+            .rounded_t(px(radius::XL - 1.))
+            .bg(t.dialog_header_bg(is_danger))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .size(px(30.))
+                            .flex_shrink_0()
+                            .rounded(px(radius::MD))
+                            .bg(rgb(badge_bg))
+                            .border_1()
+                            .border_color(rgb(badge_border))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(header_icon, size::ICON_MD, badge_fg)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .typo(Type::TITLE)
+                                    .text_color(rgb(t.text_strong))
+                                    .truncate()
+                                    .child(d.title.clone()),
+                            )
+                            .when_some(d.subtitle.clone(), |col, sub| {
+                                col.child(
                                     div()
-                                        .typo(Type::TITLE)
-                                        .text_color(rgb(t.text_strong))
+                                        .typo(Type::CAPTION)
+                                        .text_color(rgb(t.muted))
                                         .truncate()
-                                        .child(d.title.clone()),
+                                        .child(sub),
                                 )
-                                .when_some(d.subtitle.clone(), |col, sub| {
-                                    col.child(
-                                        div()
-                                            .typo(Type::CAPTION)
-                                            .text_color(rgb(t.muted))
-                                            .truncate()
-                                            .child(sub),
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .when_some(d.status_pill.clone(), |bar, (text, positive)| {
+                        bar.child(badge(
+                            text,
+                            if positive { t.accent } else { t.muted },
+                            if positive { t.accent_bg } else { t.raised },
+                            if positive { t.accent } else { t.border },
+                        ))
+                    })
+                    .when(!d.persistent, |bar| {
+                        bar.child(
+                            tool("dialog-dismiss", "close", "", t, false)
+                                .when(d.is_submitting(), |b| b.opacity(opacity::DISABLED))
+                                .when(!d.is_submitting(), |b| {
+                                    b.on_click(
+                                        cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
                                     )
                                 }),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap(px(space::MD))
-                        .when_some(d.status_pill.clone(), |bar, (text, positive)| {
-                            bar.child(badge(
-                                text,
-                                if positive { t.accent } else { t.muted },
-                                if positive { t.accent_bg } else { t.raised },
-                                if positive { t.accent } else { t.border },
-                            ))
-                        })
-                        .when(!d.persistent, |bar| {
-                            bar.child(tool("dialog-dismiss", "close", "", t, false).on_click(
-                                cx.listener(|view, _, window, cx| view.dismiss(window, cx)),
-                            ))
-                        }),
-                );
+                        )
+                    }),
+            );
         let mut panel = dialog_shell("dialog", d.title.clone(), panel_width, t)
             .child(header)
             .child(body);
         if d.footer_mode {
             let invalid_color = d.invalid_server_color();
-            let mut footer = div()
+            let footer = div()
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -501,46 +532,57 @@ impl Workbench {
                     )
                     .flex_1(),
                 );
-            let mut buttons = div()
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap(px(space::MD));
-            for (i, choice) in d.choices.iter().enumerate() {
-                let active = i + d.fields.len() == d.selected;
-                let prominent =
-                    matches!(choice.tone, ButtonTone::Primary | ButtonTone::DangerFilled);
-                let disabled = invalid_color && choice.tone == ButtonTone::Primary;
-                buttons =
-                    buttons.child(
-                        action_button(
-                            ("choice", i),
-                            choice.icon,
-                            choice.label.clone(),
-                            choice.tone,
-                            t,
-                            active,
-                        )
-                        .h(px(30.))
-                        .when(prominent, |btn| btn.px(px(14.)))
-                        .when(active, |btn| btn.aria_active_descendant())
-                        .when(disabled, |btn| {
-                            btn.opacity(opacity::DISABLED).cursor(CursorStyle::Arrow)
-                        })
-                        .when(!disabled, |btn| {
-                            btn.on_click(cx.listener(move |view, _, window, cx| {
-                                view.finish(Some(i), window, cx)
-                            }))
-                        }),
-                    );
-            }
-            footer = footer.child(buttons);
-            panel = panel.child(footer);
+            panel = panel.child(footer.child(self.dialog_buttons(d, cx)));
         }
         self.dialog_backdrop(d, panel, cx)
     }
 
-    fn dialog_backdrop(
+    pub(crate) fn dialog_buttons(&self, d: &Dialog, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let invalid_color = d.invalid_server_color();
+        let mut buttons = div()
+            .id("dialog-buttons")
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(space::MD))
+            .when_some(d.button_bounds.as_ref(), |row, bounds| {
+                row.track_scroll(bounds)
+            });
+        for (i, choice) in d.choices.iter().enumerate() {
+            // The login form's last tab stop is the trust switch.
+            let active = d.server_login_dialog.is_none() && i + d.fields.len() == d.selected;
+            let prominent = matches!(choice.tone, ButtonTone::Primary | ButtonTone::DangerFilled);
+            let status = d.pending_status(i);
+            let disabled = (invalid_color && choice.tone == ButtonTone::Primary)
+                || (d.is_submitting() && status.is_none());
+            buttons = buttons.child(
+                action_button(
+                    ("choice", i),
+                    choice.icon,
+                    choice.label.clone(),
+                    choice.tone,
+                    t,
+                    active,
+                )
+                .h(px(size::CONTROL_MD + space::XXS))
+                .when(prominent, |btn| btn.px(px(space::LG + space::XXS)))
+                .when_some(status, |btn, text| primary_progress(btn, text, t, cx))
+                .when(active, |btn| btn.aria_active_descendant())
+                .when(disabled, |btn| {
+                    btn.opacity(opacity::DISABLED).cursor(CursorStyle::Arrow)
+                })
+                .when(!disabled && status.is_none(), |btn| {
+                    btn.on_click(
+                        cx.listener(move |view, _, window, cx| view.finish(Some(i), window, cx)),
+                    )
+                }),
+            );
+        }
+        buttons
+    }
+
+    pub(crate) fn dialog_backdrop(
         &self,
         d: &Dialog,
         panel: Stateful<Div>,

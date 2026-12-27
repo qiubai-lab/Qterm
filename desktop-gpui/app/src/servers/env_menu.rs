@@ -86,19 +86,14 @@ impl Workbench {
         } else {
             "server"
         };
-        let leading_color = if is_locked {
-            t.warning
+        let (leading_color, leading_bg, leading_border) = if is_locked {
+            (t.warning, t.warning_bg, t.warning)
         } else if let Some(origin) = &current_origin {
-            self.server_icon_color(origin).unwrap_or(t.selection_marker)
+            self.server_icon_color(origin)
+                .map(|ink| t.server_icon_badge(ink))
+                .unwrap_or_else(|| (t.selection_marker, t.accent_bg, t.selection_border()))
         } else {
-            t.icon
-        };
-        let leading_bg = if is_locked {
-            t.warning_bg
-        } else if is_remote_active {
-            t.accent_bg
-        } else {
-            t.control_bg()
+            (t.icon, t.control_bg(), t.subtle)
         };
 
         let summary = div()
@@ -120,22 +115,16 @@ impl Workbench {
                 div()
                     .id("env-summary-icon")
                     .when(is_locked, |d| d.hover_tip("当前环境已锁定", t))
-                    .size(px(28.))
+                    .size(px(size::CONTROL_MD))
                     .flex_shrink_0()
                     .rounded(px(radius::SM))
                     .bg(rgb(leading_bg))
                     .border_1()
-                    .border_color(rgb(if is_locked {
-                        t.warning
-                    } else if is_remote_active {
-                        t.selection_border()
-                    } else {
-                        t.subtle
-                    }))
+                    .border_color(rgb(leading_border))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon(leading_icon, 14., leading_color)),
+                    .child(icon(leading_icon, size::ICON_SM, leading_color)),
             )
             .child(
                 div()

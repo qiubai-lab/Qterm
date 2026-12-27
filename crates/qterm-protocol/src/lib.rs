@@ -1,5 +1,6 @@
 //! Transport contracts shared by desktop IPC and HTTP.
 pub mod bootstrap;
+pub mod configuration_sync;
 pub mod device;
 pub mod drafts;
 pub mod errors;
