@@ -2,10 +2,12 @@
 //! dialogs, triggering validation errors, opening popovers, toggling pin,
 //! and switching across Dark / Light / Cyberpunk themes.
 use super::Workbench;
+use crate::design::space;
 use crate::dialogs::Dialog;
 use crate::popover::Popover;
+use crate::settings::editor::{FONT_ROWS, SettingsTab};
 use anyhow::{Context, Result, ensure};
-use gpui::{AnyWindowHandle, AsyncApp, Bounds, Pixels, WeakEntity, point, px};
+use gpui::{AnyWindowHandle, AsyncApp, Bounds, Pixels, WeakEntity, point, px, size};
 use qterm_core::domain::settings::AppTheme;
 use std::time::Duration;
 
@@ -114,6 +116,51 @@ pub(super) async fn exercise(
                 AppTheme::Dark | AppTheme::Cyberpunk => gpui::WindowAppearance::Dark,
             };
             ensure!(native == expected, "{theme:?} has {native:?} window chrome");
+        }
+    }
+
+    // The font presets, size controls and preview must fit even at minimum window size.
+    let scroll = this
+        .update(cx, |v, cx| {
+            v.settings(cx);
+            let ed = v.dialogs.last_mut()?.settings_editor.as_mut()?;
+            ed.select_tab(SettingsTab::Typography);
+            Some(ed.detail_scroll.clone())
+        })?
+        .context("settings did not open")?;
+    for (width, height, theme) in [
+        (768., 564., AppTheme::Cyberpunk),
+        (640., 480., AppTheme::Light),
+        (520., 410., AppTheme::Dark),
+    ] {
+        handle.update(cx, |_, w, _| w.resize(size(px(width), px(height))))?;
+        for (row, value) in std::iter::once((0, FONT_ROWS[0].default))
+            .chain(FONT_ROWS.iter().enumerate().map(|(i, spec)| (i, spec.max)))
+        {
+            this.update(cx, |v, cx| -> Result<()> {
+                v.env.settings.appearance.theme = theme;
+                let ed = v
+                    .dialogs
+                    .last_mut()
+                    .and_then(|d| d.settings_editor.as_mut())
+                    .context("settings closed during resize")?;
+                ed.select_font_tab(row);
+                ed.set_field_value(row, &value.to_string());
+                cx.notify();
+                Ok(())
+            })??;
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            let page = scroll.bounds_for_item(0).context("missing font page")?;
+            let bottom = scroll.bounds().bottom() - page.bottom();
+            ensure!(
+                page.size.height > px(0.)
+                    && scroll.max_offset().y == px(0.)
+                    && (px(space::MD)..=px(space::LG)).contains(&bottom),
+                "font page {width}×{height} ({row}) has {:?} overflow and {bottom:?} bottom gap",
+                scroll.max_offset()
+            );
         }
     }
 

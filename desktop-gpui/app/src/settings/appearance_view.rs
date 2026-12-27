@@ -1,8 +1,7 @@
-//! Appearance section of System Settings: inset workbench theme cards, segmented font switcher,
-//! and a live typography preview canvas.
+//! Theme presets for Appearance and a live font and size preview for Typography.
 use super::editor::{FONT_ROWS, SettingsEditor};
 use crate::{
-    design::{Type, Typography, radius, space},
+    design::{Type, Typography, radius, size, space},
     theme::{FontPreset, Theme, mono},
     ui::icon,
     workbench::Workbench,
@@ -12,65 +11,45 @@ use qterm_core::domain::settings::AppTheme;
 
 const SEGMENT_SPRING: SpringConfig = SpringConfig::new(580.0, 44.0, 1.0);
 const TONE_SPRING: SpringConfig = SpringConfig::new(480.0, 42.0, 1.0);
+const PREVIEW_LEADING: f32 = 1.25;
+const PREVIEW_MIN_HEIGHT: f32 = FONT_ROWS[0].max as f32 * PREVIEW_LEADING;
 
 impl Workbench {
     pub(super) fn settings_appearance_stage(
         &self,
         ed: &SettingsEditor,
-        a11y: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(space::XS))
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .line_height(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.muted))
-                            .child("主题预设"),
-                    )
-                    .child(self.theme_preset_row(ed, cx)),
+                    .typo(Type::CAPTION.weight(FontWeight::SEMIBOLD))
+                    .text_color(rgb(t.muted))
+                    .child("主题预设"),
             )
-            .child(self.font_segment_bar(ed, cx))
-            .child(self.font_live_preview_card(ed, a11y, cx))
+            .child(self.theme_preset_row(ed, cx))
             .into_any_element()
     }
 
     pub(super) fn settings_typography_stage(
         &self,
         ed: &SettingsEditor,
-        _a11y: bool,
+        a11y: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = self.theme();
         div()
             .flex()
             .flex_col()
-            .gap(px(space::LG))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .line_height(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.muted))
-                            .child("字体风格"),
-                    )
-                    .child(self.font_preset_grid(ed, cx)),
-            )
+            .flex_1()
+            .min_h_0()
+            .gap(px(space::SM))
+            .child(self.font_preset_grid(ed, cx))
+            .child(self.font_segment_bar(ed, cx))
+            .child(self.font_live_preview_card(ed, a11y, cx))
             .into_any_element()
     }
 
@@ -83,9 +62,10 @@ impl Workbench {
             t.accent
         };
 
-        let mut grid = div().flex().flex_col().gap(px(space::SM)).flex_shrink_0();
+        // Share spare height evenly between the two preset rows and the live preview.
+        let mut grid = div().flex().flex_col().gap(px(space::SM)).flex_grow(2.);
         for row_presets in FontPreset::ALL.chunks(2) {
-            let mut row = div().flex().gap(px(space::MD));
+            let mut row = div().flex().flex_grow(1.).gap(px(space::MD));
             for &preset in row_presets {
                 let selected = active_preset == preset;
                 row = row.child(
@@ -98,7 +78,8 @@ impl Workbench {
                         .overflow_hidden()
                         .flex_1()
                         .min_w_0()
-                        .p(px(space::MD))
+                        .px(px(space::MD))
+                        .py(px(space::XXS))
                         .rounded(px(radius::LG))
                         .cursor_pointer()
                         .border_1()
@@ -109,7 +90,8 @@ impl Workbench {
                         })
                         .flex()
                         .flex_col()
-                        .gap(px(space::XS))
+                        .justify_evenly()
+                        .gap(px(space::XXS))
                         .child(
                             div()
                                 .flex()
@@ -124,9 +106,10 @@ impl Workbench {
                                         .min_w_0()
                                         .child(
                                             div()
-                                                .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                                                .typo(Type::LABEL)
+                                                .flex_shrink_0()
                                                 .text_color(rgb(if selected {
-                                                    t.text_strong
+                                                    t.readable(t.text_strong, t.selection_surface)
                                                 } else {
                                                     t.text
                                                 }))
@@ -135,14 +118,18 @@ impl Workbench {
                                         .child(
                                             div()
                                                 .typo(Type::MICRO)
-                                                .text_color(rgb(t.dim))
+                                                .text_color(rgb(if selected {
+                                                    t.readable(t.dim, t.selection_surface)
+                                                } else {
+                                                    t.dim
+                                                }))
                                                 .truncate()
                                                 .child(preset.pair_tag()),
                                         ),
                                 )
                                 .child(
                                     div()
-                                        .size(px(14.))
+                                        .size(px(size::ICON_SM))
                                         .rounded_full()
                                         .flex_shrink_0()
                                         .flex()
@@ -160,14 +147,14 @@ impl Workbench {
                         .child(
                             div()
                                 .px(px(space::SM))
-                                .py(px(space::XS))
+                                .flex_grow(0.4)
                                 .rounded(px(radius::SM))
                                 .bg(rgb(t.canvas))
                                 .border_1()
                                 .border_color(rgb(t.subtle))
                                 .flex()
                                 .flex_col()
-                                .gap(px(space::XXS))
+                                .justify_evenly()
                                 .child(
                                     div()
                                         .font(preset.ui_font())
@@ -400,7 +387,11 @@ impl Workbench {
                                     .text_size(px(11.))
                                     .line_height(px(14.))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(if selected { t.text_strong } else { t.text }))
+                                    .text_color(rgb(if selected {
+                                        t.readable(t.text_strong, t.selection_surface)
+                                    } else {
+                                        t.text
+                                    }))
                                     .child(label),
                             )
                             .when(selected, |d| {
@@ -456,7 +447,7 @@ impl Workbench {
                     .border_color(rgb(t.selection_border()))
                     .shadow(t.button_surface_shadow(false))
                     .with_spring(
-                        "appearance-font-tab-pill",
+                        "typography-font-tab-pill",
                         SpringAnimation::new(SEGMENT_SPRING)
                             .to(ed.font_tab as f32)
                             .with_epsilon(0.005),
@@ -468,7 +459,7 @@ impl Workbench {
             let selected = ed.font_tab == i;
             track = track.child(
                 div()
-                    .id(("appearance-font-tab", i))
+                    .id(("typography-font-tab", i))
                     .role(Role::Tab)
                     .aria_label(label)
                     .aria_selected(selected)
@@ -496,7 +487,7 @@ impl Workbench {
                             .font_weight(FontWeight::MEDIUM)
                             .child(label)
                             .with_spring(
-                                ("appearance-font-tab-tone", i),
+                                ("typography-font-tab-tone", i),
                                 SpringAnimation::new(TONE_SPRING)
                                     .to(selected)
                                     .with_epsilon(0.01),
@@ -523,9 +514,10 @@ impl Workbench {
         }
 
         div()
-            .h(px(30.))
-            .p(px(2.5))
-            .rounded(px(7.5))
+            .h(px(size::CONTROL_MD))
+            .flex_shrink_0()
+            .p(px(space::XXS))
+            .rounded(px(radius::LG))
             .bg(rgb(t.panel_bg()))
             .border_1()
             .border_color(rgb(t.subtle))
@@ -545,27 +537,25 @@ impl Workbench {
         let spec = &FONT_ROWS[row];
         let field = &ed.fields[row];
         let active = ed.active_field == Some(row);
-        let current_num = field
-            .value()
-            .trim()
-            .parse::<u8>()
-            .unwrap_or(spec.default)
-            .clamp(10, spec.max);
-        let is_default = current_num == spec.default;
+        let input = field.value().trim().parse::<u8>().ok();
+        let current_num = input.unwrap_or(spec.default).clamp(10, spec.max);
+        let is_default = input == Some(spec.default);
         let can_dec = current_num > 10;
         let can_inc = current_num < spec.max;
         let preview_px = f32::from(current_num);
 
         let controls = div()
             .flex()
+            .flex_shrink_0()
             .items_center()
-            .gap(px(8.))
+            .gap(px(space::XS))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .h(px(28.))
-                    .rounded(px(6.))
+                    .h(px(size::CONTROL_MD))
+                    .flex_shrink_0()
+                    .rounded(px(radius::MD))
                     .bg(rgb(t.control_bg()))
                     .border_1()
                     .border_color(rgb(if active { t.focus } else { t.border }))
@@ -575,7 +565,7 @@ impl Workbench {
                             .id(("font-dec", row))
                             .role(Role::Button)
                             .aria_label(format!("减小{}", spec.label))
-                            .w(px(26.))
+                            .w(px(size::CONTROL_SM))
                             .h_full()
                             .rounded_l(px(5.))
                             .flex()
@@ -607,8 +597,15 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .h_full()
-                            .pr(px(5.))
-                            .child(self.compact_numeric_input(row, field, active, 32., a11y, cx))
+                            .pr(px(space::XS))
+                            .child(self.compact_numeric_input(
+                                row,
+                                field,
+                                active,
+                                size::CONTROL_LG,
+                                a11y,
+                                cx,
+                            ))
                             .child(
                                 div()
                                     .font_family(mono())
@@ -622,7 +619,7 @@ impl Workbench {
                             .id(("font-inc", row))
                             .role(Role::Button)
                             .aria_label(format!("增大{}", spec.label))
-                            .w(px(26.))
+                            .w(px(size::CONTROL_SM))
                             .h_full()
                             .rounded_r(px(5.))
                             .flex()
@@ -655,13 +652,14 @@ impl Workbench {
                     .id(("font-reset", row))
                     .role(Role::Button)
                     .aria_label(format!("恢复{}默认", spec.label))
-                    .h(px(26.))
-                    .px(px(8.))
-                    .rounded(px(5.))
+                    .h(px(size::CONTROL_MD))
+                    .flex_shrink_0()
+                    .px(px(space::XS))
+                    .rounded(px(radius::MD))
                     .flex()
                     .items_center()
-                    .gap(px(4.))
-                    .text_size(px(11.))
+                    .gap(px(space::XS))
+                    .typo(Type::BODY_SM)
                     .text_color(rgb(if is_default { t.text_disabled } else { t.muted }))
                     .when(!is_default, |d| {
                         d.cursor_pointer()
@@ -686,54 +684,74 @@ impl Workbench {
                     .child("恢复默认"),
             );
 
-        let preview_body: AnyElement = match row {
-            0 => div()
-                .flex()
-                .flex_col()
-                .gap(px(3.))
-                .font_family(mono())
-                .text_size(px(preview_px))
-                .line_height(px((preview_px * 1.4).round()))
+        // Full-width rows wrap into a clipped second column when space is tight.
+        // This keeps only complete lines visible, even at the largest terminal size.
+        let preview = div()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .flex_wrap()
+            .content_start()
+            .justify_center()
+            .gap(px(space::XS))
+            .typo(Type::new(
+                preview_px,
+                (preview_px * PREVIEW_LEADING).ceil(),
+                FontWeight::NORMAL,
+            ));
+        let preview_body = match row {
+            0 => preview
+                .font(ed.font_preset.mono_font())
                 .child(
                     div()
+                        .w_full()
+                        .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(px(space::SM))
                         .child(div().text_color(rgb(t.accent)).child("~"))
                         .child(div().text_color(rgb(t.focus)).child("$"))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .text_color(rgb(t.text_strong))
                                 .child("echo \"你好, Qterm\""),
                         ),
                 )
-                .child(div().text_color(rgb(t.text)).child("你好, Qterm"))
-                .into_any_element(),
-            1 => div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .w_full()
-                .text_size(px(preview_px))
-                .line_height(px((preview_px * 1.4).round()))
-                .child(preview_file_row("files", "src/", "目录", t.accent, t))
+                .child(
+                    div()
+                        .w_full()
+                        .flex_shrink_0()
+                        .text_color(rgb(t.text))
+                        .child("你好, Qterm"),
+                ),
+            1 => preview
+                .font(ed.font_preset.ui_font())
                 .child(preview_file_row(
-                    "files",
+                    ed.font_preset,
+                    "src/",
+                    "目录",
+                    t.accent,
+                    t,
+                ))
+                .child(preview_file_row(
+                    ed.font_preset,
                     "Cargo.toml",
                     "2.4 KB",
                     t.muted,
                     t,
                 ))
-                .child(preview_file_row("files", "README.md", "8.1 KB", t.muted, t))
-                .into_any_element(),
-            _ => div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .w_full()
-                .font_family(mono())
-                .text_size(px(preview_px))
-                .line_height(px((preview_px * 1.4).round()))
+                .child(preview_file_row(
+                    ed.font_preset,
+                    "README.md",
+                    "8.1 KB",
+                    t.muted,
+                    t,
+                )),
+            _ => preview
+                .font(ed.font_preset.mono_font())
                 .child(preview_git_row(
                     "M",
                     "desktop-gpui/app/src/settings/appearance_view.rs",
@@ -751,46 +769,46 @@ impl Workbench {
                     "desktop-gpui/app/src/settings.rs",
                     t.danger,
                     t,
-                ))
-                .into_any_element(),
+                )),
         };
 
         div()
-            .rounded(px(9.))
+            .rounded(px(radius::XL))
             .bg(rgb(t.surface))
             .border_1()
             .border_color(rgb(t.subtle))
             .flex()
             .flex_col()
+            .flex_grow(1.)
+            .flex_basis(px(size::ROW_DETAIL + PREVIEW_MIN_HEIGHT + 2.))
+            .min_h_0()
             .child(
                 div()
-                    .rounded_t(px(8.))
-                    .px(px(12.))
-                    .py(px(7.))
+                    .h(px(size::ROW_DETAIL))
+                    .flex_shrink_0()
+                    .px(px(space::MD))
                     .border_b_1()
                     .border_color(rgb(t.subtle))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap_2()
+                    .gap(px(space::XS))
                     .child(
                         div()
+                            .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(12.))
-                                    .line_height(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .typo(Type::BODY_STRONG)
+                                    .truncate()
                                     .text_color(rgb(t.text_strong))
                                     .child(spec.label),
                             )
                             .child(
                                 div()
                                     .font_family(mono())
-                                    .text_size(px(10.))
-                                    .line_height(px(13.))
+                                    .typo(Type::CAPTION)
                                     .text_color(rgb(t.dim))
                                     .child(spec.range),
                             ),
@@ -799,9 +817,10 @@ impl Workbench {
             )
             .child(
                 div()
-                    .rounded_b(px(8.))
-                    .h(px(88.))
-                    .px(px(14.))
+                    .rounded_b(px(radius::LG))
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(space::LG))
                     .bg(rgb(t.canvas))
                     .overflow_hidden()
                     .flex()
@@ -812,13 +831,15 @@ impl Workbench {
 }
 
 fn preview_file_row(
-    glyph: &'static str,
+    preset: FontPreset,
     name: &'static str,
     size: &'static str,
     icon_color: u32,
     t: Theme,
 ) -> Div {
     div()
+        .w_full()
+        .flex_shrink_0()
         .flex()
         .items_center()
         .justify_between()
@@ -829,14 +850,21 @@ fn preview_file_row(
                 .items_center()
                 .gap(px(7.))
                 .min_w_0()
-                .child(icon(glyph, 12., icon_color))
+                .child(icon("files", size::ICON_XS, icon_color))
                 .child(div().text_color(rgb(t.text)).truncate().child(name)),
         )
-        .child(div().font_family(mono()).text_color(rgb(t.dim)).child(size))
+        .child(
+            div()
+                .font(preset.mono_font())
+                .text_color(rgb(t.dim))
+                .child(size),
+        )
 }
 
 fn preview_git_row(status: &'static str, path: &'static str, color: u32, t: Theme) -> Div {
     div()
+        .w_full()
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(8.))

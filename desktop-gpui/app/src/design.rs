@@ -43,6 +43,10 @@ pub mod radius {
 pub mod size {
     pub const TITLEBAR: f32 = 36.;
     pub const TITLEBAR_DIVIDER: f32 = 1.;
+    /// Space inside the brand plate reserved for the native macOS buttons.
+    pub const TRAFFIC_LIGHT_SPACE: f32 = if cfg!(target_os = "macos") { 66. } else { 0. };
+    pub const TITLEBAR_BRAND_WIDTH: f32 =
+        TRAFFIC_LIGHT_SPACE + if cfg!(qterm_dev) { 108. } else { 88. };
     pub const MAC_TRAFFIC_LIGHT_LEFT: f32 = 13.;
     // GPUI positions the top edge of the 14 pt AppKit buttons.
     pub const MAC_TRAFFIC_LIGHT_TOP: f32 = (TITLEBAR - TITLEBAR_DIVIDER - 14.) / 2.;

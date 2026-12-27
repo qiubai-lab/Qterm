@@ -1,5 +1,5 @@
 //! Pure state machine and validation rules for the redesigned Settings dialog.
-use super::Preferences;
+use super::{Preferences, Setting};
 use crate::dialogs::Field;
 use gpui::ScrollHandle;
 use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySettings};
@@ -51,16 +51,16 @@ impl SettingsTab {
             Self::Appearance => (
                 "eye",
                 "外观",
-                "主题与字号",
+                "主题与对比度",
                 "外观",
-                "选择工作台主题并实时预览各面板字号。",
+                "选择工作台主题，调整界面对比度。",
             ),
             Self::Typography => (
                 "edit",
                 "字体",
-                "界面与终端字体",
+                "字体风格与字号",
                 "字体",
-                "切换全局界面与终端字体风格，点击右下角保存后应用生效。",
+                "选择字体风格，分别调整终端、文件管理和 Git 的字号。",
             ),
             Self::Security => (
                 "lock",
@@ -285,7 +285,7 @@ impl SettingsEditor {
 
     pub fn tab_field_range(&self) -> std::ops::Range<usize> {
         match self.tab {
-            SettingsTab::Appearance => self.font_tab..self.font_tab + 1,
+            SettingsTab::Typography => self.font_tab..self.font_tab + 1,
             SettingsTab::Security => 3..5,
             SettingsTab::General if self.can_edit_root() => 5..6,
             _ => 0..0,
@@ -367,16 +367,22 @@ impl SettingsEditor {
         Some(spec.default)
     }
 
-    pub fn sync_saved(&mut self, prefs: Preferences) {
-        let a = prefs.appearance;
-        let s = prefs.security;
-        let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
-        self.theme = a.theme;
-        self.set_field_value(0, &a.terminal_font_size.pixels().to_string());
-        self.set_field_value(1, &a.file_browser_font_size.pixels().to_string());
-        self.set_field_value(2, &a.git_font_size.pixels().to_string());
-        self.set_field_value(3, &fmt_opt(s.credential_auto_lock_after_seconds));
-        self.set_field_value(4, &fmt_opt(s.terminal_auto_lock_after_seconds));
+    // A save can finish after the user has moved to another page. Keep its drafts intact.
+    pub(super) fn sync_saved(&mut self, saved: Setting) {
+        match saved {
+            Setting::Theme(theme) => self.theme = theme,
+            Setting::Typography(a, _) => {
+                self.set_field_value(0, &a.terminal_font_size.pixels().to_string());
+                self.set_field_value(1, &a.file_browser_font_size.pixels().to_string());
+                self.set_field_value(2, &a.git_font_size.pixels().to_string());
+            }
+            Setting::Security(s) => {
+                let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
+                self.set_field_value(3, &fmt_opt(s.credential_auto_lock_after_seconds));
+                self.set_field_value(4, &fmt_opt(s.terminal_auto_lock_after_seconds));
+            }
+            Setting::Terminal(_) | Setting::Updates(_) => {}
+        }
     }
 
     pub fn set_feedback(&mut self, message: impl Into<String>, is_error: bool) {
@@ -393,7 +399,10 @@ impl SettingsEditor {
             || self.fields[4].value().trim() != fmt_opt(saved.terminal_auto_lock_after_seconds)
     }
 
-    pub fn parse_appearance(&self) -> Result<AppearanceSettings, (usize, &'static str)> {
+    pub fn parse_typography(
+        &self,
+        saved_theme: AppTheme,
+    ) -> Result<AppearanceSettings, (usize, &'static str)> {
         let parse_px = |i: usize| self.fields[i].value().trim().parse::<u8>().unwrap_or(0);
         let terminal_font_size = parse_px(0)
             .try_into()
@@ -405,7 +414,7 @@ impl SettingsEditor {
             .try_into()
             .map_err(|_| (2, "Git 面板字号需在 10–20 px 之间"))?;
         Ok(AppearanceSettings {
-            theme: self.theme,
+            theme: saved_theme,
             terminal_font_size,
             file_browser_font_size,
             git_font_size,
@@ -447,23 +456,71 @@ mod tests {
     use super::*;
 
     #[test]
-    fn step_font_clamps_to_panel_limits_and_parses_appearance() {
+    fn step_font_clamps_to_panel_limits_and_parses_typography() {
         let mut ed = SettingsEditor::new(
             Preferences::default(),
             true,
             true,
             "/tmp/qterm".into(),
             Some("/tmp/qterm".into()),
-            SettingsTab::Appearance,
+            SettingsTab::Typography,
         );
         assert_eq!(ed.step_font(0, 1), Some(14));
         assert_eq!(ed.step_font(0, 100), Some(32));
         assert_eq!(ed.step_font(1, -50), Some(10));
         assert_eq!(ed.reset_font(0), Some(13));
-        assert!(ed.parse_appearance().is_ok());
+        assert!(ed.parse_typography(AppTheme::Light).is_ok());
 
         ed.set_field_value(2, "25");
-        assert_eq!(ed.parse_appearance().unwrap_err().0, 2);
+        assert_eq!(ed.parse_typography(AppTheme::Light).unwrap_err().0, 2);
+    }
+
+    #[test]
+    fn only_the_visible_size_field_receives_keyboard_input() {
+        let mut ed = SettingsEditor::new(
+            Preferences::default(),
+            true,
+            true,
+            "/tmp/qterm".into(),
+            None,
+            SettingsTab::Appearance,
+        );
+        ed.cycle_field(false);
+        assert!(ed.active_field.is_none());
+        ed.select_tab(SettingsTab::Typography);
+        for (i, spec) in FONT_ROWS.iter().enumerate() {
+            ed.select_font_tab(i);
+            assert!(ed.current_field_mut().is_none());
+            ed.cycle_field(false);
+            assert_eq!(ed.current_field_mut().unwrap().label, spec.label);
+            ed.cycle_field(true);
+            assert_eq!(ed.active_field, Some(i));
+        }
+        ed.select_tab(SettingsTab::Appearance);
+        assert!(ed.current_field_mut().is_none());
+    }
+
+    #[test]
+    fn theme_and_typography_saves_preserve_the_other_pages_draft() {
+        let mut ed = SettingsEditor::new(
+            Preferences::default(),
+            false,
+            false,
+            "/data".into(),
+            None,
+            SettingsTab::Typography,
+        );
+        ed.set_field_value(1, "21");
+        ed.sync_saved(Setting::Theme(AppTheme::Light));
+        assert_eq!(ed.fields[1].value(), "21");
+
+        ed.set_field_value(1, "18");
+        ed.theme = AppTheme::Dark;
+        let sizes = ed.parse_typography(AppTheme::Light).unwrap();
+        assert_eq!(sizes.theme, AppTheme::Light);
+        assert_eq!(sizes.file_browser_font_size.pixels(), 18);
+        ed.sync_saved(Setting::Typography(sizes, ed.font_preset));
+        assert_eq!(ed.theme, AppTheme::Dark);
     }
 
     #[test]

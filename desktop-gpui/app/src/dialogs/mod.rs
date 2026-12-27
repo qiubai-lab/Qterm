@@ -844,9 +844,8 @@ impl Workbench {
             match key {
                 "escape" => self.dismiss(window, cx),
                 "enter" | "return" => match ed.tab {
-                    SettingsTab::Appearance | SettingsTab::Typography => {
-                        self.apply_settings_appearance(cx)
-                    }
+                    SettingsTab::Appearance => self.apply_settings_appearance(cx),
+                    SettingsTab::Typography => self.apply_settings_typography(cx),
                     SettingsTab::Security => self.apply_settings_security(cx),
                     SettingsTab::General => self.apply_settings_general(cx),
                     SettingsTab::About => self.about(cx),

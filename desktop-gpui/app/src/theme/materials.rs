@@ -63,14 +63,14 @@ impl Theme {
         }
         match self.kind() {
             AppTheme::Light => linear_gradient(
-                180.,
-                linear_color_stop(rgba(0xffffff94), 0.),
-                linear_color_stop(rgba(0xe1e8e461), 1.),
+                178.,
+                linear_color_stop(rgba(0xffffffb0), 0.),
+                linear_color_stop(rgba(0xf0faf746), 1.),
             ),
             AppTheme::Dark | AppTheme::Cyberpunk => linear_gradient(
-                180.,
-                linear_color_stop(rgba(0xffffff0f), 0.),
-                linear_color_stop(rgba(0x05070957), 1.),
+                178.,
+                linear_color_stop(rgba(0xe4f5ff14), 0.),
+                linear_color_stop(rgba(0xb9deff09), 1.),
             ),
         }
     }
@@ -80,9 +80,30 @@ impl Theme {
             return with_alpha(self.border, 0xff);
         }
         match self.kind() {
-            AppTheme::Light => rgba(0x5c6e6638),
-            AppTheme::Dark | AppTheme::Cyberpunk => rgba(0xffffff16),
+            AppTheme::Light => rgba(0x52695f30),
+            AppTheme::Dark | AppTheme::Cyberpunk => rgba(0xddf2ff1d),
         }
+    }
+
+    pub fn brand_plate_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        let (highlight, contact) = match self.kind() {
+            AppTheme::Light => (rgba(0xffffff66), rgba(0x1b262212)),
+            AppTheme::Dark | AppTheme::Cyberpunk => (rgba(0xffffff10), rgba(0x00000033)),
+        };
+        vec![
+            BoxShadow::new(px(0.), px(1.), contact.into()).blur_radius(px(3.)),
+            BoxShadow::new(px(0.), px(1.), highlight.into()).inset(),
+        ]
+    }
+
+    pub fn brand_dev_bg(&self) -> Rgba {
+        if self.high_contrast {
+            return rgb(self.accent_bg);
+        }
+        with_alpha(self.signature, 0x1a)
     }
 
     pub fn block_header_background(&self, active: bool) -> Background {

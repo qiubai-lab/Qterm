@@ -16,24 +16,19 @@ const NAV_GROUP_GAP: f32 = 8.0;
 const NAV_ROW_HEIGHT: f32 = 42.0;
 const NAV_ROW_GAP: f32 = 4.0;
 
-fn nav_pill_top(tabs: &[SettingsTab], active: SettingsTab) -> f32 {
+fn nav_row_tops(tabs: &[SettingsTab]) -> Vec<f32> {
     let mut y = 0.0;
-    let mut last_group: Option<&str> = None;
-    for (i, &tab) in tabs.iter().enumerate() {
-        let group = tab.group_label();
-        if last_group != Some(group) {
-            if i > 0 {
-                y += NAV_GROUP_GAP;
-            }
+    let mut tops = Vec::with_capacity(tabs.len());
+    for (i, tab) in tabs.iter().enumerate() {
+        if i == 0 {
             y += NAV_GROUP_HEIGHT;
-            last_group = Some(group);
+        } else if tabs[i - 1].group_label() != tab.group_label() {
+            y += NAV_GROUP_GAP + NAV_GROUP_HEIGHT;
         }
-        if tab == active {
-            return y;
-        }
+        tops.push(y);
         y += NAV_ROW_HEIGHT + NAV_ROW_GAP;
     }
-    0.0
+    tops
 }
 
 impl Workbench {
@@ -45,8 +40,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let tabs = ed.tabs();
-        let pill_top = nav_pill_top(&tabs, ed.tab);
         let remote = self.env.remote.is_some();
 
         let header =
@@ -140,7 +133,7 @@ impl Workbench {
                         }),
                 );
 
-        let sidebar = self.settings_sidebar(ed, &tabs, pill_top, cx);
+        let sidebar = self.settings_sidebar(ed, cx);
         let detail = self.settings_detail_panel(ed, a11y, cx);
 
         let panel = div()
@@ -173,24 +166,23 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn settings_sidebar(
-        &self,
-        ed: &SettingsEditor,
-        tabs: &[SettingsTab],
-        pill_top: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn settings_sidebar(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
         let muted = Hsla::from(rgb(t.muted));
-        let active_fg = Hsla::from(rgb(t.text_strong));
+        let active_fg = Hsla::from(rgb(t.readable(t.text_strong, t.selection_surface)));
 
-        let mut nav_rows = div().relative().flex().flex_col();
+        // Scale the navigation and its selection pill together above the version footer.
+        let tabs = ed.tabs();
+        let tops = nav_row_tops(&tabs);
+        let height = tops[tabs.len() - 1] + NAV_ROW_HEIGHT;
+        let fraction = move |y: f32| relative(y / height);
+        let mut nav_rows = div().relative().h_full().max_h(px(height));
         nav_rows = nav_rows.child(
             div()
                 .absolute()
                 .left_0()
                 .right_0()
-                .h(px(NAV_ROW_HEIGHT))
+                .h(fraction(NAV_ROW_HEIGHT))
                 .rounded(px(crate::design::radius::MD))
                 .overflow_hidden()
                 .bg(t.active_row_bg())
@@ -199,21 +191,20 @@ impl Workbench {
                 .with_spring(
                     "settings-nav-pill",
                     SpringAnimation::new(NAV_PILL_SPRING)
-                        .to(px(pill_top))
+                        .to(tops[ed.tab_index()])
                         .with_epsilon(0.25),
-                    |el, y| el.top(y),
+                    move |el, y| el.top(fraction(y)),
                 ),
         );
 
-        let mut last_group: Option<&str> = None;
         for (i, &tab) in tabs.iter().enumerate() {
             let group = tab.group_label();
-            if last_group != Some(group) {
-                last_group = Some(group);
+            if i == 0 || tabs[i - 1].group_label() != group {
                 nav_rows = nav_rows.child(
                     div()
-                        .when(i > 0, |d| d.mt(px(NAV_GROUP_GAP)))
-                        .h(px(NAV_GROUP_HEIGHT))
+                        .absolute()
+                        .top(fraction(tops[i] - NAV_GROUP_HEIGHT))
+                        .h(fraction(NAV_GROUP_HEIGHT))
                         .px(px(8.))
                         .flex()
                         .items_center()
@@ -232,8 +223,10 @@ impl Workbench {
                     .role(Role::Tab)
                     .aria_label(label)
                     .aria_selected(selected)
-                    .mb(px(NAV_ROW_GAP))
-                    .h(px(NAV_ROW_HEIGHT))
+                    .absolute()
+                    .w_full()
+                    .top(fraction(tops[i]))
+                    .h(fraction(NAV_ROW_HEIGHT))
                     .px(px(8.))
                     .rounded(px(8.))
                     .cursor_pointer()
@@ -264,7 +257,7 @@ impl Workbench {
                                 glyph,
                                 13.,
                                 if selected {
-                                    t.selection_marker
+                                    t.readable(t.selection_marker, t.selection_surface)
                                 } else {
                                     t.accent
                                 },
@@ -300,7 +293,11 @@ impl Workbench {
                                 div()
                                     .text_size(px(10.))
                                     .line_height(px(12.))
-                                    .text_color(rgb(t.dim))
+                                    .text_color(rgb(if selected {
+                                        t.readable(t.dim, t.selection_surface)
+                                    } else {
+                                        t.dim
+                                    }))
                                     .truncate()
                                     .child(nav_sub),
                             ),
@@ -373,7 +370,7 @@ impl Workbench {
                 let (_, _, _, title, subtitle) = tab.meta();
                 let content = match tab {
                     SettingsTab::General => self.settings_general_stage(ed, a11y, cx),
-                    SettingsTab::Appearance => self.settings_appearance_stage(ed, a11y, cx),
+                    SettingsTab::Appearance => self.settings_appearance_stage(ed, cx),
                     SettingsTab::Typography => self.settings_typography_stage(ed, a11y, cx),
                     SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),
                     SettingsTab::Advanced => self.settings_advanced_stage(cx),
@@ -382,6 +379,9 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_col()
+                    .when(tab == SettingsTab::Typography, |page| {
+                        page.flex_1().min_h_0()
+                    })
                     .gap(px(8.))
                     .child(
                         div()
@@ -421,7 +421,9 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(pages);
+            .child(pages.when(ed.tab == SettingsTab::Typography, |pages| {
+                pages.flex_1().min_h_0()
+            }));
 
         div()
             .flex_1()

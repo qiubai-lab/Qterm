@@ -12,6 +12,7 @@ mod view;
 use crate::{
     dialogs::Dialog,
     settings::editor::{SettingsEditor, SettingsTab},
+    theme::FontPreset,
     workbench::Workbench,
 };
 use gpui::Context;
@@ -99,7 +100,8 @@ impl Preferences {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Setting {
-    Appearance(AppearanceSettings),
+    Theme(AppTheme),
+    Typography(AppearanceSettings, FontPreset),
     Security(SecuritySettings),
     Terminal(TerminalSettings),
     Updates(UpdateSettings),
@@ -107,15 +109,17 @@ pub(crate) enum Setting {
 
 impl Setting {
     fn request(self) -> Option<(&'static str, Value)> {
+        let theme_name = |theme| match theme {
+            AppTheme::Cyberpunk => "cyberpunk",
+            AppTheme::Dark => "dark",
+            AppTheme::Light => "light",
+        };
         Some(match self {
-            Self::Appearance(a) => (
+            Self::Theme(theme) => ("/settings/appearance", json!({"theme": theme_name(theme)})),
+            Self::Typography(a, _) => (
                 "/settings/appearance",
                 json!({
-                    "theme": match a.theme {
-                        AppTheme::Cyberpunk => "cyberpunk",
-                        AppTheme::Dark => "dark",
-                        AppTheme::Light => "light",
-                    },
+                    "theme": theme_name(a.theme),
                     "terminalFontSize": a.terminal_font_size,
                     "fileBrowserFontSize": a.file_browser_font_size,
                     "gitFontSize": a.git_font_size
@@ -141,7 +145,11 @@ impl Setting {
 
     fn local(self, h: &Desktop) -> Result<(), String> {
         match self {
-            Self::Appearance(a) => h.appearance.save(AppearanceSettingsPatch {
+            Self::Theme(theme) => h.appearance.save(AppearanceSettingsPatch {
+                theme,
+                ..Default::default()
+            }),
+            Self::Typography(a, _) => h.appearance.save(AppearanceSettingsPatch {
                 theme: a.theme,
                 terminal_font_size: Some(a.terminal_font_size),
                 file_browser_font_size: Some(a.file_browser_font_size),
@@ -180,7 +188,7 @@ impl Workbench {
                 },
                 move |v, next, cx| {
                     v.env.settings = next;
-                    v.sync_settings_editor("已保存服务器设置", false, cx);
+                    v.sync_settings_editor("已保存服务器设置", Some(setting), cx);
                 },
             );
             return;
@@ -196,7 +204,7 @@ impl Workbench {
             let _ = this.update(cx, |v, cx| {
                 if !matches!(result, Ok(Ok(()))) {
                     if v.env.id == id {
-                        v.sync_settings_editor("设置保存失败，请检查配置目录", true, cx);
+                        v.sync_settings_editor("设置保存失败，请检查配置目录", None, cx);
                     }
                     return;
                 }
@@ -205,7 +213,8 @@ impl Workbench {
                 };
                 match setting {
                     Setting::Terminal(t) => local.settings.terminal = t,
-                    Setting::Appearance(a) => local.settings.appearance = a,
+                    Setting::Theme(theme) => local.settings.appearance.theme = theme,
+                    Setting::Typography(a, _) => local.settings.appearance = a,
                     Setting::Updates(u) => local.settings.updates = u,
                     Setting::Security(s) => {
                         local.settings.security = s;
@@ -219,22 +228,30 @@ impl Workbench {
                     }
                 }
                 if v.env.id == id && !v.env.locked {
-                    v.sync_settings_editor("已保存本机设置", false, cx);
+                    v.sync_settings_editor("已保存本机设置", Some(setting), cx);
                 }
             });
         })
         .detach();
     }
 
-    fn sync_settings_editor(&mut self, message: &str, is_error: bool, cx: &mut Context<Self>) {
-        let prefs = self.env.settings;
+    fn sync_settings_editor(
+        &mut self,
+        message: &str,
+        saved: Option<Setting>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Setting::Typography(_, preset)) = saved {
+            crate::theme::set_font_preset(preset);
+            crate::theme::save_font_preset(&self.host.root, preset);
+        }
         if let Some(dialog) = self.dialogs.last_mut()
             && let Some(editor) = dialog.settings_editor.as_mut()
         {
-            if !is_error {
-                editor.sync_saved(prefs);
+            if let Some(setting) = saved {
+                editor.sync_saved(setting);
             }
-            editor.set_feedback(message, is_error);
+            editor.set_feedback(message, saved.is_none());
             dialog.error = None;
             cx.notify();
             return;
@@ -394,20 +411,6 @@ impl Workbench {
         .detach();
     }
 
-    pub(crate) fn apply_settings_typography(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.dialogs.last_mut() else {
-            return;
-        };
-        let Some(ed) = dialog.settings_editor.as_mut() else {
-            return;
-        };
-        let preset = ed.font_preset;
-        crate::theme::set_font_preset(preset);
-        crate::theme::save_font_preset(&self.host.root, preset);
-        ed.set_feedback("已保存字体设置", false);
-        cx.notify();
-    }
-
     pub(crate) fn apply_settings_appearance(&mut self, cx: &mut Context<Self>) {
         let Some(dialog) = self.dialogs.last_mut() else {
             return;
@@ -415,12 +418,32 @@ impl Workbench {
         let Some(ed) = dialog.settings_editor.as_mut() else {
             return;
         };
-        match ed.parse_appearance() {
+        let theme = ed.theme;
+        ed.clear_feedback();
+        self.save_settings(Setting::Theme(theme), cx);
+    }
+
+    pub(crate) fn apply_settings_typography(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.dialogs.last_mut() else {
+            return;
+        };
+        let Some(ed) = dialog.settings_editor.as_mut() else {
+            return;
+        };
+        let saved = self.env.settings.appearance;
+        match ed.parse_typography(saved.theme) {
             Ok(next) => {
                 ed.clear_feedback();
-                self.save_settings(Setting::Appearance(next), cx);
+                let setting = Setting::Typography(next, ed.font_preset);
+                if next == saved {
+                    // The font preset is device-local, even in a remote workspace.
+                    self.sync_settings_editor("已保存字体设置", Some(setting), cx);
+                } else {
+                    self.save_settings(setting, cx);
+                }
             }
             Err((field_index, message)) => {
+                ed.select_font_tab(field_index);
                 ed.active_field = Some(field_index);
                 ed.set_feedback(message, true);
                 cx.notify();
@@ -509,12 +532,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remote_theme_patch_omits_sizes_and_font_preset_stays_local() {
+        let (path, theme) = Setting::Theme(AppTheme::Light).request().unwrap();
+        assert_eq!(path, "/settings/appearance");
+        assert_eq!(theme, json!({"theme": "light"}));
+        let (path, fonts) = Setting::Typography(Default::default(), FontPreset::Studio)
+            .request()
+            .unwrap();
+        assert_eq!(path, "/settings/appearance");
+        assert_eq!(
+            fonts,
+            json!({
+                "theme": "cyberpunk", "terminalFontSize": 13, "fileBrowserFontSize": 11, "gitFontSize": 11
+            })
+        );
+    }
+
+    #[test]
     fn server_snapshot_validates_both_timeout_and_panel_sizes() {
         let mut doc = json!({});
         for setting in [
             Setting::Security(Default::default()),
             Setting::Terminal(Default::default()),
-            Setting::Appearance(Default::default()),
+            Setting::Typography(Default::default(), FontPreset::Modern),
         ] {
             let (path, data) = setting.request().expect("remote setting payload");
             doc[path.rsplit('/').next().unwrap()] = data;

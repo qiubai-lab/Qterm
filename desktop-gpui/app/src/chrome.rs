@@ -2,18 +2,72 @@
 use crate::{
     design::{Type, Typography, radius, size, space},
     platform::window::{bind_maximize, titlebar_drag_region},
+    theme::Theme,
     ui::{ButtonTone, HoverTipExt, action_button, icon},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::SplitDirection;
 
+fn brand_plate(t: Theme) -> Div {
+    let right_padding = if cfg!(qterm_dev) {
+        space::SM
+    } else {
+        space::MD
+    };
+    let wordmark = div()
+        .flex()
+        .items_center()
+        .gap(px(space::XXS))
+        .child("Qterm")
+        .when(cfg!(qterm_dev), |d| {
+            d.child(
+                div()
+                    .flex_shrink_0()
+                    .h(px(Type::MICRO.line))
+                    .px(px(space::XXS))
+                    .rounded(px(radius::XS))
+                    .bg(t.brand_dev_bg())
+                    .text_color(rgb(t.signature))
+                    .typo(Type::MICRO.weight(FontWeight::SEMIBOLD))
+                    .child("DEV"),
+            )
+        });
+    div()
+        .flex()
+        .items_center()
+        .gap(px(space::SM))
+        .text_color(rgb(t.text_strong))
+        .typo(Type::BODY_STRONG.weight(FontWeight::BOLD))
+        .when_else(
+            cfg!(any(windows, target_os = "macos")),
+            |d| {
+                d.h(px(size::TAB))
+                    .w(px(size::TITLEBAR_BRAND_WIDTH - space::SM - space::XS))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .ml(px(space::SM))
+                    // Center against the full titlebar like the workspace tabs.
+                    .when(cfg!(windows), |d| d.mt(px(size::TITLEBAR_DIVIDER)))
+                    .pl(px(space::SM + size::TRAFFIC_LIGHT_SPACE))
+                    .pr(px(right_padding))
+                    .rounded(px(radius::LG))
+                    .bg(t.brand_plate_bg())
+                    .border_1()
+                    .border_color(t.brand_plate_border())
+                    .shadow(t.brand_plate_shadow())
+            },
+            |d| d.px(px(space::LG)),
+        )
+        .child(icon("terminal", size::ICON_MD, t.signature))
+        .child(wordmark)
+}
+
 impl Workbench {
     pub(crate) fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let width = f32::from(window.viewport_size().width);
         let t = self.theme();
-        let mac = cfg!(target_os = "macos");
-        let brand = if mac { 154. } else { 88. };
+        let brand = size::TITLEBAR_BRAND_WIDTH;
         let controls = if cfg!(windows) { 164. } else { 48. };
         // On Windows at minimum width, keep the history action in the server menu
         // so the selected workspace can still expand between both arrows.
@@ -128,35 +182,7 @@ impl Workbench {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(space::SM))
-                            .when(mac, |d| {
-                                d.h(px(size::TAB))
-                                    .ml(px(space::SM))
-                                    .pl(px(72.))
-                                    .pr(px(space::MD))
-                                    .rounded(px(radius::MD))
-                                    .bg(t.brand_plate_bg())
-                                    .border_1()
-                                    .border_color(t.brand_plate_border())
-                            })
-                            .when(!mac, |d| d.px(px(space::LG)))
-                            .text_color(rgb(if mac { t.muted } else { t.text_strong }))
-                            .typo(Type::BODY_STRONG.weight(FontWeight::SEMIBOLD))
-                            .child(if cfg!(qterm_dev) {
-                                div()
-                                    .typo(Type::MICRO.weight(FontWeight::SEMIBOLD))
-                                    .text_color(rgb(t.signature))
-                                    .child("DEV")
-                                    .into_any_element()
-                            } else {
-                                icon("terminal", size::ICON_SM, t.signature).into_any_element()
-                            })
-                            .child("Qterm"),
-                    ),
+                    .child(brand_plate(t)),
             )
             .child(tabs)
             .child(titlebar_drag_region().flex_1())
@@ -610,5 +636,39 @@ impl Workbench {
                     .child(footer),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod tests {
+    use super::{Theme, brand_plate, size, space};
+    use gpui::{Styled, px};
+    use qterm_core::domain::settings::AppTheme;
+
+    #[test]
+    fn custom_titlebar_wraps_brand_in_themed_plate() {
+        for preset in [AppTheme::Dark, AppTheme::Light, AppTheme::Cyberpunk] {
+            let theme = Theme::from(preset);
+            for t in [theme, theme.contrasting(theme.contrast_palette())] {
+                let mut plate = brand_plate(t);
+                let style = plate.style();
+                assert_eq!(style.background, Some(t.brand_plate_bg().into()));
+                assert_eq!(style.border_color, Some(t.brand_plate_border().into()));
+                assert_eq!(style.border_widths.top, Some(px(1.).into()));
+                assert_eq!(
+                    style.box_shadow.as_ref().unwrap().is_empty(),
+                    t.high_contrast
+                );
+                assert_eq!(style.size.height, Some(px(size::TAB).into()));
+                let width = if cfg!(qterm_dev) { 98. } else { 78. };
+                assert_eq!(
+                    style.size.width,
+                    Some(px(width + size::TRAFFIC_LIGHT_SPACE).into())
+                );
+                assert_eq!(style.margin.left, Some(px(space::SM).into()));
+                #[cfg(windows)]
+                assert_eq!(style.padding.left, Some(px(space::SM).into()));
+            }
+        }
     }
 }
