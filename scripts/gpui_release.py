@@ -69,7 +69,9 @@ def main():
     highlights = changes.read_text(encoding="utf-8").strip() + "\n\n" if changes.is_file() else ""
     notes.write_text(f"""## Qterm {tag}
 
-{highlights}- **macOS Apple Silicon** — 解压 `macos-arm64.zip`，将 `Qterm GPUI.app` 拖入应用程序目录。使用本地临时签名，未经公证。
+{highlights}### 安装
+
+- **macOS Apple Silicon** — 解压 `macos-arm64.zip`，将 `Qterm GPUI.app` 拖入应用程序目录。使用本地临时签名，未经公证。
 - **Windows x64** — 使用 MSI 安装或解压便携 ZIP。默认构建未签名。
 - **Linux AMD64 容器** — `docker pull {image}:{tag}`，也可固定到 `{source}`。
 
