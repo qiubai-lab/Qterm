@@ -17,6 +17,47 @@ pub struct Divider {
 }
 
 impl Workbench {
+    // Follow a press through redraws, occluding panels and releases outside
+    // the original hitbox. Don't forward the gesture to a terminal underneath.
+    fn track_pointer(view: &Entity<Self>, window: &mut Window) {
+        let moving = view.clone();
+        window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture && moving.read(cx).tracking_pointer() {
+                moving.update(cx, |v, cx| {
+                    if e.pressed_button != Some(MouseButton::Left) {
+                        v.cancel_pointer();
+                        cx.notify();
+                    } else {
+                        v.track_horizontal(e.position.x, false, cx);
+                    }
+                });
+                cx.stop_propagation();
+            }
+        });
+        let release = view.clone();
+        window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture
+                && e.button == MouseButton::Left
+                && release.read(cx).tracking_pointer()
+            {
+                release.update(cx, |v, cx| v.track_horizontal(e.position.x, true, cx));
+                cx.stop_propagation();
+            }
+        });
+    }
+
+    fn tracking_pointer(&self) -> bool {
+        self.tab_ui.pressed() || self.field_drag.is_some()
+    }
+
+    fn track_horizontal(&mut self, x: Pixels, release: bool, cx: &mut Context<Self>) {
+        if self.tab_ui.pressed() {
+            self.track_tab(x, release, cx);
+        } else {
+            self.extend_field_selection(x, release, cx);
+        }
+    }
+
     pub(crate) fn overlay_layer(
         id: u64,
         frame: crate::ui::transition::Frame,
@@ -390,6 +431,7 @@ impl Render for Workbench {
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
+                    Self::track_pointer(&view, window);
                     let caret = view.read(cx).tab_ui.caret().or(view.read(cx).caret);
                     window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
                     if refresh_input

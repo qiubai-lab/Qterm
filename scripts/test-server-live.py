@@ -108,7 +108,7 @@ LogLevel ERROR
         return result
 
     def api(self, path, method="GET", body=None, **kwargs):
-        return self.request("/api/v1" + path, method, body, **kwargs)
+        return self.request("/api/v2" + path, method, body, **kwargs)
 
     def login(self):
         reply=self.api("/login", "POST", {"password": self.password,"clientId":self.client_id})
@@ -138,9 +138,9 @@ async def receive(ws):
 
 
 async def connect(f, profile, credential, purpose="terminal", changed=False, runtime_key=None):
-    ws = await websockets.connect(f"ws://localhost:{f.http_port}/api/v1/sessions", origin=f.origin,
+    ws = await websockets.connect(f"ws://localhost:{f.http_port}/api/v2/sessions", origin=f.origin,
                                   extra_headers={"Cookie": f.cookie}, max_queue=None)
-    await ws.send(json.dumps({**f.proof(),"version": 1, "purpose": purpose, "runtimeKey":runtime_key, "input": {
+    await ws.send(json.dumps({**f.proof(),"version": 2, "purpose": purpose, "runtimeKey":runtime_key, "input": {
         "profileId": profile, "auth": {"method": "storedCredential", "credentialId": credential},
         "terminalSize": {"columns": 90, "rows": 30} if purpose == "terminal" else None}}))
     ready = await receive(ws)
@@ -194,7 +194,7 @@ async def exercise(f):
     f.api("/login", "POST", {"password": f.password,"clientId":f.client_id}, origin="https://attacker.test", status=403)
     f.login()
     try:
-        async with websockets.connect(f"ws://localhost:{f.http_port}/api/v1/sessions", origin="https://attacker.test", extra_headers={"Cookie": f.cookie}):
+        async with websockets.connect(f"ws://localhost:{f.http_port}/api/v2/sessions", origin="https://attacker.test", extra_headers={"Cookie": f.cookie}):
             raise AssertionError("cross-origin WebSocket accepted")
     except websockets.exceptions.InvalidStatusCode as error:
         assert error.status_code == 403
@@ -259,7 +259,7 @@ async def exercise(f):
     f.api("/profiles", status=401)
     f.login()
     unlock_after_login(f, master)
-    terminal = await websockets.connect(f"ws://localhost:{f.http_port}/api/v1/runtime/attach", origin=f.origin, extra_headers={"Cookie":f.cookie})
+    terminal = await websockets.connect(f"ws://localhost:{f.http_port}/api/v2/runtime/attach", origin=f.origin, extra_headers={"Cookie":f.cookie})
     await terminal.send(json.dumps({**f.proof(),"version":2,"sessionId":terminal_id}))
     ready = await receive(terminal)
     assert ready["sessionId"] == terminal_id

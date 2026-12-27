@@ -1056,56 +1056,10 @@ impl Workbench {
             );
 
         // 2. Navigation + Editable Path Bar (reusing Files block design)
-        let range = field.range();
-        let entity = cx.weak_entity();
-        let mut input_content = div()
-            .flex()
-            .items_center()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .justify_end()
-                    .child(field.visible(0..range.start)),
-            )
-            .when(!range.is_empty(), |d| {
-                d.child(
-                    div()
-                        .bg(rgb(t.selection))
-                        .child(field.visible(range.clone())),
-                )
-            })
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(rgb(t.accent))
-                    .child(self.marked.to_string()),
-            )
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                    },
-                    move |bounds, _, window, _| {
-                        window.paint_quad(fill(bounds, rgb(t.file_active_marker)))
-                    },
-                )
-                .w(px(1.5))
-                .h(px(14.))
-                .flex_shrink_0(),
-            )
-            .child(field.visible(range.end..field.text.len()));
-        if raw_path.is_empty() && self.marked.is_empty() {
-            input_content = input_content.child(
-                div()
-                    .text_color(rgb(t.dim))
-                    .child("输入路径后按 Enter 跳转…"),
-            );
-        }
+        let mut line = self.field_line(field, true);
+        line.placeholder = "输入路径后按 Enter 跳转…";
+        line.caret_color = t.file_active_marker;
+        let input_content = line.render(cx);
 
         let path_bar = div()
             .h(px(40.))
@@ -1150,26 +1104,10 @@ impl Workbench {
                     .cursor_text()
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|v, ev: &MouseDownEvent, _, cx| {
-                            if let Some(dialog) = v.dialogs.last_mut() {
-                                if let Some(r) = dialog.git_repo_dialog.as_mut() {
-                                    r.selected = None;
-                                }
-                                if let Some(f) = dialog.fields.first_mut() {
-                                    if ev.click_count >= 2 {
-                                        f.anchor = 0;
-                                        f.cursor = f.text.len();
-                                    } else {
-                                        f.cursor = f.text.len();
-                                        f.anchor = f.cursor;
-                                    }
-                                }
-                                cx.notify();
-                            }
-                        }),
+                        cx.listener(|v, e, _, cx| v.press_dialog_field(e, cx)),
                     )
                     .child(icon("files", size::ICON_XS, t.dim))
-                    .child(div().flex_1().min_w_0().child(input_content))
+                    .child(input_content)
                     .child({
                         let go_path = raw_path.trim().to_owned();
                         let can_go = !go_path.is_empty() && !repo.loading;

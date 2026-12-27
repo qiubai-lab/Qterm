@@ -37,7 +37,7 @@ async def verify(f):
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     target = {"kind": "remote", "path": str(repo), "sessionId": session_id, "profileId": profile}
-    ws = await observation.channel(f, "/git/events", {"version": 1})
+    ws = await observation.channel(f, "/git/events", {"version": 2})
     # A rejected target must not close other subscriptions on the same socket.
     await ws.send(json.dumps({"type": "subscribe", "id": "wrong-owner", "target": {**target, "profileId": "wrong-profile"}}))
     assert (await observation.event(ws, "subscriptionError"))["error"]["code"] == "forbidden"

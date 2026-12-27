@@ -59,7 +59,8 @@ async fn api_only_serves_no_workbench_even_with_stale_assets() {
         "/index.html",
         "/favicon.png",
         "/assets/index.js",
-        "/api/v1/missing",
+        "/api/v2/missing",
+        "/api/v1/auth",
     ] {
         let response = router(state.clone())
             .oneshot(Request::get(path).body(Body::empty()).unwrap())
@@ -81,10 +82,10 @@ async fn api_only_serves_no_workbench_even_with_stale_assets() {
             .0,
         StatusCode::OK
     );
-    let (status, auth) = call(state, &token, "GET", "/api/v1/auth", Value::Null).await;
+    let (status, auth) = call(state, &token, "GET", "/api/v2/auth", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(auth["protocolVersion"], 1);
-    assert_eq!(auth["runtime"], "web-server");
+    assert_eq!(auth["protocolVersion"], 2);
+    assert_eq!(auth["runtime"], "qterm-server");
 }
 
 #[tokio::test]
@@ -95,7 +96,7 @@ async fn unauthenticated_requests_and_cross_origin_mutations_are_rejected() {
             state.clone(),
             "wrong",
             "GET",
-            "/api/v1/profiles",
+            "/api/v2/profiles",
             Value::Null
         )
         .await
@@ -104,7 +105,7 @@ async fn unauthenticated_requests_and_cross_origin_mutations_are_rejected() {
     );
     let request = Request::builder()
         .method("POST")
-        .uri("/api/v1/profiles")
+        .uri("/api/v2/profiles")
         .header("Cookie", format!("qterm={token}"))
         .header("x-qterm-access", token)
         .header("x-qterm-client", "test-client")
@@ -125,7 +126,7 @@ async fn profiles_persist_and_never_contain_supplied_secrets() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/profiles",
+        "/api/v2/profiles",
         profile.clone(),
     )
     .await;
@@ -134,7 +135,7 @@ async fn profiles_persist_and_never_contain_supplied_secrets() {
     let mut bad = profile;
     bad["password"] = json!("must-never-persist");
     assert_eq!(
-        call(state.clone(), &token, "POST", "/api/v1/profiles", bad)
+        call(state.clone(), &token, "POST", "/api/v2/profiles", bad)
             .await
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
@@ -142,7 +143,7 @@ async fn profiles_persist_and_never_contain_supplied_secrets() {
     let bytes = std::fs::read_to_string(dir.path().join("data/data/connections.json")).unwrap();
     assert!(!bytes.contains("must-never-persist"));
     assert_eq!(
-        call(state, &token, "GET", "/api/v1/profiles", Value::Null)
+        call(state, &token, "GET", "/api/v2/profiles", Value::Null)
             .await
             .1
             .as_array()
@@ -164,7 +165,7 @@ async fn file_requests_require_owned_sessions_and_logout_revokes_access() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/files/list",
+            "/api/v2/files/list",
             json!({"sessionId":"other-session","path":"/"})
         )
         .await
@@ -172,13 +173,13 @@ async fn file_requests_require_owned_sessions_and_logout_revokes_access() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        call(state.clone(), &token, "POST", "/api/v1/logout", Value::Null)
+        call(state.clone(), &token, "POST", "/api/v2/logout", Value::Null)
             .await
             .0,
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        call(state, &token, "GET", "/api/v1/profiles", Value::Null)
+        call(state, &token, "GET", "/api/v2/profiles", Value::Null)
             .await
             .0,
         StatusCode::UNAUTHORIZED
@@ -204,7 +205,7 @@ async fn retired_logout_cannot_revoke_a_new_login() {
     let (_dir, state, old) = fixture();
     let current = state.auth.issue().unwrap();
     assert_eq!(
-        call(state.clone(), &old, "POST", "/api/v1/logout", Value::Null)
+        call(state.clone(), &old, "POST", "/api/v2/logout", Value::Null)
             .await
             .0,
         StatusCode::UNAUTHORIZED
@@ -236,7 +237,7 @@ async fn login_checks_password_and_sets_an_http_only_cookie() {
             state.clone(),
             "",
             "POST",
-            "/api/v1/login",
+            "/api/v2/login",
             json!({"password":"wrong","clientId":"test-client"})
         )
         .await
@@ -245,7 +246,7 @@ async fn login_checks_password_and_sets_an_http_only_cookie() {
     );
     let request = Request::builder()
         .method("POST")
-        .uri("/api/v1/login")
+        .uri("/api/v2/login")
         .header("Origin", "http://localhost:1423")
         .header("Content-Type", "application/json")
         .body(Body::from(
@@ -281,4 +282,47 @@ async fn an_already_admitted_logout_rechecks_identity_after_waiting_for_the_vaul
         StatusCode::UNAUTHORIZED
     );
     assert!(state.auth.valid(&current));
+}
+
+#[tokio::test]
+async fn bootstrap_reads_existing_connections_without_rewriting_the_catalog() {
+    let (_dir, state, token) = fixture();
+    let path = state.config.data.join("data/connections.json");
+    let jump = uuid::Uuid::new_v4().to_string();
+    let target = uuid::Uuid::new_v4().to_string();
+    let group = uuid::Uuid::new_v4().to_string();
+    let credential = uuid::Uuid::new_v4().to_string();
+    let original = json!({"schemaVersion":6,
+    "groups":[{"id":group,"name":"Existing"}],
+    "profiles":[
+        {"id":jump,"name":"Gateway","host":"gateway.example","port":2222,
+         "username":"old","authPreference":"privateKey","credentialId":credential},
+        {"id":target,"name":"Target","host":"target.example","port":22,
+         "username":"user","authPreference":"privateKey","credentialId":credential,
+         "jumpProfileIds":[jump],"groupId":group}
+    ]})
+    .to_string();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &original).unwrap();
+    let (status, boot) = call(
+        state.clone(),
+        &token,
+        "GET",
+        "/api/v2/bootstrap",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let profiles = boot["profiles"].as_array().unwrap();
+    let row = profiles.iter().find(|row| row["id"] == target).unwrap();
+    assert_eq!(row["groupId"], group);
+    assert_eq!(row["jumpProfileIds"], json!([jump]));
+    assert_eq!(row["credentialId"], credential);
+    assert_eq!(
+        boot["profiles"],
+        call(state, &token, "GET", "/api/v2/profiles", Value::Null)
+            .await
+            .1
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
 }

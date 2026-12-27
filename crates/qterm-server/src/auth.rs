@@ -91,7 +91,9 @@ pub async fn guard(
     // Browser downloads cannot set headers. Their short-lived, single-use ticket
     // is already bound to the current owner and is cleared during takeover.
     let path = request.uri().path();
-    let path = path.strip_prefix("/api/v1").unwrap_or(path);
+    let path = path
+        .strip_prefix(qterm_protocol::remote::API)
+        .unwrap_or(path);
     let ticket_download =
         *request.method() == axum::http::Method::GET && path.starts_with("/downloads/");
     let socket_upgrade = *request.method() == axum::http::Method::GET

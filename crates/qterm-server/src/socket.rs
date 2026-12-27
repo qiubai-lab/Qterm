@@ -67,7 +67,7 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
     if state.auth.access.prove_owner(&owner, &open.access).is_err() {
         return;
     }
-    if open.version != 1 || !state.auth.valid(&owner) {
+    if open.version != qterm_protocol::remote::VERSION || !state.auth.valid(&owner) {
         return;
     }
     let purpose = match open.purpose.as_str() {

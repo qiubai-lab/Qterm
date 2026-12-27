@@ -21,7 +21,11 @@ impl Client {
     ) -> Result<Changes> {
         let scope = self.scope()?;
         let mut socket = self
-            .socket("/git/events", json!({"version":1}), scope.clone())
+            .socket(
+                "/git/events",
+                json!({"version":qterm_protocol::remote::VERSION}),
+                scope.clone(),
+            )
             .await?;
         let id = uuid::Uuid::new_v4().to_string();
         let target = match ssh {

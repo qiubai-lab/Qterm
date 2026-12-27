@@ -30,7 +30,7 @@ impl Page {
     ) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
-            .uri(format!("/api/v1{path}"))
+            .uri(format!("/api/v2{path}"))
             .header("Cookie", &self.cookie)
             .header("x-qterm-access", &self.key)
             .header("x-qterm-client", "new-page")
@@ -57,7 +57,7 @@ async fn take_over(state: &Arc<ServerState>) -> Page {
     };
     let request = Request::builder()
         .method("POST")
-        .uri("/api/v1/access/takeover")
+        .uri("/api/v2/access/takeover")
         .header("Origin", "http://localhost:1423")
         .header("Content-Type", "application/json")
         .body(Body::from(
@@ -109,7 +109,7 @@ async fn initialized_vault_takeover_requires_master_password_before_data_access(
                 state.clone(),
                 &old_token,
                 "GET",
-                "/api/v1/workspace",
+                "/api/v2/workspace",
                 Value::Null
             )
             .await
@@ -232,7 +232,7 @@ async fn invalid_takeover_ticket_does_not_lock_or_revoke_current_owner() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/access/takeover",
+        "/api/v2/access/takeover",
         json!({"ticket":"invalid","clientId":"new-page"}),
     )
     .await;

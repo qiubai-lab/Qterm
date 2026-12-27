@@ -7,8 +7,8 @@ use crate::{
     workbench::Workbench,
 };
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, MouseButton, Role, canvas, div, fill,
-    prelude::*, px, rgb, transparent_black,
+    AnyElement, Context, Div, FontWeight, IntoElement, MouseButton, Role, div, prelude::*, px, rgb,
+    transparent_black,
 };
 use qterm_client::{Access, Client, Error};
 use std::{cell::Cell, rc::Rc, sync::Arc};
@@ -439,69 +439,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let range = field.range();
-        let empty = field.text.is_empty() && (!active || self.marked.is_empty());
         let masked = field.secret && !reveal;
-        let show_slice = |r: std::ops::Range<usize>| {
-            if masked {
-                field.visible(r)
-            } else {
-                field.text[r].to_owned()
-            }
-        };
-        let mut content = div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .overflow_hidden()
-            .whitespace_nowrap();
-        if active {
-            let pre = show_slice(0..range.start);
-            let marked = if masked {
-                "•".repeat(self.marked.chars().count())
-            } else {
-                self.marked.to_string()
-            };
-            let entity = cx.weak_entity();
-            content = content
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .flex()
-                        .justify_end()
-                        .child(pre),
-                )
-                .when(!range.is_empty(), |d| {
-                    d.child(div().bg(rgb(t.selection)).child(show_slice(range.clone())))
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_color(rgb(t.accent))
-                        .child(marked),
-                )
-                .child(
-                    canvas(
-                        move |bounds, _, cx| {
-                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                        },
-                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
-                    )
-                    .w(px(1.5))
-                    .h(px(16.))
-                    .flex_shrink_0(),
-                )
-                .child(show_slice(range.end..field.text.len()))
-                .when(empty, |d| {
-                    d.child(div().ml(px(2.)).text_color(rgb(t.dim)).child(placeholder))
-                });
-        } else if empty {
-            content = content.child(div().text_color(rgb(t.dim)).child(placeholder));
-        } else {
-            content = content.child(show_slice(0..field.text.len()));
-        }
+        let mut line = self.field_line(field, active);
+        line.masked = masked;
+        line.placeholder = placeholder;
+        let content = line.render(cx);
 
         let reveal_button = field.secret.then(|| {
             div()
@@ -613,12 +555,11 @@ impl Workbench {
                     .when_some(reveal_button, |d, btn| d.child(btn))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |view, _, _, cx| {
+                        cx.listener(move |view, e, _, cx| {
                             if let Some(d) = view.dialogs.last_mut() {
                                 d.selected = index;
                             }
-                            view.marked.abandon();
-                            cx.notify();
+                            view.press_dialog_field(e, cx);
                         }),
                     ),
             )

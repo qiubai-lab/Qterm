@@ -40,7 +40,6 @@ struct TabKey {
 struct Rename {
     key: TabKey,
     field: Field,
-    caret: Option<Bounds<Pixels>>,
 }
 
 #[derive(Default)]
@@ -51,7 +50,7 @@ pub struct TabUi {
     active: Option<TabKey>,
     active_index: usize,
     hover: Option<TabKey>,
-    dragging: Option<TabKey>,
+    drag: Option<deck::Drag>,
     reveal_hover: bool,
     rename: Option<Rename>,
     offset: f32,
@@ -60,6 +59,35 @@ pub struct TabUi {
 }
 
 impl TabUi {
+    pub fn pressed(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub fn cancel_drag(&mut self) {
+        if let Some(drag) = self.drag.take()
+            && drag.x.is_some()
+        {
+            let deck = deck::Deck::new(self.width, self.keys.len(), drag.from, None);
+            self.offset = deck.reveal(drag.from, self.offset);
+        }
+    }
+
+    fn press(&mut self, key: &TabKey, pointer: f32, left: f32) {
+        let Some(from) = self.keys.iter().position(|k| k == key) else {
+            return;
+        };
+        let mut group = self
+            .keys
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| k.env == key.env);
+        let first = group.next().unwrap().0;
+        let last = group.next_back().map_or(first, |(i, _)| i);
+        if first != last {
+            self.drag = Some(deck::Drag::new(from, first..=last, pointer, left));
+        }
+    }
+
     pub fn editing(&self) -> bool {
         self.rename.is_some()
     }
@@ -67,7 +95,7 @@ impl TabUi {
         self.rename = None;
     }
     pub fn caret(&self) -> Option<Bounds<Pixels>> {
-        self.rename.as_ref()?.caret
+        self.rename.as_ref()?.field.layout.caret()
     }
     pub fn active_index(&self) -> usize {
         self.active_index
@@ -103,6 +131,46 @@ fn clean_name(draft: &str) -> String {
 }
 
 impl Workbench {
+    pub(crate) fn track_tab(&mut self, x: Pixels, release: bool, cx: &mut Context<Self>) {
+        let ui = &mut self.tab_ui;
+        let Some(drag) = ui.drag.as_mut() else { return };
+        drag.track(x.into());
+        if drag.x.is_none() {
+            if release {
+                ui.cancel_drag();
+            }
+            return;
+        }
+        ui.hover = None;
+        ui.reveal_hover = false;
+        cx.notify();
+        if !release {
+            return;
+        }
+        let from = drag.from;
+        let mut deck = deck::Deck::new(ui.width, ui.keys.len(), from, None);
+        let to = deck.preview(drag, ui.motion.scroll_offset().clamp(0., deck.max_offset));
+        ui.drag = None;
+        ui.offset = deck::Deck::new(ui.width, ui.keys.len(), to, None).reveal(to, ui.offset);
+        let source = &ui.keys[from];
+        if from == to
+            || self.env.locked
+            || !self.dialogs.is_empty()
+            || self.popover.is_some()
+            || self.env.id != source.env
+            || self.env.doc.active_workspace_id != source.id
+            || self.tab_ui.keys != self.tab_keys()
+        {
+            return;
+        }
+        let ui = &mut self.tab_ui;
+        let action = Action::Reorder(ui.keys[from].id.clone(), ui.keys[to].id.clone());
+        let key = ui.keys.remove(from);
+        ui.keys.insert(to, key);
+        ui.motion.reorder(from, to);
+        self.change(action, cx);
+    }
+
     fn origins(&self) -> Vec<&Environment> {
         let mut envs: Vec<_> = std::iter::once(&self.env).chain(&self.parked).collect();
         envs.sort_by_key(|e| {
@@ -644,7 +712,6 @@ impl Workbench {
                 id,
             },
             field,
-            caret: None,
         });
         cx.notify();
     }

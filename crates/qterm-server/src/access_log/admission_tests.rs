@@ -27,7 +27,7 @@ async fn login_failures_pending_admission_takeover_and_logout_have_distinct_corr
             state.clone(),
             "",
             "POST",
-            "/api/v1/login",
+            "/api/v2/login",
             json!({"password":"wrong-access-secret","clientId":"test-client"})
         )
         .await
@@ -38,7 +38,7 @@ async fn login_failures_pending_admission_takeover_and_logout_have_distinct_corr
         state.clone(),
         "",
         "POST",
-        "/api/v1/login",
+        "/api/v2/login",
         json!({"password":"test-access-password","clientId":"test-client"}),
     )
     .await;
@@ -47,14 +47,14 @@ async fn login_failures_pending_admission_takeover_and_logout_have_distinct_corr
         state.clone(),
         "",
         "POST",
-        "/api/v1/login",
+        "/api/v2/login",
         json!({"password":"test-access-password","clientId":"other-client"}),
     )
     .await;
     assert_eq!(pending["authenticated"], false);
     let request = Request::builder()
         .method("POST")
-        .uri("/api/v1/access/takeover")
+        .uri("/api/v2/access/takeover")
         .header("origin", "http://localhost:1423")
         .header("content-type", "application/json")
         .header("x-forwarded-for", "198.51.100.1, 192.0.2.1, 127.0.0.1")
@@ -78,7 +78,7 @@ async fn login_failures_pending_admission_takeover_and_logout_have_distinct_corr
         serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let request = Request::builder()
         .method("POST")
-        .uri("/api/v1/logout")
+        .uri("/api/v2/logout")
         .header("origin", "http://localhost:1423")
         .header("cookie", &cookie)
         .header("x-qterm-access", body["accessKey"].as_str().unwrap())
@@ -145,7 +145,7 @@ async fn vault_password_failures_success_and_real_timeout_are_recorded() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/unlock",
+        "/api/v2/vault/unlock",
         json!({"masterPassword":"wrong-master-secret"}),
     )
     .await;
@@ -155,7 +155,7 @@ async fn vault_password_failures_success_and_real_timeout_are_recorded() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/unlock",
+            "/api/v2/vault/unlock",
             json!({"masterPassword":"test-master-password"})
         )
         .await

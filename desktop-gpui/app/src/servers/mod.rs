@@ -31,6 +31,19 @@ pub struct Remote {
     pub error: Option<String>,
 }
 impl Environment {
+    pub(crate) fn sync_visible_blocks(&self, foreground: bool) {
+        if let Some(server) = &self.remote {
+            let visible =
+                (foreground && !self.locked).then(|| model::all(&model::current(&self.doc).layout));
+            server.client.visible_blocks(
+                visible
+                    .into_iter()
+                    .flatten()
+                    .map(|node| model::key(node).to_owned()),
+            );
+        }
+    }
+
     pub fn title(&self) -> String {
         self.remote
             .as_ref()
@@ -152,7 +165,9 @@ impl Workbench {
         for t in self.env.tools.values_mut() {
             t.git.pause()
         }
+        self.env.sync_visible_blocks(false);
         std::mem::swap(&mut self.env, &mut self.parked[position]);
+        self.env.sync_visible_blocks(true);
         self.last_input = Instant::now();
         self.access_epoch = self.access_epoch.wrapping_add(1);
         self.marked.abandon();

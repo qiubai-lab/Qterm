@@ -117,6 +117,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         }
         "accessibility" => Some(accessibility::exercise(handle, &this, cx).await),
         "drag" => Some(drag::exercise(handle, &this, cx).await),
+        "horizontal-drag" => Some(drag::horizontal(handle, &this, cx).await),
         "resize" => Some(resize::exercise(handle, &this, cx).await),
         "server-paste" => Some(paste::exercise(&this, cx).await),
         "server-editor" => Some(server_editor::exercise(handle, &this, cx).await),

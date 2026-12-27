@@ -90,7 +90,7 @@ pub async fn serve(
     let path = request
         .uri()
         .path()
-        .strip_prefix("/api/v1")
+        .strip_prefix(qterm_protocol::remote::API)
         .unwrap_or(request.uri().path());
     if control_route(path, request.method().as_str()) {
         return Ok(next.run(request).await);
@@ -122,6 +122,7 @@ mod tests {
         state.auth.access.set_terminal_locked(&token, true).unwrap();
         for (method, path) in [
             ("POST", "/git/snapshot"),
+            ("GET", "/bootstrap"),
             ("GET", "/settings"),
             ("GET", "/vault"),
             ("GET", "/credentials"),
@@ -144,7 +145,7 @@ mod tests {
                 state.clone(),
                 &token,
                 method,
-                &format!("/api/v1{path}"),
+                &format!("/api/v2{path}"),
                 json!(null),
             )
             .await;
@@ -152,7 +153,7 @@ mod tests {
             assert_eq!(body["code"], "terminalLocked");
         }
         assert_eq!(
-            call(state.clone(), &token, "GET", "/api/v1/auth", json!(null))
+            call(state.clone(), &token, "GET", "/api/v2/auth", json!(null))
                 .await
                 .0,
             StatusCode::OK
@@ -162,7 +163,7 @@ mod tests {
                 state.clone(),
                 &token,
                 "GET",
-                "/api/v1/terminal-lock",
+                "/api/v2/terminal-lock",
                 json!(null)
             )
             .await
@@ -179,7 +180,7 @@ mod tests {
                 state,
                 &token,
                 "GET",
-                "/api/v1/runtime/sessions",
+                "/api/v2/runtime/sessions",
                 json!(null)
             )
             .await

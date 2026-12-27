@@ -11,6 +11,12 @@ use std::time::Instant;
 impl Workbench {
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.last_input = Instant::now();
+        if self.tab_ui.pressed() && e.keystroke.key == "escape" {
+            self.tab_ui.cancel_drag();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         self.marked.ordinary_key();
         if !self.marked.is_empty() {
             return;

@@ -66,14 +66,14 @@ def verify(directory):
         assert any(m["Destination"] == "/data" and m["Type"] == "bind"
                    and Path(m["Source"]) == data_directory for m in info["Mounts"])
         get("/healthz")
-        for route in ("/", "/index.html", "/favicon.png", "/assets/index.js", "/api/v1/missing"):
+        for route in ("/", "/index.html", "/favicon.png", "/assets/index.js", "/api/v2/missing"):
             try:
                 get(route)
             except urllib.error.HTTPError as exc:
                 assert exc.code == 404, (route, exc.code)
             else:
                 raise AssertionError(f"Unexpected public asset: {route}")
-        request = urllib.request.Request(endpoint + "/api/v1/login",
+        request = urllib.request.Request(endpoint + "/api/v2/login",
             data=json.dumps({"password": password, "clientId": "compose-fixture"}).encode(),
             headers={"Origin": origin, "Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=30) as response:

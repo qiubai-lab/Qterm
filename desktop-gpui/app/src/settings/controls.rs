@@ -141,43 +141,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let range = field.range();
-        let mut content = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap();
-        if active {
-            let entity = cx.weak_entity();
-            content = content
-                .child(field.visible(0..range.start))
-                .when(!range.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .bg(rgb(t.selection))
-                            .child(field.visible(range.clone())),
-                    )
-                })
-                .child(
-                    canvas(
-                        move |bounds, _, cx| {
-                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                        },
-                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
-                    )
-                    .w(px(1.))
-                    .h(px(13.))
-                    .flex_shrink_0(),
-                )
-                .child(field.visible(range.end..field.text.len()));
-        } else if field.value().is_empty() {
-            content = content.child(div().text_color(rgb(t.dim)).child("留空"));
-        } else {
-            content = content.child(field.visible(0..field.text.len()));
+        let mut line = self.field_line(field, active);
+        line.centered = true;
+        if !active {
+            line.placeholder = "留空";
         }
-
+        let content = line.render(cx);
         div()
             .id(("settings-num", index))
             .role(Role::TextInput)
@@ -198,7 +167,7 @@ impl Workbench {
             .child(content)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |v, _, _, cx| {
+                cx.listener(move |v, e, _, cx| {
                     if let Some(ed) = v
                         .dialogs
                         .last_mut()
@@ -207,8 +176,7 @@ impl Workbench {
                         ed.active_field = Some(index);
                         ed.clear_feedback();
                     }
-                    v.marked.abandon();
-                    cx.notify();
+                    v.press_dialog_field(e, cx);
                 }),
             )
             .into_any_element()
@@ -224,47 +192,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let range = field.range();
-        let mut content = div()
-            .flex()
-            .items_center()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap();
-        if active && editable {
-            let entity = cx.weak_entity();
-            content = content
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .flex()
-                        .justify_end()
-                        .child(field.visible(0..range.start)),
-                )
-                .when(!range.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .bg(rgb(t.selection))
-                            .child(field.visible(range.clone())),
-                    )
-                })
-                .child(
-                    canvas(
-                        move |bounds, _, cx| {
-                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                        },
-                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
-                    )
-                    .w(px(1.))
-                    .h(px(13.))
-                    .flex_shrink_0(),
-                )
-                .child(field.visible(range.end..field.text.len()));
-        } else {
-            content = content.child(div().min_w_0().truncate().child(field.value().to_owned()));
-        }
-
+        let content = self.field_line(field, active && editable).render(cx);
         div()
             .id(("settings-path-input", index))
             .role(Role::TextInput)
@@ -293,7 +221,7 @@ impl Workbench {
             .when(editable, |d| {
                 d.cursor_text().on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |v, _, _, cx| {
+                    cx.listener(move |v, e, _, cx| {
                         if let Some(ed) = v
                             .dialogs
                             .last_mut()
@@ -302,8 +230,7 @@ impl Workbench {
                             ed.active_field = Some(index);
                             ed.clear_feedback();
                         }
-                        v.marked.abandon();
-                        cx.notify();
+                        v.press_dialog_field(e, cx);
                     }),
                 )
             })

@@ -32,7 +32,7 @@ async fn terminal_lock_survives_refresh_and_rejects_old_document_requests() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/terminal-lock/lock",
+            "/api/v2/terminal-lock/lock",
             Value::Null
         )
         .await,
@@ -45,14 +45,14 @@ async fn terminal_lock_survives_refresh_and_rejects_old_document_requests() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/access/resume",
+        "/api/v2/access/resume",
         json!({"accessKey":token,"clientId":"refreshed-page"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resumed["authenticated"], true);
     let request = Request::builder()
-        .uri("/api/v1/terminal-lock")
+        .uri("/api/v2/terminal-lock")
         .header("Cookie", format!("qterm={token}"))
         .header("x-qterm-access", &token)
         .header("x-qterm-client", "refreshed-page")
@@ -68,7 +68,7 @@ async fn terminal_lock_survives_refresh_and_rejects_old_document_requests() {
         serde_json::from_slice::<Value>(&bytes).unwrap(),
         json!({"locked":true})
     );
-    for path in ["/api/v1/terminal-lock/lock", "/api/v1/terminal-lock/unlock"] {
+    for path in ["/api/v2/terminal-lock/lock", "/api/v2/terminal-lock/unlock"] {
         assert_eq!(
             call(
                 state.clone(),
@@ -94,7 +94,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/lock",
+            "/api/v2/vault/lock",
             Value::Null
         )
         .await
@@ -106,7 +106,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "GET",
-            "/api/v1/terminal-lock",
+            "/api/v2/terminal-lock",
             Value::Null
         )
         .await
@@ -118,7 +118,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/terminal-lock/lock",
+            "/api/v2/terminal-lock/lock",
             Value::Null
         )
         .await
@@ -130,7 +130,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/terminal-lock/unlock",
+            "/api/v2/terminal-lock/unlock",
             json!({"masterPassword":"incorrect-password"})
         )
         .await
@@ -145,7 +145,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/unlock",
+            "/api/v2/vault/unlock",
             json!({"masterPassword":"terminal-master-password"})
         )
         .await
@@ -158,7 +158,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/terminal-lock/unlock",
+            "/api/v2/terminal-lock/unlock",
             json!({"masterPassword":"incorrect-password"})
         )
         .await
@@ -171,7 +171,7 @@ async fn only_verified_terminal_unlock_clears_the_lock() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/terminal-lock/unlock",
+            "/api/v2/terminal-lock/unlock",
             json!({"masterPassword":"terminal-master-password"})
         )
         .await,
@@ -188,7 +188,7 @@ async fn terminal_lock_requires_an_initialized_vault_and_authenticated_owner() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/terminal-lock/lock",
+            "/api/v2/terminal-lock/lock",
             Value::Null
         )
         .await
@@ -201,7 +201,7 @@ async fn terminal_lock_requires_an_initialized_vault_and_authenticated_owner() {
             state.clone(),
             "invalid",
             "GET",
-            "/api/v1/terminal-lock",
+            "/api/v2/terminal-lock",
             Value::Null
         )
         .await
@@ -218,7 +218,7 @@ async fn takeover_starts_a_new_lock_and_logout_ends_its_lifetime() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/terminal-lock/lock",
+        "/api/v2/terminal-lock/lock",
         Value::Null,
     )
     .await;

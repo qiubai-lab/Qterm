@@ -9,7 +9,7 @@ def upload(f, relative, content=b'block-transfer', directory=False, status=200, 
     query=urllib.parse.urlencode(dict(sessionId=session,path=base or f.cwd,taskId=str(uuid.uuid4()),relativePath=relative,directory=str(directory).lower()))
     boundary='qterm-fixture-boundary'
     data=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="file"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()+content+f'\r\n--{boundary}--\r\n'.encode())
-    req=urllib.request.Request(f.origin+'/api/v1/transfers/upload?'+query,data=data,headers={'Origin':f.origin,'Cookie':f.cookie,'X-Qterm-Access':f.access_key,'X-Qterm-Client':f.client_id,'Content-Type':'multipart/form-data; boundary='+boundary})
+    req=urllib.request.Request(f.origin+'/api/v2/transfers/upload?'+query,data=data,headers={'Origin':f.origin,'Cookie':f.cookie,'X-Qterm-Access':f.access_key,'X-Qterm-Client':f.client_id,'Content-Type':'multipart/form-data; boundary='+boundary})
     try:response=urllib.request.urlopen(req)
     except urllib.error.HTTPError as e:response=e
     assert response.status==status,(response.status,response.read())

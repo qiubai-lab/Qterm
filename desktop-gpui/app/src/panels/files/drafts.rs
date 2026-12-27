@@ -1,6 +1,4 @@
-//! One optimistic writer per editor, with the same key and JSON shape as
-//! retained file previews in the legacy desktop. Only owned snapshots cross
-//! the Tokio boundary.
+//! Only the last confirmed snapshot can serve as the base for a text edit.
 use super::{Editor, Files, Workbench, preview::Preview};
 use crate::{dialogs::Dialog, workspace::model};
 use gpui::Context;
@@ -8,7 +6,7 @@ use qterm_client::{Client, Error};
 use qterm_core::domain::{files::MAX_TEXT_FILE_BYTES, workspace::LayoutNode};
 use qterm_protocol::files::{Entry, Text};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -20,6 +18,7 @@ pub struct Draft {
     pub error: Option<String>,
     revision: Option<u64>,
     sent: Option<Stamp>,
+    base: Option<Arc<Value>>,
 }
 impl Files {
     fn stamp(&self) -> Option<Stamp> {
@@ -53,7 +52,7 @@ impl Files {
             }),
         }
     }
-    fn restore(&mut self, revision: u64, mut value: Value) -> Result<(), String> {
+    fn restore(&mut self, revision: u64, value: Value) -> Result<(), String> {
         if self.unsent() || self.dirty() {
             if self.draft.revision == Some(revision) {
                 self.draft.loaded = true;
@@ -69,7 +68,7 @@ impl Files {
             if !value.is_null() {
                 let parse = || "无法读取旧草稿，已禁止自动覆盖".to_owned();
                 let entry: Entry =
-                    serde_json::from_value(value["entry"].take()).map_err(|_| parse())?;
+                    serde_json::from_value(value["entry"].clone()).map_err(|_| parse())?;
                 if entry.is_directory || entry.path.is_empty() {
                     return Err(parse());
                 }
@@ -104,6 +103,7 @@ impl Files {
             self.editor = editor;
             self.image = image;
         }
+        self.draft.base = Some(Arc::new(value));
         self.draft.sent = self.stamp();
         self.draft.revision = Some(revision);
         self.draft.loaded = true;
@@ -143,10 +143,7 @@ impl Workbench {
                 let Ok(scope) = server.client.scope() else {
                     continue;
                 };
-                let path = format!(
-                    "/runtime/panes/{id}:{}",
-                    profile_id.as_deref().unwrap_or("local")
-                );
+                let key = format!("{id}:{}", profile_id.as_deref().unwrap_or("local"));
                 let client = server.client.clone();
                 let host = self.host.handle.clone();
                 let block = id.clone();
@@ -155,8 +152,11 @@ impl Workbench {
                 files.draft.token = Some(token);
                 cx.spawn(async move |this, cx| {
                     let mut sent = None;
+                    let mut sent_base = None;
                     let result = if read {
-                        let job = host.spawn(async move { load(&client, &path).await });
+                        let job = host.spawn(async move {
+                            load(&client, &format!("/runtime/panes/{key}")).await
+                        });
                         job.await
                             .unwrap_or_else(|_| Err("草稿读取失败".into()))
                             .map(|(rev, value)| (rev, Some(value)))
@@ -164,21 +164,27 @@ impl Workbench {
                         cx.background_executor()
                             .timer(Duration::from_millis(180))
                             .await;
-                        let Ok(Some((revision, version, value))) = this.update(cx, |v, _| {
+                        let Ok(Some((revision, version, value, base))) = this.update(cx, |v, _| {
                             let f = &v.environment(environment)?.tools.get(&block)?.files;
                             if f.draft.token != Some(token) || scope.is_cancelled() {
                                 return None;
                             }
-                            Some((f.draft.revision?, f.stamp(), f.snapshot()))
+                            Some((
+                                f.draft.revision?,
+                                f.stamp(),
+                                Arc::new(f.snapshot()),
+                                f.draft.base.clone(),
+                            ))
                         }) else {
                             return;
                         };
                         sent = version;
+                        sent_base = Some(value.clone());
+                        let request_scope = scope.clone();
                         let job = host.spawn(async move {
                             client
-                                .put(&path, json!({"revision":revision,"value":value}))
+                                .save_draft(&request_scope, &key, revision, base.as_deref(), &value)
                                 .await
-                                .and_then(|v| v["revision"].as_u64().ok_or(Error::Protocol))
                         });
                         job.await
                             .unwrap_or(Err(Error::Disconnected))
@@ -210,6 +216,7 @@ impl Workbench {
                             None => {
                                 f.draft.revision = Some(rev);
                                 f.draft.sent = sent;
+                                f.draft.base = sent_base;
                                 Ok(())
                             }
                         });
@@ -271,7 +278,7 @@ impl Workbench {
 mod tests {
     use super::*;
     #[test]
-    fn legacy_payload_restores_and_does_not_replace_a_newer_local_edit() {
+    fn confirmed_snapshot_restores_and_does_not_replace_a_newer_local_edit() {
         let mut f = Files::default();
         let data = json!({"entry":{"path":"/doc","name":"doc","isDirectory":false,"isSymlink":false,"size":3},"kind":"text","mode":"edit","original":"abc","revision":"r","content":"draft"});
         f.restore(2, data.clone()).unwrap();

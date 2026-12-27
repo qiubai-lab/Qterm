@@ -173,7 +173,7 @@ async fn repeated_lock_does_not_repeat_notifications_or_audit_events() {
                 state.clone(),
                 &owner,
                 "POST",
-                "/api/v1/terminal-lock/lock",
+                "/api/v2/terminal-lock/lock",
                 Value::Null
             )
             .await,
@@ -187,7 +187,7 @@ async fn repeated_lock_does_not_repeat_notifications_or_audit_events() {
         state.clone(),
         &owner,
         "GET",
-        "/api/v1/access-log",
+        "/api/v2/access-log",
         Value::Null,
     )
     .await;

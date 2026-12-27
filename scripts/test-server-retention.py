@@ -14,8 +14,8 @@ fixture=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
 async def attach(f, key='retained-test'):
-    ws=await connect(f'ws://localhost:{f.port}/api/v1/local/sessions',origin=f.origin,extra_headers={'Cookie':f.cookie})
-    await ws.send(json.dumps({**f.proof(),'version':1,'runtimeKey':key,'columns':90,'rows':30,'osc7Enabled':True,'initialDirectory':f.cwd}))
+    ws=await connect(f'ws://localhost:{f.port}/api/v2/local/sessions',origin=f.origin,extra_headers={'Cookie':f.cookie})
+    await ws.send(json.dumps({**f.proof(),'version':2,'runtimeKey':key,'columns':90,'rows':30,'osc7Enabled':True,'initialDirectory':f.cwd}))
     ready=await fixture.receive(ws)
     assert ready['type']=='ready',ready
     output=b''

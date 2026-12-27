@@ -58,7 +58,7 @@ impl Workbench {
                 phase = Phase::Failed(error.clone());
             }
             frame = p.frame.clone();
-            search = p.search.as_ref().map(|f| (f.value().to_owned(), f.range()));
+            search = p.search.as_ref().map(|f| f.value().to_owned());
         }
         let heading = Heading::new(
             &self.env,
@@ -138,7 +138,7 @@ impl Workbench {
         let header = heading
             .bar(t)
             .id(SharedString::from(format!("drag-{id}")))
-            .on_drag(self.drag(id, &heading.label, false), |item, _, _, cx| {
+            .on_drag(self.drag(id, &heading.label), |item, _, _, cx| {
                 cx.new(|_| item.clone())
             })
             .child(connection)
@@ -301,16 +301,30 @@ impl Workbench {
         }) {
             body = body.child(status.view(id, width, motion, t, cx));
         }
-        if let Some(((query, range, results), motion)) = pane.and_then(|p| {
+        if let Some(((query, results), motion)) = pane.and_then(|p| {
             p.search_motion.frame(
-                search.map(|(text, range)| (text, range, results)),
+                search.map(|text| (text, results)),
                 transition::PICKER,
                 reduced,
             )
         }) {
             let focused = focused && !motion.closing;
             let block = id.to_owned();
-            let search_view = cx.weak_entity();
+            let search_line = if let Some(field) = pane.and_then(|p| p.search.as_ref()) {
+                let mut line = self.field_line(field, focused);
+                line.placeholder = "查找终端输出";
+                let owner = block.clone();
+                line.render(cx).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, e, _, cx| {
+                        v.change(Action::Focus(owner.clone()), cx);
+                        v.press_field(e, Self::search_query, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+            } else {
+                div().flex_1().min_w_0().truncate().child(query.clone())
+            };
             let focus_search = block.clone();
             let search_width = design::SEARCH_WIDTH.min((width - 16.).max(0.));
             body = body.child(
@@ -346,67 +360,7 @@ impl Workbench {
                         .flex_shrink_0()
                         .bg(rgb(t.raised))
                         .child(icon("search", 14., t.muted))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .flex()
-                                        .justify_end()
-                                        .child(query[..range.start].to_owned()),
-                                )
-                                .child(
-                                    div()
-                                        .when(focused, |d| d.bg(rgb(t.selection)))
-                                        .child(query[range.clone()].to_owned()),
-                                )
-                                .when(focused, |d| {
-                                    d.child(
-                                        div()
-                                            .text_color(rgb(t.accent))
-                                            .child(self.marked.to_string()),
-                                    )
-                                })
-                                .when(focused, |row| {
-                                    row.child(
-                                        canvas(
-                                            move |bounds, _, cx| {
-                                                let _ = search_view
-                                                    .update(cx, |v, _| v.caret = Some(bounds));
-                                            },
-                                            move |bounds, _, window, _| {
-                                                window.paint_quad(fill(bounds, rgb(t.accent)));
-                                            },
-                                        )
-                                        .w(px(1.))
-                                        .h(px(16.))
-                                        .flex_shrink_0(),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .child(query[range.end..].to_owned()),
-                                )
-                                .when(
-                                    query.is_empty() && (!focused || self.marked.is_empty()),
-                                    |d| {
-                                        d.child(
-                                            div()
-                                                .text_color(rgb(t.muted))
-                                                .truncate()
-                                                .child("查找终端输出"),
-                                        )
-                                    },
-                                ),
-                        )
+                        .child(search_line)
                         .when(layout.show_count, |d| {
                             d.child(
                                 div()

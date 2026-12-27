@@ -20,65 +20,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let range = field.range();
-        let mut content = div()
-            .flex()
-            .items_center()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap();
-        if active {
-            let pre = field.visible(0..range.start);
-            let marked = if field.secret {
-                "•".repeat(self.marked.chars().count())
-            } else {
-                self.marked.to_string()
-            };
-            let entity = cx.weak_entity();
-            content = content
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .flex()
-                        .justify_end()
-                        .child(pre),
-                )
-                .when(!range.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .bg(rgb(t.selection))
-                            .text_color(rgb(t.selection_foreground))
-                            .child(field.visible(range.clone())),
-                    )
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_color(rgb(t.accent))
-                        .child(marked),
-                )
-                .child(
-                    canvas(
-                        move |bounds, _, cx| {
-                            let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                        },
-                        move |bounds, _, window, _| window.paint_quad(fill(bounds, rgb(t.accent))),
-                    )
-                    .w(px(1.))
-                    .h(px(16.))
-                    .flex_shrink_0(),
-                )
-                .child(field.visible(range.end..field.text.len()));
-        } else {
-            content = content.child(field.visible(0..field.text.len()));
-        }
-        if field.value().is_empty()
-            && (!active || self.marked.is_empty())
-            && let Some(hint) = field.placeholder
-        {
-            content = content.child(div().text_color(rgb(t.dim)).truncate().child(hint));
-        }
+        let content = self.field_line(field, active).render(cx);
         div()
             .flex()
             .flex_col()
@@ -128,7 +70,7 @@ impl Workbench {
                     .child(content)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |view, _, _, cx| {
+                        cx.listener(move |view, e, _, cx| {
                             if let Some(d) = view.dialogs.last_mut() {
                                 if let Some(editor) = d.connection_editor.as_mut() {
                                     editor.active_field = Some(i);
@@ -144,8 +86,7 @@ impl Workbench {
                                     d.selected = i;
                                 }
                             }
-                            view.marked.abandon();
-                            cx.notify();
+                            view.press_dialog_field(e, cx);
                         }),
                     ),
             )

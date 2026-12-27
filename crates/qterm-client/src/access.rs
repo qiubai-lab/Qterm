@@ -22,7 +22,6 @@ impl Client {
             return Err(Error::InvalidRequest);
         }
         let body = json!({"password":password.as_str(),"clientId":self.client_id});
-        // Optional header keeps password login compatible with older servers.
         let mut request = self
             .request(Method::POST, "/login")?
             .timeout(Duration::from_secs(25))
@@ -30,7 +29,13 @@ impl Client {
         if let Some(device) = device {
             request = request.header(qterm_protocol::device::ENROLL_HEADER, device.public()?);
         }
-        let response = self.exchange(request, &self.shutdown, false).await?;
+        let response = self
+            .exchange(request, &self.shutdown, false)
+            .await
+            .map_err(|error| match error {
+                Error::Server { status: 404, .. } => Error::Protocol,
+                other => other,
+            })?;
         self.admit(response).await
     }
     pub async fn takeover(self: &Arc<Self>) -> Result<Access> {
@@ -73,7 +78,7 @@ impl Client {
     }
     async fn attach_presence(&self) -> Result<Socket> {
         let mut socket = self
-            .socket("/access", json!({}), self.shutdown.child_token())
+            .socket("/access", json!({"version":qterm_protocol::remote::VERSION, "capabilities":qterm_protocol::remote::REQUIRED}), self.shutdown.child_token())
             .await?;
         let event = timeout(Duration::from_secs(10), socket.value())
             .await
@@ -82,20 +87,27 @@ impl Client {
             self.revoked(&event);
             return Err(Error::Unauthorized);
         }
-        if event["type"] != "ready" {
+        let ready: qterm_protocol::remote::Ready =
+            serde_json::from_value(event).map_err(|_| Error::Protocol)?;
+        if !ready.supported() {
             return Err(Error::Protocol);
         }
-        let auth = self
-            .control(Method::GET, "/auth", Value::Null, true)
-            .await?;
-        if auth["authenticated"] != true
-            || auth["runtime"] != "web-server"
-            || auth["protocolVersion"] != 1
         {
-            self.disconnect();
-            return Err(Error::Protocol);
+            let mut state = self.state.lock().unwrap();
+            if state
+                .instance
+                .as_ref()
+                .is_some_and(|id| id != &ready.instance_id)
+            {
+                return Err(Error::Protocol);
+            }
+            state.instance = Some(ready.instance_id);
         }
-        self.read_lock().await?;
+        self.transition(if ready.locked {
+            Access::Locked
+        } else {
+            Access::Ready
+        });
         Ok(socket)
     }
 
@@ -229,7 +241,7 @@ async fn maintain(weak: Weak<Client>, mut socket: Socket) {
                 loop {
                     tokio::select! {
                         _=scope.cancelled()=>return,
-                        _=sleep(Duration::from_secs(delay))=>{}
+                        _=sleep(crate::recovery::jitter(Duration::from_secs(delay)))=>{}
                     }
                     let Some(client) = weak.upgrade() else { return };
                     match client.resume().await {

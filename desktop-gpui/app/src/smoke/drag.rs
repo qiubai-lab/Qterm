@@ -1,8 +1,8 @@
 //! Dispatch only to the temporary smoke window. This uses GPUI's real hit
 //! testing, active drag and drop callbacks without moving the OS cursor.
 use super::{Workbench, tui, type_text};
-use crate::workspace::model;
-use anyhow::{Result, ensure};
+use crate::{design::size, workspace::model};
+use anyhow::{Context, Result, ensure};
 use gpui::{
     AnyWindowHandle, AsyncApp, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, WeakEntity, point, px,
@@ -40,6 +40,177 @@ fn pointer(position: Point<Pixels>, down: bool) -> PlatformInput {
         pressed_button: down.then_some(MouseButton::Left),
         ..Default::default()
     })
+}
+
+/// Exercise the real hitboxes, including a frame between press and release
+/// where the path preview has been replaced by its editable control.
+pub(super) async fn horizontal(
+    handle: AnyWindowHandle,
+    view: &View,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let send = |event, cx: &mut AsyncApp| handle.update(cx, |_, w, cx| w.dispatch_event(event, cx));
+    let press = |position| {
+        PlatformInput::MouseDown(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        })
+    };
+    let release = |position| {
+        PlatformInput::MouseUp(MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        })
+    };
+    let key = |key, cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx)
+        })
+    };
+    let first = view.update(cx, |v, cx| {
+        let first = v.env.doc.active_workspace_id.clone();
+        v.new_workspace(cx);
+        first
+    })?;
+    wait(cx, 350).await;
+    let start = point(
+        px(size::TITLEBAR_BRAND_WIDTH + 40.),
+        px(size::TITLEBAR / 2.),
+    );
+    let below = start + point(px(0.), px(110.));
+    let across = below + point(px(115.), px(0.));
+    for (end, cancel) in [(below, false), (across, true), (across, false)] {
+        send(press(start), cx)?;
+        wait(cx, 60).await;
+        send(pointer(end, true), cx)?;
+        wait(cx, 100).await;
+        ensure!(
+            !cx.update(|cx| cx.has_active_drag()),
+            "tab started a free-floating drag"
+        );
+        ensure!(
+            view.update(cx, |v, _| v.tab_ui.pressed()
+                && v.env.doc.active_workspace_id == first
+                && v.env.doc.workspaces[0].id == first)?,
+            "tab did not stay in preview until release"
+        );
+        if cancel {
+            key("escape", cx)?;
+        }
+        send(release(end), cx)?;
+        wait(cx, 300).await;
+        let index = usize::from(end == across && !cancel);
+        ensure!(
+            view.update(cx, |v, _| !v.tab_ui.pressed()
+                && v.env.doc.active_workspace_id == first
+                && v.env.doc.workspaces[index].id == first)?,
+            "unexpected order after tab release"
+        );
+    }
+
+    view.update(cx, |v, cx| {
+        v.open_tool_at(
+            "files",
+            None,
+            Some(v.host.root.to_string_lossy().into_owned()),
+            cx,
+        )
+    })?;
+    let mut bounds = None;
+    for _ in 0..40 {
+        wait(cx, 100).await;
+        bounds = view.update(cx, |v, _| {
+            let files = &v.env.tools.get(v.env.active())?.files;
+            let b = files.scroll.0.borrow().base_handle.bounds();
+            (files.listing.is_some() && b.size.height > px(0.)).then_some(b)
+        })?;
+        if bounds.is_some() {
+            break;
+        }
+    }
+    let bounds = bounds.context("file browser failed to load")?;
+    let left = bounds.origin
+        + point(
+            px(116.),
+            -px(size::FILE_COLUMN_HEADER + size::FILE_TOOLBAR / 2.),
+        );
+    let right = left + point(px(55.), px(0.));
+    for (start, end) in [(left, right), (right, left)] {
+        send(press(start), cx)?;
+        wait(cx, 100).await;
+        send(pointer(end, true), cx)?;
+        wait(cx, 100).await;
+        let before = view
+            .update(cx, |v, _| {
+                v.active_file_field()
+                    .map(|f| (f.anchor, f.cursor, f.value().len()))
+            })?
+            .context("path did not enter editing mode")?;
+        ensure!(
+            before.0 > 0
+                && before.1 < before.2
+                && before.0 != before.1
+                && (before.0 < before.1) == (start.x < end.x),
+            "invalid path selection {before:?}"
+        );
+        send(release(end + point(px(0.), px(90.))), cx)?;
+        send(pointer(start, false), cx)?;
+        ensure!(
+            view.update(cx, |v, _| v.field_drag.is_none()
+                && v.active_file_field()
+                    .is_some_and(|f| (f.anchor, f.cursor) == (before.0, before.1)))?,
+            "release outside the field lost the selection"
+        );
+    }
+    key(
+        if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        },
+        cx,
+    )?;
+    ensure!(
+        view.update(cx, |v, _| v
+            .active_file_field()
+            .is_some_and(|f| f.range() == (0..f.value().len())))?,
+        "select-all stopped working after pointer selection"
+    );
+    // Exercise the same field renderer in a dialog with proportional text.
+    view.update(cx, |v, cx| {
+        v.show(
+            crate::dialogs::Dialog::new("拖选验证")
+                .field("文件名", "测试-e\u{301}-资料-123456.txt"),
+            cx,
+        )
+    })?;
+    wait(cx, 300).await;
+    let caret = view
+        .update(cx, |v, _| v.dialogs.last()?.fields[0].layout.caret())?
+        .context("dialog field did not report its caret")?
+        .center();
+    let middle = caret - point(px(42.), px(0.));
+    send(press(caret), cx)?;
+    send(pointer(middle, true), cx)?;
+    send(release(middle), cx)?;
+    let prefix = view
+        .update(cx, |v, _| {
+            let f = &v.dialogs.last()?.fields[0];
+            (f.cursor > 0 && f.cursor < f.anchor && f.anchor == f.value().len())
+                .then(|| f.value()[..f.cursor].to_string())
+        })?
+        .context("dialog did not select a suffix")?;
+    type_text(handle, cx, "X");
+    ensure!(
+        view.update(cx, |v, _| v.dialogs.last().unwrap().fields[0].value()
+            == format!("{prefix}X"))?,
+        "typing did not replace only the dragged selection"
+    );
+    Ok(())
 }
 
 async fn drag(

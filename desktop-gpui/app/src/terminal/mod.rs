@@ -26,7 +26,7 @@ use std::{
 };
 use uuid::Uuid;
 
-type SearchDisplay = (String, std::ops::Range<usize>, (usize, usize));
+type SearchDisplay = (String, (usize, usize));
 
 pub(crate) const GRID_PADDING_Y: f32 = 5.;
 

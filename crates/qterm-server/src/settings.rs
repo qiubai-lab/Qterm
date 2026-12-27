@@ -34,7 +34,7 @@ impl ServerSettings {
     pub fn terminal(&self) -> TerminalSettings {
         self.terminal.load().ok().flatten().unwrap_or_default()
     }
-    fn snapshot(&self) -> Value {
+    pub(crate) fn snapshot(&self) -> Value {
         let security = self.security.load();
         let terminal = self.terminal.load();
         let warning = (security.is_err() || terminal.is_err()).then_some("storageUnavailable");

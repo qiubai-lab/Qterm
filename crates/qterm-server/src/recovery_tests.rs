@@ -9,23 +9,23 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/recovery",
+        "/api/v2/vault/recovery",
         Value::Null,
     )
     .await;
     let download = format!(
-        "/api/v1/vault/recovery/{}",
+        "/api/v2/vault/recovery/{}",
         prepared["id"].as_str().unwrap()
     );
     let (status, old_file) = call(state.clone(), &token, "GET", &download, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert!(!old_file.is_null());
-    assert_eq!(call(state.clone(), &token, "POST", "/api/v1/vault/initialize", json!({"recoveryId":prepared["id"],"masterPassword":"original-master-password","savedRecovery":true})).await.0, StatusCode::OK);
+    assert_eq!(call(state.clone(), &token, "POST", "/api/v2/vault/initialize", json!({"recoveryId":prepared["id"],"masterPassword":"original-master-password","savedRecovery":true})).await.0, StatusCode::OK);
     let (_, credential) = call(
         state.clone(),
         &token,
         "POST",
-        "/api/v1/credentials",
+        "/api/v2/credentials",
         json!({"name":"preserved","password":"retained-secret"}),
     )
     .await;
@@ -33,7 +33,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/lock",
+        "/api/v2/vault/lock",
         Value::Null,
     )
     .await;
@@ -41,7 +41,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/reset/prepare",
+        "/api/v2/vault/reset/prepare",
         old_file.clone(),
     )
     .await;
@@ -52,7 +52,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/reset",
+            "/api/v2/vault/reset",
             reset.clone()
         )
         .await
@@ -60,20 +60,20 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
         StatusCode::FORBIDDEN
     );
     let download = format!(
-        "/api/v1/vault/recovery/{}",
+        "/api/v2/vault/recovery/{}",
         prepared["id"].as_str().unwrap()
     );
     let (status, new_file) = call(state.clone(), &token, "GET", &download, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_ne!(old_file, new_file);
     assert_eq!(
-        call(state.clone(), &token, "POST", "/api/v1/vault/reset", reset)
+        call(state.clone(), &token, "POST", "/api/v2/vault/reset", reset)
             .await
             .0,
         StatusCode::OK
     );
     let reveal = format!(
-        "/api/v1/credentials/{}/password",
+        "/api/v2/credentials/{}/password",
         credential["id"].as_str().unwrap()
     );
     assert_eq!(
@@ -87,7 +87,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/reset/prepare",
+            "/api/v2/vault/reset/prepare",
             old_file
         )
         .await
@@ -98,7 +98,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/lock",
+        "/api/v2/vault/lock",
         Value::Null,
     )
     .await;
@@ -107,7 +107,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/unlock",
+            "/api/v2/vault/unlock",
             json!({"masterPassword":"original-master-password"})
         )
         .await
@@ -119,7 +119,7 @@ async fn recovery_rotation_preserves_credentials_and_rejects_the_previous_recove
             state,
             &token,
             "POST",
-            "/api/v1/vault/unlock",
+            "/api/v2/vault/unlock",
             json!({"masterPassword":"recovered-master-password"})
         )
         .await

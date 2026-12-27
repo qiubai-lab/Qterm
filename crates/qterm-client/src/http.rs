@@ -29,6 +29,23 @@ pub fn endpoint(value: &str, allow_cleartext: bool) -> Result<Url> {
     Ok(url)
 }
 
+fn request_timeout(path: &str) -> Duration {
+    let path = path.split('?').next().unwrap_or(path);
+    let seconds = match path {
+        "/bootstrap" | "/runtime/sessions" => 15,
+        "/terminal/clipboard" | "/files/binary" | "/local/files/binary" => 660,
+        _ if ["/git/", "/transfers/", "/downloads/"]
+            .iter()
+            .any(|p| path.starts_with(p)) =>
+        {
+            660
+        }
+        _ if path.starts_with("/runtime/panes/") => 90,
+        _ => 30,
+    };
+    Duration::from_secs(seconds)
+}
+
 impl Client {
     pub(crate) fn url(&self, path: &str) -> Result<Url> {
         let (path, query) = path
@@ -48,7 +65,7 @@ impl Client {
             return Err(Error::InvalidRequest);
         }
         let mut u = self.endpoint.clone();
-        u.set_path(&format!("/api/v1/{path}"));
+        u.set_path(&format!("{}/{path}", qterm_protocol::remote::API));
         u.set_query(query);
         Ok(u)
     }
@@ -56,6 +73,7 @@ impl Client {
         let mut req = self
             .client
             .request(method, self.url(path)?)
+            .timeout(request_timeout(path))
             .header(header::ORIGIN, self.origin())
             .header("x-qterm-client", &self.client_id);
         let state = self.state.lock().unwrap();
@@ -138,6 +156,33 @@ impl Client {
         }
         self.exchange(request, &scope, true).await
     }
+    pub async fn save_draft(
+        &self,
+        scope: &Scope,
+        key: &str,
+        revision: u64,
+        base: Option<&Value>,
+        value: &Value,
+    ) -> Result<u64> {
+        let current = self.scope()?;
+        if scope.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let write = qterm_protocol::drafts::Write::between(revision, base, value);
+        let req = self
+            .request(Method::PUT, &format!("/runtime/panes/{key}"))?
+            .json(&write);
+        let response = tokio::select! {
+            biased;
+            _ = scope.cancelled() => return Err(Error::Cancelled),
+            response = self.exchange(req, &current, true) => response?,
+        };
+        response["revision"]
+            .as_u64()
+            .filter(|n| Some(*n) == revision.checked_add(1))
+            .ok_or(Error::Protocol)
+    }
+
     pub async fn preview_file(&self, path: &str, session: Option<&str>) -> Result<Vec<u8>> {
         let scope = self.scope()?;
         let request = match session {
@@ -277,7 +322,7 @@ mod tests {
         }
         assert_eq!(
             c.url("/profiles?test=http://other").unwrap().as_str(),
-            "http://[::1]:8080/api/v1/profiles?test=http://other"
+            "http://[::1]:8080/api/v2/profiles?test=http://other"
         );
         assert!(c.scope().is_err());
         c.transition(Access::Ready);
@@ -286,5 +331,30 @@ mod tests {
         c.transition(Access::Ready);
         assert!(first.is_cancelled());
         assert!(!c.scope().unwrap().is_cancelled());
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::*;
+
+    #[test]
+    fn deadlines_follow_operation_kind_even_with_query_strings() {
+        for (path, seconds) in [
+            ("/bootstrap", 15),
+            ("/runtime/sessions", 15),
+            ("/workspace", 30),
+            ("/runtime/panes/block:local", 90),
+            ("/transfers/upload?task=t", 660),
+            ("/git/snapshot", 660),
+            ("/files/binary", 660),
+            ("/downloads/id", 660),
+        ] {
+            assert_eq!(
+                request_timeout(path),
+                Duration::from_secs(seconds),
+                "{path}"
+            );
+        }
     }
 }

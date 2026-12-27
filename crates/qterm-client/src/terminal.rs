@@ -1,10 +1,13 @@
-//! New sessions negotiate v1. Only reattachment negotiates v2. A viewer must
-//! acknowledge every consumed binary chunk, including chunks before restored.
+//! The viewer credits only consumed bytes, including during snapshot replay.
 use crate::{Client, Error, Result, socket::Socket};
+use qterm_protocol::remote::ACK_BATCH;
 use qterm_protocol::sessions::SessionAuthDto;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::time::{Duration, Instant, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
+
+const ACK_DELAY: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +67,9 @@ pub struct Channel {
     session_id: Option<String>,
     restored: bool,
     unacked: usize,
+    pending: usize,
+    deadline: Option<Instant>,
+    permit: Option<crate::recovery::Permit>,
 }
 
 impl Client {
@@ -88,10 +94,15 @@ impl Client {
         }
         let columns = columns.clamp(2, 500);
         let rows = rows.clamp(1, 300);
+        let permit = if matches!(open, Open::Attach { .. }) {
+            Some(self.reserve_attach(key, &scope).await?)
+        } else {
+            None
+        };
         let (path, mut body) = match open {
             Open::Local { cwd, osc7 } => (
                 "/local/sessions",
-                json!({"version":1,"columns":columns,"rows":rows,"osc7Enabled":osc7,"initialDirectory":cwd}),
+                json!({"version":qterm_protocol::remote::VERSION,"columns":columns,"rows":rows,"osc7Enabled":osc7,"initialDirectory":cwd}),
             ),
             Open::Ssh {
                 profile_id,
@@ -111,12 +122,12 @@ impl Client {
                 let size = (purpose == "terminal").then(|| json!({"columns":columns,"rows":rows}));
                 (
                     "/sessions",
-                    json!({"version":1,"purpose":purpose,"input":{"profileId":profile_id,"auth":auth,"terminalSize":size,"initialDirectory":cwd}}),
+                    json!({"version":qterm_protocol::remote::VERSION,"purpose":purpose,"input":{"profileId":profile_id,"auth":auth,"terminalSize":size,"initialDirectory":cwd}}),
                 )
             }
             Open::Attach { session_id } => (
                 "/runtime/attach",
-                json!({"version":2,"sessionId":session_id}),
+                json!({"version":qterm_protocol::remote::VERSION,"sessionId":session_id}),
             ),
         };
         body["runtimeKey"] = json!(key);
@@ -126,6 +137,9 @@ impl Client {
             session_id: None,
             restored: false,
             unacked: 0,
+            pending: 0,
+            deadline: None,
+            permit,
         })
     }
 }
@@ -153,7 +167,18 @@ impl Channel {
         if self.unacked != 0 {
             return Err(Error::InvalidRequest);
         }
-        match self.socket.receive().await? {
+        let message = loop {
+            let Some(deadline) = self.deadline else {
+                break self.socket.receive().await?;
+            };
+            if Instant::now() < deadline
+                && let Ok(result) = timeout_at(deadline, self.socket.receive()).await
+            {
+                break result?;
+            }
+            self.flush_credit().await?;
+        };
+        match message {
             Message::Binary(bytes) if self.session_id.is_some() && !bytes.is_empty() => {
                 self.unacked = bytes.len();
                 Ok(Packet::Data {
@@ -181,6 +206,7 @@ impl Channel {
                     }
                     Some("restored") if self.session_id.is_some() && !self.restored => {
                         self.restored = true;
+                        self.permit.take();
                         Ok(Packet::Restored)
                     }
                     Some("geometry") if self.restored => {
@@ -213,10 +239,19 @@ impl Channel {
         if self.unacked == 0 {
             return Err(Error::InvalidRequest);
         }
-        self.socket
-            .json(json!({"type":"ack","bytes":self.unacked}))
-            .await?;
-        self.unacked = 0;
+        self.pending += std::mem::take(&mut self.unacked);
+        let deadline = *self
+            .deadline
+            .get_or_insert_with(|| Instant::now() + ACK_DELAY);
+        if self.pending >= ACK_BATCH || Instant::now() >= deadline {
+            self.flush_credit().await?;
+        }
+        Ok(())
+    }
+
+    async fn flush_credit(&mut self) -> Result<()> {
+        self.socket.credit(&mut self.pending).await?;
+        self.deadline = None;
         Ok(())
     }
 

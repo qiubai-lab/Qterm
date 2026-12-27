@@ -8,16 +8,40 @@ use zeroize::Zeroizing;
 
 type View = WeakEntity<Workbench>;
 
+async fn open_setup(view: &View, cx: &mut AsyncApp) -> Result<()> {
+    view.update(cx, |v, cx| v.credentials(cx))?;
+    // The uninitialized vault opens its manager first. Follow its setup action.
+    for _ in 0..100 {
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+        if view.update(cx, |v, cx| {
+            let ready = v
+                .dialogs
+                .last()
+                .and_then(|d| d.credential_manager.as_ref())
+                .is_some_and(|m| m.mode == crate::vault::editor::VaultMode::Uninitialized);
+            if ready {
+                v.setup_password(None, None, cx);
+            }
+            ready
+        })? {
+            return fields(view, cx, "").await;
+        }
+    }
+    anyhow::bail!("uninitialized credential manager did not open")
+}
+
 async fn fields(view: &View, cx: &mut AsyncApp, expected: &str) -> Result<()> {
     for _ in 0..300 {
         cx.background_executor()
             .timer(Duration::from_millis(100))
             .await;
         if view.update(cx, |v, _| {
-            v.dialogs.len() == 1
+            v.dialogs.len() == 2
                 && v.dialogs.last().is_some_and(|form| {
                     form.fields.len() == 2
-                        && form.title.ends_with("设置主密码")
+                        && form.title == "初始化密码保险库"
                         && form
                             .fields
                             .iter()
@@ -37,8 +61,7 @@ pub(super) async fn exercise(
     expect_error: bool,
 ) -> Result<()> {
     tui::until(view, cx, "picker shell", |_| true).await?;
-    view.update(cx, |v, cx| v.credentials(cx))?;
-    fields(view, cx, "").await?;
+    open_setup(view, cx).await?;
     let draft = Zeroizing::new(uuid::Uuid::new_v4().to_string());
     type_text(handle, cx, &draft);
     handle.update(cx, |_, w, cx| {
@@ -60,6 +83,14 @@ pub(super) async fn exercise(
         w.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)
     })?;
     ensure!(
+        view.update(cx, |v, _| v.dialogs.len() == 1
+            && v.dialogs[0].credential_manager.is_some())?,
+        "Escape did not return to the credential manager"
+    );
+    handle.update(cx, |_, w, cx| {
+        w.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)
+    })?;
+    ensure!(
         view.update(cx, |v, _| v.dialogs.is_empty())?,
         "Escape did not close the form"
     );
@@ -68,9 +99,9 @@ pub(super) async fn exercise(
         "focus lost after Escape"
     );
     // Opening setup a second time must start with an empty, uninitialized vault.
-    view.update(cx, |v, cx| v.credentials(cx))?;
-    fields(view, cx, "").await?;
+    open_setup(view, cx).await?;
     handle.update(cx, |_, w, cx| {
+        w.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
         w.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)
     })?;
     eprintln!("Picker dismissal preserves the masked draft and dismisses without creating a vault");

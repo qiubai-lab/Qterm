@@ -382,7 +382,7 @@ impl Workbench {
         let focus = id.to_owned();
         let head = div()
             .id(SharedString::from(format!("tool-drag-{id}")))
-            .on_drag(self.drag(id, &target_label, false), |item, _, _, cx| {
+            .on_drag(self.drag(id, &target_label), |item, _, _, cx| {
                 cx.new(|_| item.clone())
             })
             .flex()

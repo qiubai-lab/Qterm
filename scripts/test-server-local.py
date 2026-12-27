@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 BINARY = Path(os.environ.get("QTERM_TEST_BINARY", ROOT / "crates/target/debug" / ("qterm-server.exe" if os.name == "nt" else "qterm-server")))
 
 
+ACCESS_HELLO = {"version": 2, "capabilities": ["bootstrap", "ackBytes", "draftSplice"]}
+
+
 class Fixture:
     def __init__(self, directory, container=False):
         # macOS temp roots can include /var -> /private/var. Upload tests must
@@ -93,7 +96,7 @@ class Fixture:
         return json.loads(content) if "application/json" in response.headers.get("Content-Type", "") else content
 
     def api(self, path, method="GET", body=None, **kwargs):
-        return self.request("/api/v1" + path, method, body, **kwargs)
+        return self.request("/api/v2" + path, method, body, **kwargs)
 
     def login(self):
         reply=self.api("/login", "POST", {"password":self.password,"clientId":self.client_id})
@@ -141,8 +144,8 @@ async def receive(ws, timeout=15):
 
 
 async def open_terminal(f):
-    ws = await connect(f"ws://localhost:{f.port}/api/v1/local/sessions", origin=f.origin, extra_headers={"Cookie":f.cookie})
-    await ws.send(json.dumps({**f.proof(),"version":1,"columns":90,"rows":30,"osc7Enabled":True,"initialDirectory":f.cwd}))
+    ws = await connect(f"ws://localhost:{f.port}/api/v2/local/sessions", origin=f.origin, extra_headers={"Cookie":f.cookie})
+    await ws.send(json.dumps({**f.proof(),"version":2,"columns":90,"rows":30,"osc7Enabled":True,"initialDirectory":f.cwd}))
     ready = await receive(ws)
     assert ready["type"] == "ready", ready
     expected = Path(f.cwd) if f.container else Path(f.cwd).resolve()

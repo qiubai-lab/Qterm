@@ -2,7 +2,7 @@ use crate::{workbench::Workbench, workspace::SaveQueue};
 use gpui::Context;
 use qterm_client::{Access, Client, Error, Retained};
 use qterm_core::domain::{profile::ConnectionProfile, workspace::WorkspaceDocument};
-use qterm_protocol::{profiles::ProfileDto, workspaces::WorkspaceDocumentDto};
+
 use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
@@ -14,33 +14,23 @@ struct Catalog {
     inventory: HashMap<String, Retained>,
 }
 
-pub async fn profiles(client: &Client) -> Result<Vec<ConnectionProfile>, Error> {
-    let rows: Vec<ProfileDto> =
-        serde_json::from_value(client.get("/profiles").await?).map_err(|_| Error::Protocol)?;
-    rows.into_iter()
-        .map(|row| row.into_profile().ok_or(Error::Protocol))
-        .collect()
-}
-
 async fn load(client: &Arc<Client>) -> Result<Catalog, Error> {
-    let scope = client.scope()?;
-    let mut workspace = client.get("/workspace").await?;
-    let revision = workspace["revision"].as_u64().ok_or(Error::Protocol)?;
-    let document: WorkspaceDocumentDto =
-        serde_json::from_value(workspace["document"].take()).map_err(|_| Error::Protocol)?;
+    let batch = client.bootstrap().await?;
+    let revision = batch.workspace.revision;
+    let document = batch.workspace.document;
     if document.schema_version != 10 {
         return Err(Error::Protocol);
     }
     let document = document.into_domain();
     document.validate().map_err(|_| Error::Protocol)?;
-    let (profiles, sessions, raw) =
-        tokio::try_join!(profiles(client), client.sessions(), client.get("/settings"))?;
-    let settings = crate::settings::EnvironmentPreferences::parse(&raw)?;
-    if scope.is_cancelled() {
-        return Err(Error::Cancelled);
-    }
+    let profiles = batch
+        .profiles
+        .into_iter()
+        .map(|row| row.into_profile().ok_or(Error::Protocol))
+        .collect::<Result<_, _>>()?;
+    let settings = crate::settings::EnvironmentPreferences::parse(&batch.settings)?;
     let mut inventory = HashMap::new();
-    for session in sessions {
+    for session in batch.sessions {
         if let Some(key) = session.runtime_key.clone()
             && inventory.insert(key, session).is_some()
         {
@@ -100,6 +90,7 @@ impl Workbench {
                         env.profiles = catalog.profiles;
                         remote.inventory = catalog.inventory;
                         env.locked = false;
+                        env.sync_visible_blocks(active);
                         if active && (pending || edits) && !discard && !same {
                             v.notice =
                                 Some("工作区有未提交的更改，请重试保存或重新加载服务端版本".into());

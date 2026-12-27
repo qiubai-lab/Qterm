@@ -18,7 +18,7 @@ async fn download_exposes_size_progress_stream_and_consumes_ticket_once() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/transfers/download",
+        "/api/v2/transfers/download",
         json!({"sessionId":"local","path":path,"taskId":task,"directory":false}),
     )
     .await;
@@ -27,7 +27,7 @@ async fn download_exposes_size_progress_stream_and_consumes_ticket_once() {
         state.clone(),
         &token,
         "GET",
-        &format!("/api/v1/transfers/{task}/progress"),
+        &format!("/api/v2/transfers/{task}/progress"),
         json!(null),
     )
     .await;
@@ -35,7 +35,7 @@ async fn download_exposes_size_progress_stream_and_consumes_ticket_once() {
         progress,
         json!({"transferredBytes":bytes.len(),"totalBytes":bytes.len()})
     );
-    let url = format!("/api/v1/downloads/{}", ticket["id"].as_str().unwrap());
+    let url = format!("/api/v2/downloads/{}", ticket["id"].as_str().unwrap());
     let response = crate::router::router(state.clone())
         .oneshot(
             Request::builder()
@@ -74,7 +74,7 @@ async fn cancelled_preparation_never_issues_a_download_ticket() {
         state.clone(),
         &token,
         "POST",
-        &format!("/api/v1/transfers/{task}/cancel"),
+        &format!("/api/v2/transfers/{task}/cancel"),
         json!(null),
     )
     .await;
@@ -82,7 +82,7 @@ async fn cancelled_preparation_never_issues_a_download_ticket() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/transfers/download",
+        "/api/v2/transfers/download",
         json!({"sessionId":"local","path":path,"taskId":task,"directory":false}),
     )
     .await;

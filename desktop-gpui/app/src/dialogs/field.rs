@@ -11,6 +11,7 @@ pub struct Field {
     max_bytes: usize,
     pub cursor: usize,
     pub anchor: usize,
+    pub(crate) layout: super::field_line::FieldLayout,
 }
 
 impl Field {
@@ -25,6 +26,7 @@ impl Field {
             max_bytes: 64 * 1024,
             cursor: len,
             anchor: len,
+            layout: Default::default(),
         }
     }
     pub(super) fn presentation(&self) -> Self {

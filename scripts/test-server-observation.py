@@ -18,7 +18,7 @@ spec.loader.exec_module(local)
 
 
 async def channel(f, path, hello):
-    ws = await connect(f"ws://localhost:{f.port}/api/v1{path}", origin=f.origin, extra_headers={"Cookie": f.cookie})
+    ws = await connect(f"ws://localhost:{f.port}/api/v2{path}", origin=f.origin, extra_headers={"Cookie": f.cookie})
     await ws.send(json.dumps({**f.proof(), **hello}))
     return ws
 
@@ -50,8 +50,14 @@ async def verify(f):
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     target = {"kind": "local", "path": str(repo.resolve())}
-    control = await channel(f, "/access", {})
-    assert (await event(control, "ready"))["type"] == "ready"
+    control = await channel(f, "/access", local.ACCESS_HELLO)
+    ready = await event(control, "ready")
+    assert ready["runtime"] == "qterm-server" and ready["protocolVersion"] == 2
+    assert not ready["locked"] and set(local.ACCESS_HELLO["capabilities"]) <= set(ready["capabilities"])
+    boot = f.api("/bootstrap")
+    assert boot["instanceId"] == ready["instanceId"]
+    assert boot["workspace"] == f.api("/workspace") and boot["settings"] == f.api("/settings")
+    assert boot["sessions"] == [] and boot["profiles"] == []
     baseline = await event(control, "vaultStatus")
     assert baseline["initial"] and not baseline["status"]["initialized"]
     recovery = f.api("/vault/recovery", "POST")["id"]
@@ -61,7 +67,7 @@ async def verify(f):
     initialized = await event(control, "vaultStatus")
     assert not initialized["initial"] and initialized["status"]["unlocked"]
     assert set(initialized["status"]) == {"revision", "initialized", "unlocked", "legacy", "reason"}
-    data = await channel(f, "/git/events", {"version": 1})
+    data = await channel(f, "/git/events", {"version": 2})
     await data.send(json.dumps({"type": "subscribe", "id": "pane-a", "target": target}))
     first = await event(data, "repositoryChanged")
     assert set(first) == {"type", "id", "revision"}
@@ -95,14 +101,15 @@ async def verify(f):
     (repo / "while-locked.txt").write_text("after unlock\n")
     await quiet(control)
     await control.close()
-    control = await channel(f, "/access", {})
-    await event(control, "ready")
-    assert f.api("/terminal-lock")["locked"]
+    control = await channel(f, "/access", local.ACCESS_HELLO)
+    resumed = await event(control, "ready")
+    assert resumed["locked"] and resumed["instanceId"] == ready["instanceId"]
+    f.api("/bootstrap", status=423)
     await quiet(control)
     f.api("/terminal-lock/unlock", "POST", {"masterPassword": master})
     assert not (await event(control, "terminalLock"))["locked"]
     assert (await event(control, "vaultStatus"))["status"]["unlocked"]
-    data = await channel(f, "/git/events", {"version": 1})
+    data = await channel(f, "/git/events", {"version": 2})
     await data.send(json.dumps({"type": "subscribe", "id": "resumed", "target": target}))
     resumed = await event(data, "repositoryChanged")
     assert any(c["path"] == "while-locked.txt" for c in snapshot(f, target, resumed["revision"])["changes"])

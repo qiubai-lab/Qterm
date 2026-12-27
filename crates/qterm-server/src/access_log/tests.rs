@@ -109,7 +109,7 @@ async fn http_events_exclude_secrets_and_queries_require_unlocked_current_owner(
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/unlock",
+        "/api/v2/vault/unlock",
         json!({"masterPassword":"not-a-real-master-secret"}),
     )
     .await;
@@ -118,7 +118,7 @@ async fn http_events_exclude_secrets_and_queries_require_unlocked_current_owner(
         state.clone(),
         &token,
         "GET",
-        "/api/v1/access-log",
+        "/api/v2/access-log",
         Value::Null,
     )
     .await;
@@ -134,7 +134,7 @@ async fn http_events_exclude_secrets_and_queries_require_unlocked_current_owner(
             state.clone(),
             "invalid",
             "GET",
-            "/api/v1/access-log",
+            "/api/v2/access-log",
             Value::Null
         )
         .await
@@ -147,7 +147,7 @@ async fn http_events_exclude_secrets_and_queries_require_unlocked_current_owner(
             state.clone(),
             &token,
             "GET",
-            "/api/v1/access-log",
+            "/api/v2/access-log",
             Value::Null
         )
         .await
@@ -156,7 +156,7 @@ async fn http_events_exclude_secrets_and_queries_require_unlocked_current_owner(
     );
     state.auth.revoke();
     assert_eq!(
-        call(state, &token, "GET", "/api/v1/access-log", Value::Null)
+        call(state, &token, "GET", "/api/v2/access-log", Value::Null)
             .await
             .0,
         StatusCode::UNAUTHORIZED
@@ -168,7 +168,7 @@ async fn request_metadata_uses_peer_ip_and_ignores_untrusted_forwarded_headers()
     let (_dir, state, token) = fixture();
     let request = Request::builder()
         .method("POST")
-        .uri("/api/v1/access/takeover")
+        .uri("/api/v2/access/takeover")
         .header("origin", "http://localhost:1423")
         .header("content-type", "application/json")
         .header("cookie", format!("qterm={token}"))

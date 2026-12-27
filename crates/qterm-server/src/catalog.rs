@@ -1,5 +1,6 @@
 use crate::{
     error::{ApiError, Result},
+    retained_socket::{describe, inventory},
     state::ServerState,
 };
 use axum::{
@@ -146,6 +147,37 @@ pub async fn requirements(
     ))
 }
 pub async fn load_workspace(State(state): State<Arc<ServerState>>) -> Result<Json<Value>> {
+    let sessions = inventory(&state);
+    workspace(&state, &sessions).map(Json)
+}
+
+/// Layout recovery and the returned inventory use the same retained session set.
+pub async fn bootstrap(State(state): State<Arc<ServerState>>) -> Result<Json<Value>> {
+    tokio::task::spawn_blocking(move || {
+        let sessions = inventory(&state);
+        let document = workspace(&state, &sessions)?;
+        let profiles = state
+            .profiles
+            .list()?
+            .iter()
+            .map(ProfileDto::from)
+            .collect::<Vec<_>>();
+        Ok(Json(json!({
+            "instanceId":state.instance_id,
+            "workspace":document,
+            "profiles":profiles,
+            "sessions":describe(&state, &sessions),
+            "settings":state.settings.snapshot(),
+        })))
+    })
+    .await
+    .map_err(|_| ApiError::storage())?
+}
+
+fn workspace(
+    state: &ServerState,
+    sessions: &[Arc<crate::retained_session::RetainedSession>],
+) -> Result<Value> {
     let mut revision = state.workspace_revision.lock().unwrap();
     let mut runtime = state.workspace_runtime.lock().unwrap();
     if runtime.document.is_none() {
@@ -158,14 +190,14 @@ pub async fn load_workspace(State(state): State<Arc<ServerState>>) -> Result<Jso
         state.workspaces.save(document.clone().into_domain())?;
         runtime.document = Some(document);
     }
-    if crate::workspace_recovery::recover(&state, runtime.document.as_mut().unwrap()) {
+    if crate::workspace_recovery::recover(sessions, runtime.document.as_mut().unwrap()) {
         state
             .workspaces
             .save(runtime.document.as_ref().unwrap().clone().into_domain())?;
         *revision += 1;
     }
     let document = runtime.document.clone();
-    Ok(Json(json!({"revision":*revision,"document":document})))
+    Ok(json!({"revision":*revision,"document":document}))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

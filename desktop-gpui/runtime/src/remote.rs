@@ -154,21 +154,18 @@ async fn serve(
         }
         let opening = start.take();
         let attempt = async {
-            let open =
-                if let Some(first) = opening {
-                    first
-                } else {
-                    let session_id = id.as_ref().ok_or(Error::Disconnected)?;
-                    if !client.sessions().await?.iter().any(|s| {
-                        &s.session_id == session_id && s.runtime_key.as_deref() == Some(key)
-                    }) {
-                        state.fail("后台会话已结束或服务器已重启，请显式重连");
-                        return Ok(());
-                    }
-                    Open::Attach {
-                        session_id: session_id.clone(),
-                    }
-                };
+            let open = if let Some(first) = opening {
+                first
+            } else {
+                let session_id = id.as_ref().ok_or(Error::Disconnected)?;
+                if !client.retained_for_retry(session_id, key).await? {
+                    state.fail("后台会话已结束或服务器已重启，请显式重连");
+                    return Ok(());
+                }
+                Open::Attach {
+                    session_id: session_id.clone(),
+                }
+            };
             let mut ch = client
                 .open(key, open, size.columns as _, size.rows as _)
                 .await?;
@@ -229,15 +226,18 @@ async fn serve(
         tokio::select! {
             _=scope.cancelled()=>return Err(Error::Cancelled),
             _=driver.cancel.recv()=>return Ok(()),
-            _=sleep(Duration::from_millis(300*retries))=>{}
+            _=sleep(client.retry_delay(key, retries))=>{}
         }
     }
 }
 
 async fn pump(channel: &mut Channel, driver: &Driver) -> Result<()> {
     let mut pending = None;
+    let restore_timeout = sleep(Duration::from_secs(60));
+    tokio::pin!(restore_timeout);
     while driver.shared.active() {
         let packet = tokio::select! {
+            _=&mut restore_timeout, if !channel.restored()=>return Err(Error::Disconnected),
             result=channel.receive()=>result?,
             control=driver.next(&mut pending),if channel.restored()=>{
                 let command=control.map_err(|_|Error::Cancelled)?;

@@ -6,11 +6,8 @@ use crate::{
 use axum::extract::ws::Message;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeSet,
-    sync::{Arc, Mutex},
-};
-use tokio::sync::broadcast;
+use std::sync::{Arc, Mutex};
+use tokio::sync::{broadcast, watch};
 
 pub struct RetainedSession {
     pub runtime_key: Option<String>,
@@ -21,6 +18,7 @@ pub struct RetainedSession {
     pub control: SessionControl,
     inner: Mutex<Inner>,
     pub output: broadcast::Sender<Message>,
+    viewer: watch::Sender<Option<u64>>,
 }
 struct Inner {
     id: String,
@@ -30,7 +28,6 @@ struct Inner {
     status: String,
     event: Option<Value>,
     failure: Option<Value>,
-    clients: BTreeSet<u64>,
     next_client: u64,
     replies: Vec<Vec<u8>>,
 }
@@ -72,6 +69,7 @@ impl RetainedSession {
             worker,
             control,
             output,
+            viewer: watch::channel(None).0,
             inner: Mutex::new(Inner {
                 id: String::new(),
                 cwd: None,
@@ -80,7 +78,6 @@ impl RetainedSession {
                 status: "connecting".into(),
                 event: None,
                 failure: None,
-                clients: BTreeSet::new(),
                 next_client: 0,
                 replies: Vec::new(),
             }),
@@ -226,16 +223,25 @@ impl RetainedSession {
         };
         s.next_client += 1;
         let client = s.next_client;
-        s.clients.clear();
-        s.clients.insert(client);
+        // Wake the old viewer even if the shell is idle or its credit is exhausted.
+        self.viewer.send_replace(Some(client));
         let ready = json!({"type":"ready","sessionId":s.id,"cwd":s.cwd,"columns":s.columns,"rows":s.rows,"status":s.status,"event":s.event,"failure":s.failure});
         Ok((client, ready, data, receiver))
     }
+    pub fn viewer_changes(&self) -> watch::Receiver<Option<u64>> {
+        self.viewer.subscribe()
+    }
     pub fn writable(&self, client: u64) -> bool {
-        self.inner.lock().unwrap().clients.first() == Some(&client)
+        *self.viewer.borrow() == Some(client)
     }
     pub fn detach(&self, client: u64) {
-        self.inner.lock().unwrap().clients.remove(&client);
+        self.viewer.send_if_modified(|current| {
+            if *current != Some(client) {
+                return false;
+            }
+            *current = None;
+            true
+        });
     }
     pub fn resize(&self, columns: u32, rows: u32) -> Result<()> {
         if columns == 0 || rows == 0 || columns > 500 || rows > 300 {
@@ -261,6 +267,7 @@ impl RetainedSession {
         Ok(())
     }
     pub fn stop(&self) {
+        self.viewer.send_replace(None);
         self.control.close(&self.id());
     }
 }
@@ -271,5 +278,35 @@ impl Drop for RetainedSession {
                 .worker
                 .call(json!({"op":"destroy","id":self.screen_id}));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn replacing_an_idle_viewer_notifies_it_without_waiting_for_output_or_heartbeat() {
+        let (_dir, state, _token) = crate::tests::fixture();
+        let session = RetainedSession::new(
+            state.screen_worker.clone(),
+            SessionControl::Remote(state.sessions.clone()),
+            Some("files-block".into()),
+            "files",
+            Some("profile".into()),
+            80,
+            24,
+        )
+        .unwrap();
+        let old = session.attach().unwrap().0;
+        let mut changes = session.viewer_changes();
+        let new = session.attach().unwrap().0;
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), Some(new));
+        session.detach(old);
+        assert!(!changes.has_changed().unwrap());
+        assert!(!session.writable(old));
+        assert!(session.writable(new));
+        session.detach(new);
+        assert!(!session.writable(new));
     }
 }

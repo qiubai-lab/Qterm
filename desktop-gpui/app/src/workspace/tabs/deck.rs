@@ -1,5 +1,7 @@
 //! Tab deck layout (128/40 px cards) powered by GPUI's native analytical springs.
+use crate::design::space;
 use gpui::{SpringConfig, SpringState};
+use std::ops::RangeInclusive;
 use std::time::Instant;
 
 pub const FULL: f32 = 128.;
@@ -10,6 +12,8 @@ const ARROWS: f32 = 2. * (26. + GAP);
 
 /// Critically damped spring for stacked tab expansion/collapse (~190ms settle).
 const CARD_SPRING: SpringConfig = SpringConfig::new(420.0, 41.0, 1.0);
+// Make room quickly without overshooting a slot when the pointer reverses.
+const REORDER_SPRING: SpringConfig = SpringConfig::new(900., 60., 1.);
 /// Tactile slightly-underdamped spring for the floating selection pill (preserves velocity).
 const PILL_SPRING: SpringConfig = SpringConfig::new(460.0, 38.0, 1.0);
 /// Critically damped spring for smooth horizontal strip scroll reveal.
@@ -30,6 +34,56 @@ pub struct Deck {
     pub max_offset: f32,
     pub stacked: bool,
     pub arrows: bool,
+    stride: f32,
+    dragging: bool,
+}
+
+/// Keep the initial grab point in viewport coordinates. Vertical motion never
+/// starts a reorder and cannot move the card out of the title bar.
+pub struct Drag {
+    pub from: usize,
+    group: RangeInclusive<usize>,
+    down: f32,
+    left: f32,
+    pub x: Option<f32>,
+    last_frame: Option<Instant>,
+}
+
+impl Drag {
+    pub fn new(from: usize, group: RangeInclusive<usize>, down: f32, left: f32) -> Self {
+        Self {
+            from,
+            group,
+            down,
+            left,
+            x: None,
+            last_frame: None,
+        }
+    }
+
+    pub fn track(&mut self, pointer: f32) {
+        let dx = pointer - self.down;
+        if self.x.is_some() || dx.abs() >= space::XS {
+            self.x = Some(self.left + dx);
+        }
+    }
+
+    pub fn scroll(&mut self, deck: &Deck, offset: f32, now: Instant) -> f32 {
+        let Some(x) = self.x else { return offset };
+        // Scroll while held at an edge, independently of mouse polling rate.
+        let dt = self.last_frame.replace(now).map_or(1. / 60., |previous| {
+            now.saturating_duration_since(previous)
+                .as_secs_f32()
+                .min(1. / 30.)
+        });
+        let overflow = x - x.clamp(0., deck.viewport - FULL);
+        let step = (overflow * 12.).clamp(-480., 480.) * dt;
+        let first = *self.group.start() as f32 * deck.stride;
+        let last = *self.group.end() as f32 * deck.stride + FULL - deck.viewport;
+        (offset + step)
+            .clamp(first.min(offset), last.max(offset))
+            .clamp(0., deck.max_offset)
+    }
 }
 
 impl Deck {
@@ -79,7 +133,33 @@ impl Deck {
             max_offset,
             stacked,
             arrows,
+            stride: if stacked { compact + GAP } else { FULL + GAP },
+            dragging: false,
         }
+    }
+
+    /// Hit-test against fixed slots, never against moving neighbors. Only the
+    /// source is expanded while dragging, so every other slot has one stride.
+    pub fn preview(&mut self, drag: &Drag, offset: f32) -> usize {
+        let Some(left) = drag.x else { return drag.from };
+        self.dragging = true;
+        let first = *drag.group.start();
+        let last = *drag.group.end();
+        let x = (left + offset)
+            .clamp(first as f32 * self.stride, last as f32 * self.stride)
+            .clamp(offset, offset + (self.viewport - FULL));
+        let to = ((x / self.stride).round() as usize).clamp(first, last);
+        if to > drag.from {
+            for card in &mut self.cards[drag.from + 1..=to] {
+                card.x -= FULL + GAP;
+            }
+        } else {
+            for card in &mut self.cards[to..drag.from] {
+                card.x += FULL + GAP;
+            }
+        }
+        self.cards[drag.from].x = x;
+        to
     }
 
     pub fn reveal(&self, index: usize, offset: f32) -> f32 {
@@ -119,9 +199,21 @@ pub struct Motion {
     scroll: SpringState,
     scroll_initialized: bool,
     updated: Option<Instant>,
+    reordering: bool,
 }
 
 impl Motion {
+    /// Retain the position and velocity of each tab when the model commits.
+    pub fn reorder(&mut self, from: usize, to: usize) {
+        let spring = self.springs.remove(from);
+        self.springs.insert(to, spring);
+        self.reordering = true;
+    }
+
+    pub fn reordering(&self) -> bool {
+        self.reordering
+    }
+
     /// Snaps the visual scroll immediately (for direct trackpad wheel or drag-edge scrolling).
     pub fn snap_scroll(&mut self, offset: f32) {
         self.scroll = SpringState {
@@ -161,6 +253,7 @@ impl Motion {
         });
         let mut moving = false;
 
+        self.reordering |= deck.dragging;
         if snap || self.springs.len() != deck.cards.len() {
             self.springs = deck
                 .cards
@@ -178,20 +271,36 @@ impl Motion {
                     )
                 })
                 .collect();
-        } else if deck.stacked {
-            let prop = CARD_SPRING.propagator(dt);
-            for ((x, w), card) in self.springs.iter_mut().zip(&mut deck.cards) {
+        } else if deck.stacked || self.reordering {
+            let spring = if self.reordering {
+                REORDER_SPRING
+            } else {
+                CARD_SPRING
+            };
+            let prop = spring.propagator(dt);
+            for (i, ((x, w), card)) in self.springs.iter_mut().zip(&mut deck.cards).enumerate() {
+                if deck.dragging && i == active {
+                    *x = SpringState {
+                        position: card.x,
+                        velocity: 0.,
+                    };
+                    *w = SpringState {
+                        position: card.width,
+                        velocity: 0.,
+                    };
+                    continue;
+                }
                 step_with(prop, x, card.x);
                 step_with(prop, w, card.width);
-                moving |= settle(CARD_SPRING, x, card.x);
-                moving |= settle(CARD_SPRING, w, card.width);
+                moving |= settle(spring, x, card.x);
+                moving |= settle(spring, w, card.width);
                 card.x = x.position;
                 card.width = w.position;
             }
         }
 
         let active_card = deck.cards[active];
-        if snap || !self.pill_initialized {
+        if snap || !self.pill_initialized || self.reordering {
             self.pill_x = SpringState {
                 position: active_card.x,
                 velocity: 0.0,
@@ -222,6 +331,7 @@ impl Motion {
 
         if !moving {
             self.updated = None;
+            self.reordering = deck.dragging;
         }
         moving
     }
@@ -231,6 +341,122 @@ impl Motion {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn reorder_uses_horizontal_threshold_and_stays_in_its_origin_group() {
+        let mut drag = Drag::new(1, 1..=3, 200., FULL + GAP);
+        let deck = || Deck::new(800., 5, 1, None);
+        drag.track(202.);
+        assert!(drag.x.is_none());
+        for (pointer, to, x) in [
+            (0., 1, 131.),
+            (265., 1, 196.),
+            (266., 2, 197.),
+            (900., 3, 393.),
+        ] {
+            drag.track(pointer);
+            let mut preview = deck();
+            assert_eq!(preview.preview(&drag, 0.), to);
+            assert_eq!(preview.cards[1].x, x);
+            assert_eq!(preview.cards[0].x, 0.);
+            assert_eq!(preview.cards[4].x, 524.);
+        }
+    }
+
+    #[test]
+    fn stacked_preview_matches_committed_positions_and_never_leaves_viewport() {
+        for width in [190., 430., 790., 1500.] {
+            for from in 0..10 {
+                for to in 0..10 {
+                    let mut deck = Deck::new(width, 10, from, None);
+                    let final_deck = Deck::new(width, 10, to, None);
+                    let offset = final_deck.reveal(to, 0.);
+                    let mut drag = Drag::new(from, 0..=9, 0., deck.cards[from].x - offset);
+                    drag.track(final_deck.cards[to].x - deck.cards[from].x);
+                    assert_eq!(deck.preview(&drag, offset), to);
+                    let source = deck.cards.remove(from);
+                    deck.cards.insert(to, source);
+                    for (card, expected) in deck.cards.iter().zip(final_deck.cards) {
+                        assert!((card.x - expected.x).abs() < 0.01);
+                    }
+                    for edge in [-5000., 5000.] {
+                        let mut deck = Deck::new(width, 10, from, None);
+                        drag.track(edge);
+                        let scrolled = drag.scroll(&deck, offset, Instant::now());
+                        deck.preview(&drag, scrolled);
+                        let x = deck.cards[from].x - scrolled;
+                        assert!(x >= -0.01 && x + FULL <= deck.viewport + 0.01);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn holding_at_a_clipped_edge_scrolls_only_to_the_end_of_the_group() {
+        let deck = Deck::new(290., 15, 3, None);
+        let mut drag = Drag::new(3, 3..=9, 0., 0.);
+        let mut now = Instant::now();
+        let mut offset = deck.cards[3].x;
+        drag.track(800.);
+        for _ in 0..60 {
+            now += Duration::from_millis(16);
+            offset = drag.scroll(&deck, offset, now);
+        }
+        assert_eq!(offset + deck.viewport, 9. * deck.stride + FULL);
+        drag.track(-800.);
+        for _ in 0..60 {
+            now += Duration::from_millis(16);
+            offset = drag.scroll(&deck, offset, now);
+        }
+        assert_eq!(offset, deck.cards[3].x);
+    }
+
+    #[test]
+    fn neighboring_cards_slide_and_keep_their_positions_on_release() {
+        let mut motion = Motion::default();
+        let mut now = Instant::now();
+        let deck = |active| Deck::new(600., 3, active, None);
+        motion.update(&mut deck(0), 0, 0., false, now);
+        let mut drag = Drag::new(0, 0..=2, 0., 0.);
+        drag.track(100.);
+        let mut preview = deck(0);
+        for _ in 0..4 {
+            now += Duration::from_millis(16);
+            preview = deck(0);
+            assert_eq!(preview.preview(&drag, 0.), 1);
+            assert!(motion.update(&mut preview, 0, 0., false, now));
+            assert_eq!(preview.cards[0].x, 100.);
+        }
+        let sliding = preview.cards[1].x;
+        assert!(sliding > 0. && sliding < FULL + GAP);
+        motion.reorder(0, 1);
+        let mut released = deck(1);
+        assert!(motion.update(&mut released, 1, 0., false, now));
+        assert!((released.cards[0].x - sliding).abs() < 0.01);
+        assert_eq!(released.cards[1].x, 100.);
+        for _ in 0..50 {
+            now += Duration::from_millis(16);
+            released = deck(1);
+            motion.update(&mut released, 1, 0., false, now);
+        }
+        assert!(!motion.reordering());
+        assert_eq!(released.cards[0].x, 0.);
+        assert_eq!(released.cards[1].x, FULL + GAP);
+        assert_eq!(motion.pill_rect(), (FULL + GAP, FULL));
+    }
+
+    #[test]
+    fn reduced_motion_keeps_direct_tracking_and_snaps_other_cards() {
+        let mut motion = Motion::default();
+        let mut drag = Drag::new(1, 0..=1, 131., 131.);
+        drag.track(20.);
+        let mut deck = Deck::new(600., 2, 1, None);
+        assert_eq!(deck.preview(&drag, 0.), 0);
+        assert!(!motion.update(&mut deck, 1, 0., true, Instant::now()));
+        assert_eq!(deck.cards[0].x, FULL + GAP);
+        assert_eq!(deck.cards[1].x, 20.);
+    }
 
     #[test]
     fn every_active_card_can_be_revealed_even_with_multiple_origins() {

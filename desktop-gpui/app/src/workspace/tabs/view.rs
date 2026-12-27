@@ -61,12 +61,13 @@ impl Workbench {
             .position(|k| k.env == self.env.id && k.id == self.env.doc.active_workspace_id)
             .unwrap_or(0);
         let ui = &mut self.tab_ui;
-        if !cx.has_active_drag() {
-            ui.dragging = None;
-        }
         let now = Instant::now();
         let changed = ui.active.as_ref() != Some(&keys[active]);
         let resized = ui.width != width || ui.keys != keys;
+        if resized || self.env.locked || ui.drag.as_ref().is_some_and(|d| d.from != active) {
+            ui.cancel_drag();
+        }
+        let dragging = ui.drag.as_ref().is_some_and(|d| d.x.is_some());
         let reduced = cx.reduce_motion();
         ui.active_index = active;
         if changed {
@@ -85,12 +86,19 @@ impl Workbench {
             .rename
             .as_ref()
             .map(|edit| &edit.key)
-            .or(ui.hover.as_ref())
+            .or(ui.hover.as_ref().filter(|_| !dragging))
             .and_then(|k| keys.iter().position(|id| id == k));
         ui.width = width;
         ui.keys = keys;
         let mut deck = Deck::new(width, tabs.len(), active, preview);
-        if changed || resized {
+        let mut edge_scroll = false;
+        if let Some(drag) = ui.drag.as_mut().filter(|drag| drag.x.is_some()) {
+            let offset = ui.motion.scroll_offset().clamp(0., deck.max_offset);
+            ui.offset = drag.scroll(&deck, offset, now);
+            edge_scroll = ui.offset != offset;
+            ui.motion.snap_scroll(ui.offset);
+            deck.preview(drag, ui.offset);
+        } else if changed || resized {
             ui.offset = deck.reveal(active, ui.offset);
         } else if let Some(i) = preview
             && (ui.editing() || ui.reveal_hover)
@@ -108,6 +116,7 @@ impl Workbench {
             now,
         );
         let offset = ui.offset;
+        let lifting = ui.motion.reordering();
         let visual_offset = ui.motion.scroll_offset();
         let (pill_x, pill_w) = ui.motion.pill_rect();
         let max = deck.max_offset;
@@ -151,7 +160,7 @@ impl Workbench {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        if moving {
+        if moving || edge_scroll {
             strip = strip.child(
                 canvas(
                     |_, window, _| window.request_animation_frame(),
@@ -161,8 +170,7 @@ impl Workbench {
                 .inset_0(),
             );
         }
-        if !deck.stacked {
-            let dragging_active = ui.dragging.as_ref().is_some() && ui.dragging == ui.active;
+        if !deck.stacked && !lifting {
             strip = strip.child(
                 div()
                     .absolute()
@@ -174,14 +182,21 @@ impl Workbench {
                     .border_1()
                     .border_color(rgb(t.workspace_tab_active_border))
                     .bg(rgb(t.workspace_tab_active_bg))
-                    .shadow(t.tab_active_shadow())
-                    .when(dragging_active, |d| d.opacity(0.32)),
+                    .shadow(t.tab_active_shadow()),
             );
         }
+        let mut lifted = None;
         for (i, (tab, mut card)) in tabs.into_iter().zip(deck.cards).enumerate() {
             card.x -= visual_offset;
-            strip = strip.child(self.tab_card(tab, card, i == active, deck.stacked, cx));
+            let top = lifting && i == active;
+            let node = self.tab_card(tab, card, i == active, deck.stacked || top, cx);
+            if top {
+                lifted = Some(node);
+            } else {
+                strip = strip.child(node);
+            }
         }
+        strip = strip.children(lifted);
         let mut row = div()
             .id("workspace-tabs")
             .role(Role::TabList)
@@ -292,7 +307,7 @@ impl Workbench {
         let editing = self.tab_ui.rename.as_ref().filter(|edit| edit.key == key);
         let hover = key.clone();
         let hovered = self.tab_ui.hover.as_ref() == Some(&key);
-        let is_dragging = self.tab_ui.dragging.as_ref() == Some(&key);
+        let dragging = self.tab_ui.drag.as_ref().is_some_and(|d| d.x.is_some());
         let mut node = div()
             .id(SharedString::from(id.clone()))
             .role(Role::Tab)
@@ -317,7 +332,6 @@ impl Workbench {
             .flex()
             .items_center()
             .overflow_hidden()
-            .when(is_dragging, |d| d.opacity(0.36))
             .border_1()
             .border_color(gpui::transparent_black())
             .when(stacked, |d| {
@@ -333,12 +347,15 @@ impl Workbench {
                 }))
                 .when(current, |d| d.shadow(t.tab_active_shadow()))
             })
-            .when(!current, |d| {
+            .when(!current && !dragging, |d| {
                 d.hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
             })
             .text_color(rgb(if current { t.text_strong } else { t.muted }))
             .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
+                if v.tab_ui.pressed() {
+                    return;
+                }
                 if *over {
                     v.tab_ui.hover = Some(hover.clone());
                     v.tab_ui.reveal_hover = true;
@@ -371,12 +388,9 @@ impl Workbench {
                 .into_any_element();
         }
         let select = key.clone();
-        let drag_key = key.clone();
         let menu = key.clone();
         let drop_key = key.clone();
-        let mut drag = self.drag(&key.id, &tab.title, true);
-        drag.env = env;
-        let can_close = tab.closable && card.expanded && hovered && card.width >= 90.;
+        let can_close = !dragging && tab.closable && card.expanded && hovered && card.width >= 90.;
         let tooltip = format!("{} · {}", tab.title, tab.origin);
         let muted_text = Hsla::from(rgb(t.muted));
         let strong_text = Hsla::from(rgb(t.text_strong));
@@ -400,7 +414,8 @@ impl Workbench {
             .items_center()
             .cursor_pointer()
             .when(
-                !card.expanded || card.width < 110. || tab.title.chars().count() > 12,
+                !dragging
+                    && (!card.expanded || card.width < 110. || tab.title.chars().count() > 12),
                 |d| d.hover_tip(tooltip, t),
             )
             .pl(px(26.))
@@ -415,33 +430,31 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |v, event: &MouseDownEvent, _, cx| {
                     v.activate_tab(&select, cx);
-                    if event.click_count == 2 && v.env.id == select.env && !v.env.locked {
+                    if v.env.id != select.env
+                        || v.env.locked
+                        || v.env.doc.active_workspace_id != select.id
+                    {
+                        return;
+                    }
+                    if event.click_count == 2 {
                         v.rename_tab(select.id.clone(), false, cx);
+                    } else if event.click_count == 1 {
+                        v.tab_ui.press(&select, event.position.x.into(), card.x);
                     }
                 }),
             );
         if !tab.locked {
-            let weak = cx.weak_entity();
-            target = target
-                .on_drag(drag, move |item, _, _, cx| {
-                    let key = drag_key.clone();
-                    let _ = weak.update(cx, |v, cx| {
-                        v.tab_ui.dragging = Some(key);
-                        cx.notify();
-                    });
-                    cx.new(|_| item.clone())
-                })
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |v, e: &MouseDownEvent, _, cx| {
-                        v.switch(menu.env, cx);
-                        if v.env.id == menu.env && !v.env.locked {
-                            v.last_pointer = e.position;
-                            v.tab_menu(menu.id.clone(), cx);
-                        }
-                        cx.stop_propagation();
-                    }),
-                );
+            target = target.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                    v.switch(menu.env, cx);
+                    if v.env.id == menu.env && !v.env.locked {
+                        v.last_pointer = e.position;
+                        v.tab_menu(menu.id.clone(), cx);
+                    }
+                    cx.stop_propagation();
+                }),
+            );
             node = node.drag_over::<Item>(move |s, item, _, _| {
                 if item.env == env && item.id != drop_key.id {
                     s.bg(rgb(t.accent_bg)).border_color(rgb(t.accent))
@@ -454,22 +467,10 @@ impl Workbench {
                 if item.env != dest.env || item.id == dest.id {
                     return;
                 }
-                if item.tab {
-                    v.switch(dest.env, cx);
-                }
                 if v.env.id != dest.env || v.env.locked {
                     return;
                 }
                 v.drop_tab(item, &dest.id, cx);
-                if item.tab {
-                    v.activate_tab(
-                        &TabKey {
-                            env: item.env,
-                            id: item.id.clone(),
-                        },
-                        cx,
-                    );
-                }
             }));
         }
         node = node.child(target);
@@ -517,31 +518,10 @@ impl Workbench {
 
     fn tab_editor(&self, field: &Field, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
-        let range = field.range();
-        let show_caret = self.cursor_blink_visible(cx);
-        let weak = cx.weak_entity();
-        // Clip each side toward its outer edge so long names keep the caret visible.
-        let before_caret = div()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .justify_end()
-            .child(field.visible(0..range.start))
-            .when(!range.is_empty() && self.marked.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .bg(rgb(t.selection))
-                        .text_color(rgb(t.selection_foreground))
-                        .child(field.visible(range.clone())),
-                )
-            })
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(rgb(t.accent))
-                    .child(self.marked.to_string()),
-            );
+        let mut line = self.field_line(field, true);
+        line.centered = true;
+        line.show_caret = self.cursor_blink_visible(cx);
+        line.caret_color = t.focus;
         div()
             .id("tab-rename")
             .role(Role::TextInput)
@@ -560,31 +540,13 @@ impl Workbench {
             .overflow_hidden()
             .cursor_text()
             .whitespace_nowrap()
-            .child(before_caret)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let _ = weak.update(cx, |v, _| {
-                            if let Some(edit) = &mut v.tab_ui.rename {
-                                edit.caret = Some(bounds);
-                            }
-                        });
-                    },
-                    move |b, _, w, _| {
-                        if show_caret {
-                            w.paint_quad(fill(b, rgb(t.focus)));
-                        }
-                    },
-                )
-                .w(px(size::CARET_WIDTH))
-                .h(px(Type::BODY_SM.line))
-                .flex_shrink_0(),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(field.visible(range.end..field.text.len())),
+            .child(line.render(cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, e, _, cx| {
+                    v.press_field(e, |v| Some(&mut v.tab_ui.rename.as_mut()?.field), cx);
+                    cx.stop_propagation();
+                }),
             )
             .into_any_element()
     }

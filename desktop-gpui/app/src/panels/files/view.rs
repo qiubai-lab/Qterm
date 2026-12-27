@@ -190,8 +190,11 @@ impl Workbench {
             }
             if name == "edit" {
                 let block = id.to_owned();
-                let folder = path.to_owned();
+                let preview = Input::new(Target::Path, path.to_owned());
+                let mut line = self.field_line(&preview.field, false);
                 let line_h = (size * 1.35).ceil().max(16.);
+                line.height = line_h;
+                let content = line.render(cx);
                 bar = bar.child(
                     div()
                         .id(SharedString::from(format!("{id}/{name}")))
@@ -220,16 +223,38 @@ impl Workbench {
                                 .h(px(line_h))
                                 .flex()
                                 .items_center()
-                                .truncate()
                                 .font_family(mono())
                                 .text_size(px(size))
                                 .line_height(px(line_h))
-                                .text_color(rgb(t.text))
-                                .child(path.to_owned()),
+                                .child(content),
                         )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.file_command(block.clone(), folder.clone(), name, cx)
-                        })),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                                v.focus_file_input(
+                                    &block,
+                                    Target::Path,
+                                    preview.field.value().to_owned(),
+                                    cx,
+                                );
+                                if let Some(field) = v.active_file_field() {
+                                    // The first press lands on the path preview. Reuse its
+                                    // geometry until the editor has painted its first frame.
+                                    field.layout = preview.field.layout.clone();
+                                    v.press_field(e, Self::active_file_field, cx);
+                                }
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .on_click({
+                            let block = id.to_owned();
+                            let folder = path.to_owned();
+                            cx.listener(move |v, event: &ClickEvent, _, cx| {
+                                if event.is_keyboard() {
+                                    v.file_command(block.clone(), folder.clone(), name, cx)
+                                }
+                            })
+                        }),
                 );
                 continue;
             }

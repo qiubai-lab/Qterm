@@ -11,7 +11,7 @@ use serde_json::json;
 async fn host_key_removal_requires_current_access_and_unlocked_data() {
     let (_dir, state, token) = fixture();
     let body = json!({"host":"example.com","port":22,"trustedFingerprint":"SHA256:old"});
-    let path = "/api/v1/host-keys/forget";
+    let path = "/api/v2/host-keys/forget";
     assert_eq!(
         call(state.clone(), "wrong", "POST", path, body.clone())
             .await
@@ -50,7 +50,7 @@ async fn host_key_removal_rejects_stale_fingerprint_and_preserves_other_ports() 
     );
     repository.trust(&endpoint, &key).unwrap();
     repository.trust(&other, &key).unwrap();
-    let path = "/api/v1/host-keys/forget";
+    let path = "/api/v2/host-keys/forget";
     assert_ne!(
         call(
             state.clone(),

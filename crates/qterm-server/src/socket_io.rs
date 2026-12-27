@@ -6,6 +6,14 @@ use qterm_core::{
 };
 use std::{sync::Arc, time::Duration};
 
+pub fn heartbeat() -> tokio::time::Interval {
+    let mut ticks =
+        tokio::time::interval(Duration::from_secs(qterm_protocol::remote::HEARTBEAT_SECS));
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    ticks.reset();
+    ticks
+}
+
 pub enum SessionControl {
     Remote(Arc<SshSessionManager>),
     Local(Arc<LocalSessionManager>),

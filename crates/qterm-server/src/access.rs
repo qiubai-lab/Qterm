@@ -16,7 +16,7 @@ use tokio::sync::watch;
 
 const LOGIN_TTL: Duration = Duration::from_secs(8 * 3600);
 const CLAIM_TTL: Duration = Duration::from_secs(120);
-const PRESENCE_TTL: Duration = Duration::from_secs(30);
+const PRESENCE_TTL: Duration = Duration::from_secs(qterm_protocol::remote::IDLE_SECS);
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Proof {

@@ -54,7 +54,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/git/remote_change_diff",post(crate::git_remote::git_remote_change_diff))
         .route("/git/remote_resolve_conflict",post(crate::git_remote::git_remote_resolve_conflict))
         .route("/git/remote_list_directory",post(crate::git_remote::git_remote_list_directory))
-        .route("/auth",get(||async{Json(serde_json::json!({"authenticated":true,"runtime":"web-server","protocolVersion":1,"version":env!("CARGO_PKG_VERSION")}))}))
+        .route("/auth",get(||async{Json(serde_json::json!({"authenticated":true,"runtime":qterm_protocol::remote::RUNTIME,"protocolVersion":qterm_protocol::remote::VERSION,"version":env!("CARGO_PKG_VERSION")}))}))
         .route("/logout",post(auth::logout))
         .route("/access",get(crate::access_socket::upgrade))
         .route("/host-keys/forget",post(catalog::forget_host_key))
@@ -64,8 +64,9 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/profiles/candidates",post(catalog::candidates))
         .route("/groups",get(catalog::groups).post(catalog::create_group))
         .route("/groups/{id}",axum::routing::put(catalog::update_group).delete(catalog::delete_group))
+        .route("/bootstrap",get(catalog::bootstrap))
         .route("/workspace",get(catalog::load_workspace).put(catalog::save_workspace))
-        .route("/runtime/panes/{key}",get(crate::workspace_runtime::pane).put(crate::workspace_runtime::save_pane))
+        .route("/runtime/panes/{key}",get(crate::workspace_runtime::pane).put(crate::workspace_runtime::save_pane).layer(DefaultBodyLimit::max(qterm_protocol::drafts::MAX_BODY)))
         .route("/runtime/sessions",get(crate::retained_socket::list))
         .route("/runtime/sessions/{id}",axum::routing::delete(crate::retained_socket::destroy))
         .route("/runtime/attach",get(crate::retained_socket::upgrade))
@@ -120,7 +121,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest(
-            "/api/v1",
+            qterm_protocol::remote::API,
             protected
                 .route(
                     "/login",

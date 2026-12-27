@@ -222,7 +222,7 @@ async fn upgrade_headers_cannot_bypass_http_page_proof() {
     };
     use tower::ServiceExt;
     let (_dir, state, cookie) = crate::tests::fixture();
-    for (method, path) in [("GET", "/api/v1/workspace"), ("POST", "/api/v1/logout")] {
+    for (method, path) in [("GET", "/api/v2/workspace"), ("POST", "/api/v2/logout")] {
         let request = Request::builder()
             .method(method)
             .uri(path)

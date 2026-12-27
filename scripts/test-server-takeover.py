@@ -22,14 +22,14 @@ def other(f,shared_cookie=False):
     return client
 
 async def presence(f):
-    ws=await connect(f'ws://localhost:{f.port}/api/v1/access',origin=f.origin,extra_headers={'Cookie':f.cookie})
-    await ws.send(json.dumps(f.proof()))
+    ws=await connect(f'ws://localhost:{f.port}/api/v2/access',origin=f.origin,extra_headers={'Cookie':f.cookie})
+    await ws.send(json.dumps({**f.proof(), **local.ACCESS_HELLO}))
     assert json.loads(await ws.recv())['type']=='ready'
     return ws
 
 async def terminal(f):
-    ws=await connect(f'ws://localhost:{f.port}/api/v1/local/sessions',origin=f.origin,extra_headers={'Cookie':f.cookie})
-    await ws.send(json.dumps({**f.proof(),'version':1,'runtimeKey':'takeover-proof','columns':90,'rows':30,'osc7Enabled':True,'initialDirectory':f.cwd}))
+    ws=await connect(f'ws://localhost:{f.port}/api/v2/local/sessions',origin=f.origin,extra_headers={'Cookie':f.cookie})
+    await ws.send(json.dumps({**f.proof(),'version':2,'runtimeKey':'takeover-proof','columns':90,'rows':30,'osc7Enabled':True,'initialDirectory':f.cwd}))
     ready=await local.receive(ws)
     assert ready['type']=='ready',ready
     screen=b''

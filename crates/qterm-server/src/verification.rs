@@ -69,7 +69,9 @@ enum Scope {
 }
 impl Scope {
     fn request(method: &str, path: &str) -> Option<Self> {
-        let path = path.strip_prefix("/api/v1").unwrap_or(path);
+        let path = path
+            .strip_prefix(qterm_protocol::remote::API)
+            .unwrap_or(path);
         match (method, path) {
             ("POST", "/login" | qterm_protocol::device::LOGIN) => Some(Self::Login),
             ("POST", "/vault/unlock" | "/terminal-lock/unlock") | ("PUT", "/vault/password") => {

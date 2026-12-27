@@ -17,9 +17,9 @@ spec.loader.exec_module(local)
 
 
 async def presence(fixture):
-    ws = await connect(f"ws://localhost:{fixture.port}/api/v1/access", origin=fixture.origin,
+    ws = await connect(f"ws://localhost:{fixture.port}/api/v2/access", origin=fixture.origin,
                        extra_headers={"Cookie": fixture.cookie})
-    await ws.send(json.dumps(fixture.proof()))
+    await ws.send(json.dumps({**fixture.proof(), **local.ACCESS_HELLO}))
     assert json.loads(await ws.recv())["type"] == "ready"
     return ws
 
@@ -32,7 +32,7 @@ async def run():
             fixture.api("/access-log", status=401)
             fixture.api("/login", "POST", {"password": "incorrect-test-secret", "clientId": fixture.client_id}, status=401)
             fixture.login()
-            async with connect(f"ws://localhost:{fixture.port}/api/v1/access", origin=fixture.origin,
+            async with connect(f"ws://localhost:{fixture.port}/api/v2/access", origin=fixture.origin,
                                extra_headers={"Cookie": fixture.cookie}) as invalid:
                 await invalid.send("invalid-proof-json")
                 await asyncio.wait_for(invalid.wait_closed(), 10)

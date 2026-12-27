@@ -70,18 +70,18 @@ fn source(request: &Request, state: &ServerState) -> Source {
 
 fn operation(method: &str, path: &str) -> Option<Kind> {
     match (method, path) {
-        ("POST", "/api/v1/login") => Some(Kind::Login),
-        ("POST", "/api/v1/access/resume" | "/api/v1/access/device/login") => Some(Kind::Resume),
-        ("POST", "/api/v1/access/takeover") => Some(Kind::Takeover),
-        ("POST", "/api/v1/logout") => Some(Kind::Logout),
-        ("POST", "/api/v1/vault/unlock") => Some(Kind::VaultUnlock),
-        ("POST", "/api/v1/vault/lock") => Some(Kind::VaultLock),
-        ("POST", "/api/v1/vault/initialize") => Some(Kind::VaultInitialize),
-        ("PUT", "/api/v1/vault/password") => Some(Kind::VaultPasswordChange),
-        ("POST", "/api/v1/vault/reset") => Some(Kind::VaultReset),
-        ("POST", "/api/v1/vault/clear") => Some(Kind::VaultClear),
-        ("POST", "/api/v1/terminal-lock/unlock") => Some(Kind::WorkbenchUnlock),
-        ("POST", "/api/v1/terminal-lock/lock") => Some(Kind::WorkbenchLock),
+        ("POST", "/login") => Some(Kind::Login),
+        ("POST", "/access/resume" | "/access/device/login") => Some(Kind::Resume),
+        ("POST", "/access/takeover") => Some(Kind::Takeover),
+        ("POST", "/logout") => Some(Kind::Logout),
+        ("POST", "/vault/unlock") => Some(Kind::VaultUnlock),
+        ("POST", "/vault/lock") => Some(Kind::VaultLock),
+        ("POST", "/vault/initialize") => Some(Kind::VaultInitialize),
+        ("PUT", "/vault/password") => Some(Kind::VaultPasswordChange),
+        ("POST", "/vault/reset") => Some(Kind::VaultReset),
+        ("POST", "/vault/clear") => Some(Kind::VaultClear),
+        ("POST", "/terminal-lock/unlock") => Some(Kind::WorkbenchUnlock),
+        ("POST", "/terminal-lock/lock") => Some(Kind::WorkbenchLock),
         _ => None,
     }
 }
@@ -92,8 +92,13 @@ pub async fn observe(
     next: Next,
 ) -> Response {
     let mut context = source(&request, &state);
-    let kind = operation(request.method().as_str(), request.uri().path());
-    let api = request.uri().path().starts_with("/api/v1/");
+    let path = request
+        .uri()
+        .path()
+        .strip_prefix(qterm_protocol::remote::API)
+        .filter(|path| path.starts_with('/'));
+    let kind = path.and_then(|path| operation(request.method().as_str(), path));
+    let api = path.is_some();
     request.extensions_mut().insert(context.clone());
     let response = next.run(request).await;
     let status = response.status();

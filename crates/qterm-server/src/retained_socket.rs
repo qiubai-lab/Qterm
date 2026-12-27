@@ -15,6 +15,7 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
+use qterm_protocol::remote::{IDLE_SECS, OUTPUT_WINDOW};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -51,28 +52,22 @@ pub fn register(state: &ServerState, session: Arc<RetainedSession>) -> Result<()
     registry.insert(id, session);
     Ok(())
 }
+pub fn inventory(state: &ServerState) -> Vec<Arc<RetainedSession>> {
+    state.retained.lock().unwrap().values().cloned().collect()
+}
+
+pub fn describe(state: &ServerState, sessions: &[Arc<RetainedSession>]) -> Value {
+    let mut rows: Vec<_> = sessions.iter().map(|s| s.metadata()).collect();
+    let rules = state.network_running.lock().unwrap();
+    for row in &mut rows {
+        let running = row["sessionId"].as_str().and_then(|id| rules.get(id));
+        row["ruleStates"] = running.map_or_else(|| json!({}), |v| json!(v));
+    }
+    Value::Array(rows)
+}
+
 pub async fn list(State(state): State<Arc<ServerState>>) -> Json<Value> {
-    Json(json!(
-        state
-            .retained
-            .lock()
-            .unwrap()
-            .values()
-            .map(|s| {
-                let mut value = s.metadata();
-                value["ruleStates"] = json!(
-                    state
-                        .network_running
-                        .lock()
-                        .unwrap()
-                        .get(&s.id())
-                        .cloned()
-                        .unwrap_or_default()
-                );
-                value
-            })
-            .collect::<Vec<_>>()
-    ))
+    Json(describe(&state, &inventory(&state)))
 }
 pub async fn destroy(
     State(state): State<Arc<ServerState>>,
@@ -132,7 +127,9 @@ pub async fn upgrade(
             {
                 return;
             }
-            if input.version != 2 || state.authorize(&owner.0, &input.session_id).is_err() {
+            if input.version != qterm_protocol::remote::VERSION
+                || state.authorize(&owner.0, &input.session_id).is_err()
+            {
                 return;
             }
             let session = state
@@ -198,13 +195,14 @@ pub async fn attach(
     let mut initial = snapshot.chunks(16384);
     let mut snapshot_done = false;
     let mut last_seen = Instant::now();
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
+    let mut heartbeat = crate::socket_io::heartbeat();
     let mut access_changes = state.auth.access.subscribe();
+    let mut viewer_changes = session.viewer_changes();
     loop {
         if permit.check().is_err() || !session.writable(client) {
             break;
         }
-        if !snapshot_done && outstanding < 256 * 1024 {
+        if !snapshot_done && outstanding < OUTPUT_WINDOW {
             if let Some(chunk) = initial.next() {
                 if send_data(&permit, &mut socket, Message::Binary(chunk.to_vec().into()))
                     .await
@@ -251,12 +249,13 @@ pub async fn attach(
             }
         }
         tokio::select! {
+            _=viewer_changes.changed()=>break,
             _=access_changes.changed()=>{},
             _=heartbeat.tick()=>{
-                if !state.auth.valid(&owner)||last_seen.elapsed()>Duration::from_secs(30)||state.authorize(&owner,&id).is_err(){break;}
+                if !state.auth.valid(&owner)||last_seen.elapsed()>Duration::from_secs(IDLE_SECS)||state.authorize(&owner,&id).is_err(){break;}
                 if send_data(&permit, &mut socket,Message::Ping(Vec::new().into())).await.is_err(){break;}
             }
-            next=output.recv(),if snapshot_done && outstanding<256*1024=>{
+            next=output.recv(),if snapshot_done && outstanding<OUTPUT_WINDOW=>{
                 match next{
                     Ok(message)=>{if permit.check().is_err(){break;}
                         if let Message::Binary(bytes)=&message{outstanding+=bytes.len();}

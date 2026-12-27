@@ -76,7 +76,7 @@ async fn native_session_recovers_and_only_current_owner_can_write() {
         read_marker(&mut ws, b"native-state").await;
         let id = ws.id().unwrap().to_owned();
         drop(ws);
-        let list = first.sessions().await.unwrap();
+        let list = first.bootstrap().await.unwrap().sessions;
         assert_eq!(list[0].runtime_key.as_deref(), Some("block-1"));
         assert_eq!(list[0].session_id, id);
         let mut ws = first
@@ -121,7 +121,17 @@ async fn independent_environments_restore_lock_and_reject_lost_updates() {
         let b=Fixture::start().await;
         let left=a.login().await;
         let right=b.login().await;
+        let boot=left.bootstrap().await.unwrap();
+        assert!(boot.sessions.is_empty());
         let mut doc=left.get("/workspace").await.unwrap();
+        assert_eq!(boot.workspace.revision,doc["revision"]);
+        let scope=left.scope().unwrap();
+        let base=json!({"content":"旧文档","original":"旧文档"});
+        let next=json!({"content":"新文档🙂","original":"旧文档"});
+        assert_eq!(left.save_draft(&scope,"notes:local",0,None,&base).await.unwrap(),1);
+        assert_eq!(left.save_draft(&scope,"notes:local",1,Some(&base),&next).await.unwrap(),2);
+        assert_eq!(left.get("/runtime/panes/notes:local").await.unwrap()["value"],next);
+        assert!(right.get("/runtime/panes/notes:local").await.unwrap()["value"].is_null());
         doc["document"]["workspaces"][0]["name"]=json!("edited A");
         left.put("/workspace",doc.clone()).await.unwrap();
         assert!(matches!(left.put("/workspace",doc).await,Err(Error::Server{status:409,..})));
@@ -137,10 +147,12 @@ async fn independent_environments_restore_lock_and_reject_lost_updates() {
         assert_ne!(other.id(),old.id());
         left.lock().await.unwrap();
         assert!(matches!(left.get("/workspace").await,Err(Error::Locked)));
+        assert!(matches!(left.bootstrap().await,Err(Error::Locked)));
         assert!(old.input(b"stale").await.is_err());
         assert_eq!(right.sessions().await.unwrap().len(),1);
         left.unlock(master).await.unwrap();
-        assert_eq!(left.sessions().await.unwrap()[0].session_id,id);
+        assert_eq!(left.bootstrap().await.unwrap().sessions[0].session_id,id);
+        assert!(matches!(left.save_draft(&scope,"notes:local",2,Some(&next),&base).await,Err(Error::Cancelled)));
         assert!(old.input(b"stale").await.is_err());
         let mut ws=left.open("block-1",Open::Attach{session_id:id.clone()},90,30).await.unwrap();
         restore(&mut ws).await;

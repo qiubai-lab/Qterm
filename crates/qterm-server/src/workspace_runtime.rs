@@ -1,4 +1,4 @@
-//! Authoritative workspace snapshot and bounded browser drafts; process state never goes to disk.
+//! Authoritative workspace snapshot and bounded editor drafts; process state never goes to disk.
 use crate::{
     auth::Identity,
     error::{ApiError, Result},
@@ -8,13 +8,59 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use qterm_protocol::workspaces::WorkspaceDocumentDto;
+use qterm_core::domain::files::MAX_TEXT_FILE_BYTES;
+use qterm_protocol::{
+    drafts::{MAX_METADATA, Write},
+    workspaces::WorkspaceDocumentDto,
+};
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 #[derive(Default)]
 pub struct Runtime {
     pub document: Option<WorkspaceDocumentDto>,
-    pub panes: HashMap<String, Value>,
+    pub panes: HashMap<String, Pane>,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Pane {
+    revision: u64,
+    value: Value,
+    #[serde(skip)]
+    bytes: usize,
+}
+
+fn limit() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+        "draftLimit",
+        "文件草稿过大或服务端草稿内存已达上限，请保存或关闭文件",
+    )
+}
+
+fn draft_size(value: &Value) -> Result<usize> {
+    if value.is_null() {
+        return Ok(0);
+    }
+    let mut metadata = HashMap::new();
+    let mut size = 0;
+    for (key, field) in value.as_object().ok_or_else(ApiError::invalid)? {
+        if matches!(key.as_str(), "content" | "original") {
+            let len = field.as_str().ok_or_else(ApiError::invalid)?.len();
+            if len as u64 > MAX_TEXT_FILE_BYTES {
+                return Err(limit());
+            }
+            size += len;
+        } else {
+            metadata.insert(key, field);
+        }
+    }
+    let bytes = serde_json::to_vec(&metadata)
+        .map_err(|_| ApiError::invalid())?
+        .len();
+    if bytes > MAX_METADATA {
+        return Err(limit());
+    }
+    Ok(size + bytes)
 }
 
 pub fn default_document() -> WorkspaceDocumentDto {
@@ -22,7 +68,7 @@ pub fn default_document() -> WorkspaceDocumentDto {
     let block = uuid::Uuid::new_v4().to_string();
     serde_json::from_value(json!({"schemaVersion":10,"activeWorkspaceId":id,"recentProfileIds":[],"recentGitRepositories":[],"workspaces":[{"id":id,"name":"工作区-1","activeBlockId":block,"layout":{"type":"terminal","blockId":block,"profileId":null,"restoreDirectory":null}}]})).unwrap()
 }
-pub async fn pane(State(state): State<Arc<ServerState>>, Path(key): Path<String>) -> Json<Value> {
+pub async fn pane(State(state): State<Arc<ServerState>>, Path(key): Path<String>) -> Json<Pane> {
     Json(
         state
             .workspace_runtime
@@ -31,60 +77,55 @@ pub async fn pane(State(state): State<Arc<ServerState>>, Path(key): Path<String>
             .panes
             .get(&key)
             .cloned()
-            .unwrap_or(json!({"revision":0,"value":null})),
+            .unwrap_or_default(),
     )
 }
 pub async fn save_pane(
     State(state): State<Arc<ServerState>>,
     Extension(owner): Extension<Identity>,
     Path(key): Path<String>,
-    Json(value): Json<Value>,
+    Json(input): Json<Write>,
 ) -> Result<Json<Value>> {
     let _gate = state.vault_gate.lock().await;
     if !state.auth.valid(&owner.0) {
         return Err(ApiError::unauthorized());
     }
-    if key.len() > 200 || value.to_string().len() > 4 * 1024 * 1024 {
+    if key.len() > 200 {
         return Err(ApiError::invalid());
     }
     let mut runtime = state.workspace_runtime.lock().unwrap();
-    let expected = value
-        .get("revision")
-        .and_then(Value::as_u64)
-        .ok_or_else(ApiError::invalid)?;
-    let current = runtime
-        .panes
-        .get(&key)
-        .and_then(|v| v["revision"].as_u64())
-        .unwrap_or(0);
-    if expected != current {
+    let base = runtime.panes.get(&key);
+    let current = base.map_or(0, |p| p.revision);
+    if input.revision() != current {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
             "draftConflict",
-            "文件草稿已在另一页面更新，请刷新后重试",
+            "文件草稿已在另一处更新，请重新读取",
         ));
     }
-    if value.get("value").is_none() {
-        return Err(ApiError::invalid());
-    }
-    let value = json!({"revision":current+1,"value":value["value"]});
-    let size: usize = runtime
+    let value = input
+        .apply(base.map(|p| &p.value))
+        .ok_or_else(ApiError::invalid)?;
+    let bytes = draft_size(&value)?;
+    let other: usize = runtime
         .panes
         .iter()
         .filter(|(k, _)| *k != &key)
-        .map(|(_, v)| v.to_string().len())
+        .map(|(_, p)| p.bytes)
         .sum();
-    if size + value.to_string().len() > 16 * 1024 * 1024
-        || (!runtime.panes.contains_key(&key) && runtime.panes.len() >= 64)
-    {
-        return Err(ApiError::new(
-            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
-            "draftLimit",
-            "服务端草稿内存已达上限，请保存或关闭文件",
-        ));
+    if other + bytes > 16 * 1024 * 1024 || (base.is_none() && runtime.panes.len() >= 64) {
+        return Err(limit());
     }
-    runtime.panes.insert(key, value);
-    Ok(Json(json!({"revision":current+1})))
+    let revision = current + 1;
+    runtime.panes.insert(
+        key,
+        Pane {
+            revision,
+            value,
+            bytes,
+        },
+    );
+    Ok(Json(json!({"revision":revision})))
 }
 
 #[cfg(test)]
@@ -96,7 +137,7 @@ mod tests {
     #[tokio::test]
     async fn workspace_identity_survives_reload_and_rejects_stale_layouts() {
         let (_dir, state, token) = fixture();
-        let path = "/api/v1/workspace";
+        let path = "/api/v2/workspace";
         let (status, first) = call(state.clone(), &token, "GET", path, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         assert!(first["document"]["activeWorkspaceId"].is_string());
@@ -121,7 +162,7 @@ mod tests {
     #[tokio::test]
     async fn drafts_survive_relogin_are_private_and_cannot_overwrite_newer_edits() {
         let (_dir, state, token) = fixture();
-        let path = "/api/v1/runtime/panes/block:local";
+        let path = "/api/v2/runtime/panes/block:local";
         let draft =
             json!({"revision":0,"value":{"content":"unsaved text","entry":{"path":"/notes"}}});
         assert_eq!(
@@ -141,7 +182,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert_eq!(
-            call(state.clone(), &token, "POST", "/api/v1/logout", Value::Null)
+            call(state.clone(), &token, "POST", "/api/v2/logout", Value::Null)
                 .await
                 .0,
             StatusCode::NO_CONTENT
@@ -164,5 +205,61 @@ mod tests {
         );
         let (_, cleared) = call(state.clone(), &token, "GET", path, Value::Null).await;
         assert_eq!(cleared, json!({"revision":2,"value":null}));
+    }
+
+    #[tokio::test]
+    async fn splice_is_atomic_and_checked_against_the_acknowledged_revision() {
+        let (_dir, state, token) = fixture();
+        let path = "/api/v2/runtime/panes/notes:local";
+        let full = json!({"revision":0,"value":{"content":"中x","original":null}});
+        assert_eq!(
+            call(state.clone(), &token, "PUT", path, full).await.0,
+            StatusCode::OK
+        );
+        let edit = |offset| json!({"revision":1,"edit":{"offset":offset,"remove":1,"insert":"😀"}});
+        assert_eq!(
+            call(state.clone(), &token, "PUT", path, edit(1)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(state.clone(), &token, "PUT", path, edit(3)).await.1["revision"],
+            2
+        );
+        assert_eq!(
+            call(state.clone(), &token, "PUT", path, edit(3)).await.0,
+            StatusCode::CONFLICT
+        );
+        let saved = call(state, &token, "GET", path, Value::Null).await.1;
+        assert_eq!(
+            saved,
+            json!({"revision":2,"value":{"content":"中😀","original":"中x"}})
+        );
+    }
+
+    #[tokio::test]
+    async fn escaped_text_at_limit_fits_but_oversize_edits_do_not_advance_revision() {
+        let (_dir, state, token) = fixture();
+        let path = "/api/v2/runtime/panes/big:local";
+        let size = super::MAX_TEXT_FILE_BYTES as usize;
+        let full = json!({"revision":0,"value":{"content":"\n".repeat(size),"original":"\"".repeat(size)}});
+        assert_eq!(
+            call(state.clone(), &token, "PUT", path, full).await.0,
+            StatusCode::OK
+        );
+        for write in [
+            json!({"revision":1,"edit":{"offset":0,"remove":0,"insert":"x"}}),
+            json!({"revision":1,"value":{"content":"x","original":"x".repeat(size+1)}}),
+            json!({"revision":1,"value":{"content":"x","extra":"x".repeat(super::MAX_METADATA)}}),
+        ] {
+            assert_eq!(
+                call(state.clone(), &token, "PUT", path, write).await.0,
+                StatusCode::PAYLOAD_TOO_LARGE
+            );
+        }
+        let edit = json!({"revision":1,"edit":{"offset":0,"remove":1,"insert":"x"}});
+        assert_eq!(
+            call(state, &token, "PUT", path, edit).await.1["revision"],
+            2
+        );
     }
 }

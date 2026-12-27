@@ -480,63 +480,9 @@ impl Workbench {
         if is_locked {
             let field = &self.lock_password;
             let active = self.active && self.popover.is_none();
-            let range = field.range();
-            let empty = field.text.is_empty() && (!active || self.marked.is_empty());
-            let mut content = div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .overflow_hidden()
-                .whitespace_nowrap();
-            if active {
-                let pre = field.visible(0..range.start);
-                let marked = "•".repeat(self.marked.chars().count());
-                let entity = cx.weak_entity();
-                content = content
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .flex()
-                            .justify_end()
-                            .child(pre),
-                    )
-                    .when(!range.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .bg(rgb(t.selection))
-                                .child(field.visible(range.clone())),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(rgb(t.accent))
-                            .child(marked),
-                    )
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                            },
-                            move |bounds, _, window, _| {
-                                window.paint_quad(fill(bounds, rgb(t.accent)))
-                            },
-                        )
-                        .w(px(1.5))
-                        .h(px(16.))
-                        .flex_shrink_0(),
-                    )
-                    .child(field.visible(range.end..field.text.len()))
-                    .when(empty, |d| {
-                        d.child(div().ml(px(2.)).text_color(rgb(t.dim)).child("输入主密码"))
-                    });
-            } else if empty {
-                content = content.child(div().text_color(rgb(t.dim)).child("输入主密码"));
-            } else {
-                content = content.child(field.visible(0..field.text.len()));
-            }
+            let mut line = self.field_line(field, active);
+            line.placeholder = "输入主密码";
+            let content = line.render(cx);
             body = body.child(
                 div()
                     .flex()
@@ -571,7 +517,13 @@ impl Workbench {
                                 size::ICON_SM,
                                 if active { t.accent } else { t.muted },
                             ))
-                            .child(content),
+                            .child(content)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|v, e, _, cx| {
+                                    v.press_field(e, |v| Some(&mut v.lock_password), cx);
+                                }),
+                            ),
                     ),
             );
         }

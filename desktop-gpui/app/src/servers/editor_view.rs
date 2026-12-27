@@ -148,55 +148,11 @@ impl Workbench {
         let inline_input =
             |idx: usize, field: &Field, placeholder: &'static str, disabled: bool| {
                 let active = active && !disabled && mgr.active_field == idx;
-                let range = field.range();
-                let mut content = div()
-                    .flex()
-                    .items_center()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap();
-                if active {
-                    let entity = cx.weak_entity();
-                    content = content
-                        .child(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .flex()
-                                .justify_end()
-                                .child(field.visible(0..range.start)),
-                        )
-                        .when(!range.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .bg(rgb(t.selection))
-                                    .text_color(rgb(t.selection_foreground))
-                                    .child(field.visible(range.clone())),
-                            )
-                        })
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_color(rgb(t.accent))
-                                .child(self.marked.to_string()),
-                        )
-                        .child(
-                            canvas(
-                                move |bounds, _, cx| {
-                                    let _ = entity.update(cx, |v, _| v.caret = Some(bounds));
-                                },
-                                move |bounds, _, w, _| w.paint_quad(fill(bounds, rgb(t.accent))),
-                            )
-                            .w(px(size::CARET_WIDTH))
-                            .h(px(Type::CAPTION.line))
-                            .flex_shrink_0(),
-                        )
-                        .child(field.visible(range.end..field.text.len()));
-                } else if field.value().is_empty() {
-                    content = content.child(div().text_color(rgb(t.dim)).child(placeholder));
-                } else {
-                    content = content.child(field.visible(0..field.text.len()));
+                let mut line = self.field_line(field, active);
+                if !active {
+                    line.placeholder = placeholder;
                 }
+                let content = line.render(cx);
 
                 div()
                     .id(("srv-field", idx))
@@ -221,14 +177,13 @@ impl Workbench {
                     .when(!disabled, |d| {
                         d.cursor_text().on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |v, _, _, cx| {
+                            cx.listener(move |v, e, _, cx| {
                                 if let Some(m) =
                                     v.dialogs.last_mut().and_then(|d| d.server_manager.as_mut())
                                 {
                                     m.active_field = idx;
                                 }
-                                v.marked.abandon();
-                                cx.notify();
+                                v.press_dialog_field(e, cx);
                             }),
                         )
                     })

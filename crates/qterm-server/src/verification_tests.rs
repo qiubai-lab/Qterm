@@ -47,7 +47,7 @@ async fn login_failure_and_throttled_correct_password_have_identical_public_resp
     let request = |password: &str| {
         HttpRequest::builder()
             .method("POST")
-            .uri("/api/v1/login")
+            .uri("/api/v2/login")
             .header("Origin", "http://localhost:1423")
             .header("Content-Type", "application/json")
             .body(Body::from(
@@ -114,7 +114,7 @@ async fn master_budget_is_shared_across_routes_and_survives_owner_rotation() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/unlock",
+        "/api/v2/vault/unlock",
         json!({"masterPassword":"wrong"}),
     )
     .await;
@@ -125,17 +125,17 @@ async fn master_budget_is_shared_across_routes_and_survives_owner_rotation() {
     for (method, path, input) in [
         (
             "POST",
-            "/api/v1/vault/unlock",
+            "/api/v2/vault/unlock",
             json!({"masterPassword":"correct-master-password"}),
         ),
         (
             "POST",
-            "/api/v1/terminal-lock/unlock",
+            "/api/v2/terminal-lock/unlock",
             json!({"masterPassword":"correct-master-password"}),
         ),
         (
             "PUT",
-            "/api/v1/vault/password",
+            "/api/v2/vault/password",
             json!({"oldPassword":"correct-master-password","newPassword":"replacement-password"}),
         ),
     ] {
@@ -158,8 +158,8 @@ async fn rejected_key_verifications_do_not_run_handlers_or_consume_drafts() {
     }
     // Invalid bodies would fail extraction/validation if the handlers were reached.
     for (path, scope) in [
-        ("/api/v1/vault/reset/prepare", Scope::Recovery),
-        ("/api/v1/credentials/drafts/new-draft", Scope::PrivateKey),
+        ("/api/v2/vault/reset/prepare", Scope::Recovery),
+        ("/api/v2/credentials/drafts/new-draft", Scope::PrivateKey),
     ] {
         let (status, body) = call(state.clone(), &token, "POST", path, json!({})).await;
         assert_eq!(status, scope.error().status);
@@ -175,7 +175,7 @@ async fn invalid_origin_and_unauthorized_requests_do_not_consume_budget() {
             .oneshot(
                 HttpRequest::builder()
                     .method("POST")
-                    .uri("/api/v1/vault/unlock")
+                    .uri("/api/v2/vault/unlock")
                     .header("Origin", "http://localhost:1423")
                     .body(Body::empty())
                     .unwrap(),
@@ -187,7 +187,7 @@ async fn invalid_origin_and_unauthorized_requests_do_not_consume_budget() {
             .oneshot(
                 HttpRequest::builder()
                     .method("POST")
-                    .uri("/api/v1/login")
+                    .uri("/api/v2/login")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -210,7 +210,7 @@ async fn resource_saturation_is_independent_of_attempt_history() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/login",
+        "/api/v2/login",
         json!({"password":"wrong","clientId":"page"}),
     )
     .await;

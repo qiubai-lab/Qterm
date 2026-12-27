@@ -13,7 +13,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
             state.clone(),
             &token,
             "PUT",
-            "/api/v1/settings/appearance",
+            "/api/v2/settings/appearance",
             json!({"theme":"light"})
         )
         .await
@@ -34,7 +34,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
             state.clone(),
             &token,
             "PUT",
-            &format!("/api/v1/settings/{path}"),
+            &format!("/api/v2/settings/{path}"),
             input.clone(),
         )
         .await;
@@ -47,7 +47,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
             state.clone(),
             &token,
             "PUT",
-            "/api/v1/settings/security",
+            "/api/v2/settings/security",
             json!({"terminalAutoLockAfterSeconds":59})
         )
         .await
@@ -58,7 +58,7 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
         state.clone(),
         &token,
         "GET",
-        "/api/v1/settings",
+        "/api/v2/settings",
         Value::Null,
     )
     .await;
@@ -92,7 +92,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
             state.clone(),
             "wrong",
             "POST",
-            "/api/v1/local/files/read",
+            "/api/v2/local/files/read",
             input.clone()
         )
         .await
@@ -103,7 +103,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/local/files/read",
+        "/api/v2/local/files/read",
         input.clone(),
     )
     .await;
@@ -116,7 +116,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/local/files/write",
+        "/api/v2/local/files/write",
         write,
     )
     .await;
@@ -127,7 +127,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/local/files/read",
+        "/api/v2/local/files/read",
         input,
     )
     .await;
@@ -136,7 +136,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
             state.clone(),
             &token,
             "POST",
-            "/api/v1/local/files/write",
+            "/api/v2/local/files/write",
             json!({"path":file,"content":"saved","expectedRevision":fresh["revision"]})
         )
         .await
@@ -148,7 +148,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
         state.clone(),
         &token,
         "POST",
-        "/api/v1/local/files/list",
+        "/api/v2/local/files/list",
         json!({"path":dir.path()}),
     )
     .await;
@@ -165,7 +165,7 @@ async fn local_files_require_login_and_preserve_concurrent_edits() {
             state,
             &token,
             "POST",
-            "/api/v1/local/files/read",
+            "/api/v2/local/files/read",
             json!({"path":"relative"})
         )
         .await
@@ -181,7 +181,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/recovery",
+        "/api/v2/vault/recovery",
         Value::Null,
     )
     .await;
@@ -191,7 +191,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/initialize",
+            "/api/v2/vault/initialize",
             initialize.clone()
         )
         .await
@@ -199,7 +199,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
         StatusCode::FORBIDDEN
     );
     let path = format!(
-        "/api/v1/vault/recovery/{}",
+        "/api/v2/vault/recovery/{}",
         recovery["id"].as_str().unwrap()
     );
     assert_eq!(
@@ -215,7 +215,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/initialize",
+            "/api/v2/vault/initialize",
             unconfirmed
         )
         .await
@@ -227,7 +227,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/initialize",
+            "/api/v2/vault/initialize",
             initialize
         )
         .await
@@ -238,14 +238,14 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
         state.clone(),
         &token,
         "POST",
-        "/api/v1/credentials/drafts/generate",
+        "/api/v2/credentials/drafts/generate",
         json!({"algorithm":"ed25519","comment":"web fixture"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(!draft.to_string().contains("PRIVATE KEY"));
     let path = format!(
-        "/api/v1/credentials/drafts/{}",
+        "/api/v2/credentials/drafts/{}",
         draft["id"].as_str().unwrap()
     );
     let (status, key) = call(
@@ -274,12 +274,12 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
         state.clone(),
         &token,
         "POST",
-        "/api/v1/credentials",
+        "/api/v2/credentials",
         json!({"name":"password","password":"credential-secret"}),
     )
     .await;
     let reveal = format!(
-        "/api/v1/credentials/{}/password",
+        "/api/v2/credentials/{}/password",
         password["id"].as_str().unwrap()
     );
     assert_eq!(
@@ -292,16 +292,16 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
         state.clone(),
         &token,
         "POST",
-        "/api/v1/credentials/drafts/generate",
+        "/api/v2/credentials/drafts/generate",
         json!({"algorithm":"ed25519"}),
     )
     .await;
-    assert_eq!(call(state.clone(), &token, "PUT", "/api/v1/vault/password", json!({"oldPassword":"fixture-master-password","newPassword":"replacement-master-password"})).await.0, StatusCode::OK);
+    assert_eq!(call(state.clone(), &token, "PUT", "/api/v2/vault/password", json!({"oldPassword":"fixture-master-password","newPassword":"replacement-master-password"})).await.0, StatusCode::OK);
     call(
         state.clone(),
         &token,
         "POST",
-        "/api/v1/vault/lock",
+        "/api/v2/vault/lock",
         Value::Null,
     )
     .await;
@@ -316,7 +316,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
             state.clone(),
             &token,
             "POST",
-            "/api/v1/vault/unlock",
+            "/api/v2/vault/unlock",
             json!({"masterPassword":"replacement-master-password"})
         )
         .await
@@ -324,7 +324,7 @@ async fn shared_credential_workflow_requires_recovery_and_invalidates_drafts_whe
         StatusCode::OK
     );
     let path = format!(
-        "/api/v1/credentials/drafts/{}",
+        "/api/v2/credentials/drafts/{}",
         draft["id"].as_str().unwrap()
     );
     assert_eq!(

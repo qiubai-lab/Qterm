@@ -6,7 +6,6 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use qterm_protocol::git::RemoteGitActionDto as GitAction;
-use std::{cell::RefCell, rc::Rc};
 
 impl Workbench {
     pub(super) fn focus_git_commit_input(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -100,66 +99,12 @@ impl Workbench {
             && self.dialogs.is_empty()
             && self.popover.is_none()
             && self.active;
-        let mut range = field.range();
-        let mut value = field.value().replace(['\r', '\n'], " ");
-        let mut cursor = field.cursor;
-        if active && !self.marked.is_empty() {
-            value.replace_range(range.clone(), &self.marked);
-            cursor = range.start + self.marked.len();
-            range.end = cursor;
-        }
-        let empty = value.is_empty();
-        if empty {
-            value = field.label.clone();
-        }
         let font_px = (self.app_settings.appearance.git_font_size.pixels() as f32 - 1.0).max(10.0);
         let line_h = (font_px * 1.45).ceil().max(16.0);
-        let entity = cx.weak_entity();
-        let hit = Rc::new(RefCell::new(None));
-        let measured = hit.clone();
-        let line = canvas(
-            move |bounds, w, cx| {
-                let run = w.text_style().to_run(value.len());
-                let line = w
-                    .text_system()
-                    .shape_line(value.into(), px(font_px), &[run], None);
-                let caret = line.x_for_index(cursor);
-                let x = bounds.left() - (caret + px(3.) - bounds.size.width).max(px(0.));
-                let rect = Bounds::new(
-                    point(x + caret, bounds.top()),
-                    size(px(1.), bounds.size.height),
-                );
-                if active {
-                    let _ = entity.update(cx, |view, _| view.caret = Some(rect));
-                }
-                *measured.borrow_mut() = Some((x, line.clone()));
-                (line, x, rect)
-            },
-            move |bounds, (line, x, caret), w, cx| {
-                w.with_content_mask(Some(ContentMask { bounds }), |w| {
-                    if !range.is_empty() {
-                        let selection = Bounds::from_corners(
-                            point(x + line.x_for_index(range.start), bounds.top()),
-                            point(x + line.x_for_index(range.end), bounds.bottom()),
-                        );
-                        w.paint_quad(fill(selection, rgb(t.selection)));
-                    }
-                    let _ = line.paint(
-                        point(x, bounds.top()),
-                        bounds.size.height,
-                        TextAlign::Left,
-                        None,
-                        w,
-                        cx,
-                    );
-                    if active {
-                        w.paint_quad(fill(caret, rgb(t.cursor)));
-                    }
-                });
-            },
-        )
-        .w_full()
-        .h(px(line_h));
+        let mut line = self.field_line(field, active);
+        line.placeholder = &field.label;
+        line.height = line_h;
+        line.caret_color = t.cursor;
         let block = id.to_owned();
         div()
             .id(SharedString::from(format!("git-commit-input-{id}")))
@@ -180,31 +125,24 @@ impl Workbench {
             .cursor_text()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_color(rgb(if empty { t.dim } else { t.text }))
+            .text_color(rgb(t.text))
             .text_size(px(font_px))
             .line_height(px(line_h))
-            .child(line)
+            .child(line.render(cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     v.focus_git_commit_input(&block, cx);
-                    if let Some(state) = v.env.tools.get_mut(&block)
-                        && let Some((x, line)) = hit.borrow().as_ref()
-                    {
-                        let field = &mut state.git.commit_message;
-                        let index = line.closest_index_for_x(e.position.x - *x);
-                        field.cursor = field
-                            .value()
-                            .floor_char_boundary(index.min(field.value().len()));
-                        if e.click_count >= 2 {
-                            field.anchor = 0;
-                            field.cursor = field.value().len();
-                        } else if !e.modifiers.shift {
-                            field.anchor = field.cursor;
-                        }
-                        cx.notify();
-                    }
+                    v.press_field(
+                        e,
+                        |v| {
+                            let id = v.env.active().to_owned();
+                            let git = &mut v.env.tools.get_mut(&id)?.git;
+                            git.commit_focused.then_some(&mut git.commit_message)
+                        },
+                        cx,
+                    );
                 }),
             )
             .into_any_element()

@@ -12,7 +12,7 @@ def upload(f,session,task,content=b'qterm-clipboard-proof',status=200):
     boundary='qterm-clipboard-fixture'
     body=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="../name with spaces.txt"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()+content+f'\r\n--{boundary}--\r\n'.encode())
     query=urllib.parse.urlencode(dict(sessionId=session,taskId=task))
-    req=urllib.request.Request(f.origin+'/api/v1/terminal/clipboard?'+query,data=body,headers={'Origin':f.origin,'Cookie':f.cookie,'X-Qterm-Access':f.access_key,'X-Qterm-Client':f.client_id,'Content-Type':'multipart/form-data; boundary='+boundary})
+    req=urllib.request.Request(f.origin+'/api/v2/terminal/clipboard?'+query,data=body,headers={'Origin':f.origin,'Cookie':f.cookie,'X-Qterm-Access':f.access_key,'X-Qterm-Client':f.client_id,'Content-Type':'multipart/form-data; boundary='+boundary})
     try:response=urllib.request.urlopen(req,timeout=30)
     except urllib.error.HTTPError as error:response=error
     data=response.read();assert response.status==status,(response.status,data)

@@ -250,48 +250,11 @@ impl Workbench {
 
         if w.needs_password() {
             let field = &w.password_field;
-            let range = field.range();
-            let mut input_content = div()
-                .flex()
-                .items_center()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap();
-            if w.password_active {
-                let entity = cx.weak_entity();
-                input_content = input_content
-                    .child(field.visible(0..range.start))
-                    .when(!range.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .bg(rgb(t.selection))
-                                .child(field.visible(range.clone())),
-                        )
-                    })
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = entity.update(cx, |view, _| view.caret = Some(bounds));
-                            },
-                            move |bounds, _, window, _| {
-                                window.paint_quad(fill(bounds, rgb(t.accent)))
-                            },
-                        )
-                        .w(px(1.))
-                        .h(px(13.))
-                        .flex_shrink_0(),
-                    )
-                    .child(field.visible(range.end..field.text.len()));
-            } else if field.value().is_empty() {
-                input_content = input_content.child(
-                    div()
-                        .text_color(rgb(t.dim))
-                        .child("输入来源主密码以解密凭证…"),
-                );
-            } else {
-                input_content = input_content.child(field.visible(0..field.text.len()));
+            let mut line = self.field_line(field, w.password_active);
+            if !w.password_active {
+                line.placeholder = "输入来源主密码以解密凭证…";
             }
-
+            let input_content = line.render(cx);
             body = body.child(
                 div()
                     .rounded(px(8.))
@@ -326,14 +289,13 @@ impl Workbench {
                             .child(input_content)
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(|v, _, _, cx| {
+                                cx.listener(|v, e, _, cx| {
                                     if let Some(w) =
                                         v.dialogs.last_mut().and_then(|d| d.merge_wizard.as_mut())
                                     {
                                         w.password_active = true;
                                     }
-                                    v.marked.abandon();
-                                    cx.notify();
+                                    v.press_dialog_field(e, cx);
                                 }),
                             ),
                     )

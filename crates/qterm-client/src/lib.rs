@@ -1,4 +1,4 @@
-//! Native Qterm v1 transport. A client is bound to exactly one origin, one
+//! Native Qterm v2 transport. A client is bound to exactly one origin, one
 //! in-memory cookie jar and one owner proof. It never serves or fetches HTML.
 mod access;
 mod device;
@@ -6,11 +6,12 @@ pub use device::DeviceKey;
 mod git;
 mod http;
 pub use git::Changes;
+mod recovery;
 mod socket;
 mod terminal;
 pub mod transfers;
 mod workspace;
-pub use workspace::WorkspaceWrite;
+pub use workspace::{Bootstrap, WorkspaceSnapshot, WorkspaceWrite};
 
 use reqwest::{Client as HttpClient, Url, cookie::Jar};
 use std::{
@@ -87,6 +88,9 @@ struct State {
     ticket: Zeroizing<String>,
     device_trusted: bool,
     data: Scope,
+    instance: Option<String>,
+    recovery: Arc<recovery::Recovery>,
+    visible: std::collections::HashSet<String>,
 }
 
 pub struct Client {
@@ -134,6 +138,9 @@ impl Client {
                 ticket: Default::default(),
                 device_trusted: false,
                 data,
+                instance: None,
+                recovery: Default::default(),
+                visible: Default::default(),
             }),
             changes: watch::channel(Access::Anonymous).0,
             vault: watch::channel(None).0,
@@ -178,6 +185,7 @@ impl Client {
         if next == Access::Ready {
             state.data = self.shutdown.child_token();
         } else {
+            state.recovery = Default::default();
             self.vault.send_replace(None);
         }
         if matches!(next, Access::Closed | Access::Expired | Access::Replaced) {

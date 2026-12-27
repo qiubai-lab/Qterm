@@ -75,7 +75,7 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
     let Ok(hello) = serde_json::from_str::<Hello>(&text) else {
         return;
     };
-    if hello.version != 1
+    if hello.version != qterm_protocol::remote::VERSION
         || state
             .auth
             .access
@@ -90,7 +90,7 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
     let (events, mut messages) = tokio::sync::mpsc::channel(32);
     let mut subscriptions = HashMap::<String, Subscription>::new();
     let mut changes = state.auth.access.subscribe();
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(5));
+    let mut heartbeat = crate::socket_io::heartbeat();
     let mut seen = Instant::now();
     loop {
         if permit.check().is_err() {
@@ -98,7 +98,7 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
         }
         tokio::select! {
             _=changes.changed()=>{},
-            _=heartbeat.tick()=>{if seen.elapsed()>Duration::from_secs(30)||send(&mut socket,Message::Ping(Vec::new().into())).await.is_err(){break;}},
+            _=heartbeat.tick()=>{if seen.elapsed()>Duration::from_secs(qterm_protocol::remote::IDLE_SECS)||send(&mut socket,Message::Ping(Vec::new().into())).await.is_err(){break;}},
             Some((id,revision))=messages.recv()=>{
                 if !subscriptions.contains_key(&id){continue;}
                 let message=Message::Text(json!({"type":"repositoryChanged","id":id,"revision":revision}).to_string().into());

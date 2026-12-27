@@ -8,7 +8,6 @@ use uuid::Uuid;
 pub struct Item {
     pub env: Uuid,
     pub id: String,
-    pub tab: bool,
     pub label: String,
     pub theme: Theme,
 }
@@ -30,21 +29,16 @@ impl Render for Item {
             .font_weight(FontWeight::SEMIBOLD)
             .rounded(px(7.))
             .opacity(0.94)
-            .child(crate::ui::icon(
-                if self.tab { "workspace" } else { "terminal" },
-                12.,
-                self.theme.accent,
-            ))
+            .child(crate::ui::icon("terminal", 12., self.theme.accent))
             .child(div().min_w_0().truncate().child(self.label.clone()))
     }
 }
 impl Workbench {
-    pub fn drag(&self, id: &str, label: &str, tab: bool) -> Item {
+    pub fn drag(&self, id: &str, label: &str) -> Item {
         Item {
             env: self.env.id,
             id: id.to_owned(),
             label: label.to_owned(),
-            tab,
             theme: self.theme(),
         }
     }
@@ -59,15 +53,13 @@ impl Workbench {
         }
         let from = item.id.clone();
         let to = target.to_owned();
-        let action = if item.tab {
-            Action::Reorder(from, to)
-        } else {
+        self.change(
             Action::MoveToTab {
                 block: from,
                 tab: to,
-            }
-        };
-        self.change(action, cx);
+            },
+            cx,
+        );
         cx.stop_propagation();
     }
 
@@ -86,11 +78,11 @@ impl Workbench {
             .relative()
             .size_full()
             .drag_over::<Item>(move |style, item, _, _| {
-                hovered.set(enabled && !item.tab && item.env == env && item.id != hover_id);
+                hovered.set(enabled && item.env == env && item.id != hover_id);
                 style
             })
             .on_drop(cx.listener(move |v, item: &Item, w, cx| {
-                if item.tab || !v.accepts(item, &target) {
+                if !v.accepts(item, &target) {
                     return;
                 }
                 if let Some(zone) = Zone::hit(bounds.get(), w.mouse_position()) {

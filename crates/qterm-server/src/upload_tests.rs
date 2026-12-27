@@ -29,7 +29,7 @@ async fn multipart_upload_over_128_mib_reaches_disk_and_reports_both_transfer_le
         .chain(std::iter::repeat_n(chunk, 129))
         .chain(std::iter::once(footer))
         .map(Ok::<_, Infallible>);
-    let request = Request::post(format!("/api/v1/transfers/upload?{query}"))
+    let request = Request::post(format!("/api/v2/transfers/upload?{query}"))
         .header("Cookie", format!("qterm={token}"))
         .header("x-qterm-access", &token)
         .header("x-qterm-client", "test-client")
@@ -48,7 +48,7 @@ async fn multipart_upload_over_128_mib_reaches_disk_and_reports_both_transfer_le
         state,
         &token,
         "GET",
-        &format!("/api/v1/transfers/{task}/progress"),
+        &format!("/api/v2/transfers/{task}/progress"),
         json!(null),
     )
     .await;

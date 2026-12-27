@@ -1,8 +1,9 @@
 //! Recover a process whose browser disappeared before its new block was saved.
-use crate::state::ServerState;
+use crate::retained_session::RetainedSession;
 use qterm_core::domain::workspace::{GitTarget, LayoutNode, SplitDirection, Workspace};
 use qterm_protocol::workspaces::WorkspaceDocumentDto;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 fn collect(node: &LayoutNode, keys: &mut HashSet<String>) {
     match node {
@@ -26,9 +27,8 @@ pub fn keys(document: &WorkspaceDocumentDto) -> HashSet<String> {
     }
     keys
 }
-pub fn recover(state: &ServerState, document: &mut WorkspaceDocumentDto) -> bool {
+pub fn recover(sessions: &[Arc<RetainedSession>], document: &mut WorkspaceDocumentDto) -> bool {
     let mut keys = keys(document);
-    let sessions: Vec<_> = state.retained.lock().unwrap().values().cloned().collect();
     let mut domain = document.clone().into_domain();
     let mut changed = false;
     for session in sessions {
@@ -109,9 +109,9 @@ pub fn recover(state: &ServerState, document: &mut WorkspaceDocumentDto) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{retained_session::RetainedSession, socket_io::SessionControl};
-    #[test]
-    fn recovers_orphan_tools_into_valid_workspaces_without_changing_session_keys() {
+    use crate::socket_io::SessionControl;
+    #[tokio::test]
+    async fn recovers_orphan_tools_into_valid_workspaces_without_changing_session_keys() {
         let (_dir, state, _token) = crate::tests::fixture();
         for kind in ["files", "git", "network"] {
             let session = RetainedSession::new(
@@ -127,14 +127,28 @@ mod tests {
             session.ready(format!("session-{kind}"), None);
             crate::retained_socket::register(&state, session).unwrap();
         }
-        let mut document = crate::workspace_runtime::default_document();
-        assert!(recover(&state, &mut document));
+        let axum::Json(response) = crate::catalog::bootstrap(axum::extract::State(state.clone()))
+            .await
+            .unwrap();
+        assert_eq!(response["instanceId"], state.instance_id);
+        assert_eq!(response["sessions"].as_array().unwrap().len(), 3);
+        assert!(response["profiles"].is_array());
+        assert_eq!(response["settings"], state.settings.snapshot());
+        let mut document: WorkspaceDocumentDto =
+            serde_json::from_value(response["workspace"]["document"].clone()).unwrap();
+        let axum::Json(reloaded) = crate::catalog::bootstrap(axum::extract::State(state.clone()))
+            .await
+            .unwrap();
+        assert_eq!(reloaded["workspace"], response["workspace"]);
         document.clone().into_domain().validate().unwrap();
         let found = keys(&document);
         for kind in ["files", "git", "network"] {
             assert!(found.contains(kind));
         }
         assert_eq!(document.clone().into_domain().workspaces.len(), 4);
-        assert!(!recover(&state, &mut document));
+        assert!(!recover(
+            &crate::retained_socket::inventory(&state),
+            &mut document
+        ));
     }
 }

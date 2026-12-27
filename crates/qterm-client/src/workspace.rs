@@ -10,7 +10,36 @@ pub struct WorkspaceWrite {
     access: Scope,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    instance_id: String,
+    pub workspace: WorkspaceSnapshot,
+    pub profiles: Vec<qterm_protocol::profiles::ProfileDto>,
+    pub sessions: Vec<crate::Retained>,
+    pub settings: Value,
+}
+
+#[derive(serde::Deserialize)]
+pub struct WorkspaceSnapshot {
+    pub revision: u64,
+    pub document: qterm_protocol::workspaces::WorkspaceDocumentDto,
+}
+
 impl Client {
+    pub async fn bootstrap(&self) -> Result<Bootstrap> {
+        let scope = self.scope()?;
+        let batch: Bootstrap =
+            serde_json::from_value(self.get("/bootstrap").await?).map_err(|_| Error::Protocol)?;
+        if scope.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if self.state.lock().unwrap().instance.as_ref() != Some(&batch.instance_id) {
+            return Err(Error::Protocol);
+        }
+        Ok(batch)
+    }
+
     pub fn prepare_workspace_write(self: &Arc<Self>) -> Result<WorkspaceWrite> {
         Ok(WorkspaceWrite {
             client: self.clone(),

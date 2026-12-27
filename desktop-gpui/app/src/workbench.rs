@@ -89,6 +89,7 @@ pub struct Workbench {
     pub notice_motion: crate::ui::transition::Presence<String>,
     pub notice_hovered: bool,
     pub selection: Option<Selection>,
+    pub(crate) field_drag: Option<crate::dialogs::field_line::FieldDrag>,
     pub editor_selection: Option<uuid::Uuid>,
     pub divider: Option<crate::layout::Divider>,
     pub last_input: Instant,
@@ -218,6 +219,7 @@ impl Workbench {
             caret_scale: window.scale_factor(),
             divider: None,
             selection: None,
+            field_drag: None,
             editor_selection: None,
             last_input: Instant::now(),
             smoke,
@@ -304,6 +306,8 @@ impl Workbench {
     }
 
     pub fn cancel_pointer(&mut self) {
+        self.tab_ui.cancel_drag();
+        self.field_drag = None;
         self.selection = None;
         self.editor_selection = None;
         self.divider = None;
@@ -330,6 +334,7 @@ impl Workbench {
         let replacing = matches!(&action, Action::Replace(_));
         match model::apply(&mut self.env.doc, action) {
             Ok(true) => {
+                self.env.sync_visible_blocks(true);
                 if replacing || before != self.env.active() {
                     self.pasting = None;
                     self.cancel_pointer();

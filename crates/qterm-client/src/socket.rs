@@ -69,6 +69,25 @@ impl Socket {
     pub async fn json(&mut self, value: Value) -> Result<()> {
         self.send(Message::Text(value.to_string().into())).await
     }
+    // receive() races user input in the viewer. Mark bytes credited as soon
+    // as the frame enters the sink so cancelling a flush cannot double-send.
+    pub async fn credit(&mut self, bytes: &mut usize) -> Result<()> {
+        let flush = async {
+            if *bytes != 0 {
+                let msg = json!({"type":"ack","bytes":*bytes});
+                self.stream
+                    .feed(Message::Text(msg.to_string().into()))
+                    .await?;
+                *bytes = 0;
+            }
+            self.stream.flush().await
+        };
+        tokio::select! {
+            biased;
+            _ = self.scope.cancelled() => Err(Error::Cancelled),
+            result = timeout(Duration::from_secs(12),flush) => result.map_err(|_|Error::Disconnected)?.map_err(|_|Error::Disconnected)
+        }
+    }
     pub async fn send(&mut self, message: Message) -> Result<()> {
         tokio::select! {
             biased;
@@ -81,7 +100,7 @@ impl Socket {
             let message = tokio::select! {
                 biased;
                 _=self.scope.cancelled()=>return Err(Error::Cancelled),
-                item=timeout(Duration::from_secs(35),self.stream.next())=>item.map_err(|_|Error::Disconnected)?.ok_or(Error::Disconnected)?.map_err(|_|Error::Disconnected)?,
+                item=timeout(Duration::from_secs(qterm_protocol::remote::IDLE_SECS + 5),self.stream.next())=>item.map_err(|_|Error::Disconnected)?.ok_or(Error::Disconnected)?.map_err(|_|Error::Disconnected)?,
             };
             match message {
                 Message::Close(_) => return Err(Error::Disconnected),

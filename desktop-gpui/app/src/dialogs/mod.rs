@@ -1,4 +1,5 @@
 mod field;
+pub(crate) mod field_line;
 mod guide;
 mod navigation;
 mod server_color;

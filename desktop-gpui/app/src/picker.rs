@@ -679,48 +679,10 @@ impl Workbench {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let field = &p.field;
-        let entity = cx.weak_entity();
-        let range = field.range();
-        let content = div()
-            .flex()
-            .items_center()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .justify_end()
-                    .child(field.visible(0..range.start)),
-            )
-            .child(
-                div()
-                    .bg(rgb(t.selection))
-                    .text_color(rgb(t.selection_foreground))
-                    .child(field.visible(range.clone())),
-            )
-            .child(
-                div()
-                    .text_color(rgb(t.accent))
-                    .child(self.marked.to_string()),
-            )
-            .child(
-                canvas(
-                    move |b, _, cx| {
-                        let _ = entity.update(cx, |v, _| v.caret = Some(b));
-                    },
-                    move |b, _, w, _| w.paint_quad(fill(b, rgb(t.focus))),
-                )
-                .w(px(1.))
-                .h(px(15.))
-                .flex_shrink_0(),
-            )
-            .child(field.visible(range.end..field.text.len()))
-            .when(field.value().is_empty() && self.marked.is_empty(), |d| {
-                d.child(div().text_color(rgb(t.dim)).child("搜索名称、主机或用户名"))
-            });
+        let mut line = self.field_line(field, true);
+        line.placeholder = "搜索名称、主机或用户名";
+        line.caret_color = t.focus;
+        let content = line.render(cx);
         let input = div()
             .id("connection-search")
             .role(Role::TextInput)
@@ -746,7 +708,19 @@ impl Workbench {
             .shadow(t.input_focus_shadow())
             .typo(Type::BODY_SM)
             .child(icon("search", size::ICON_XS, t.muted))
-            .child(content);
+            .cursor_text()
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, e, _, cx| {
+                    v.press_field(
+                        e,
+                        |v| Some(&mut v.popover.as_mut()?.picker.as_mut()?.field),
+                        cx,
+                    );
+                    cx.stop_propagation();
+                }),
+            );
         let main = card(pos.x, pos.y, width, height)
             .child(input)
             .child(self.picker_list(p, rows, false, cx));
