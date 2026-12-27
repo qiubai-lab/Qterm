@@ -10,6 +10,8 @@ pub struct Preferences {
     pub manual: bool,
     pub system: Option<Palette>,
     reduce_motion: bool,
+    #[cfg(target_os = "macos")]
+    native_appearance: Option<gpui::WindowAppearance>,
 }
 
 impl Preferences {
@@ -19,6 +21,8 @@ impl Preferences {
             manual,
             system,
             reduce_motion,
+            #[cfg(target_os = "macos")]
+            native_appearance: None,
         }
     }
 
@@ -34,6 +38,27 @@ impl Preferences {
 
     pub fn sync(self, cx: &mut Context<Workbench>) {
         cx.set_reduce_motion(self.reduce_motion || self.manual || self.system.is_some());
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn sync_window_appearance(
+        &mut self,
+        theme: qterm_core::domain::settings::AppTheme,
+        cx: &gpui::App,
+    ) {
+        use gpui::WindowAppearance;
+        use qterm_core::domain::settings::AppTheme;
+
+        // AppKit draws the top edge even with a transparent title bar. Pin its
+        // appearance to the active workspace, including when macOS changes modes.
+        let appearance = match theme {
+            AppTheme::Light => WindowAppearance::Light,
+            AppTheme::Dark | AppTheme::Cyberpunk => WindowAppearance::Dark,
+        };
+        if self.native_appearance != Some(appearance) {
+            cx.set_window_appearance(Some(appearance));
+            self.native_appearance = Some(appearance);
+        }
     }
 }
 

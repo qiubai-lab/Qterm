@@ -93,15 +93,12 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         closing::run(handle, this, cx).await;
         return;
     }
-    if mode == "layout_stability" {
-        layout_stability::run(handle, this, cx).await;
-        return;
-    }
     if mode == "ssh" {
         ssh::run(handle, this, cx).await;
         return;
     }
     let validation = match mode.as_str() {
+        "layout_stability" => Some(layout_stability::exercise(handle, &this, cx).await),
         "links" => Some(links::exercise(handle, &this, cx).await),
         "motion" => Some(motion::exercise(handle, &this, cx).await),
         "guide" => Some(guide::exercise(handle, &this, cx).await),

@@ -4,6 +4,7 @@
 use super::Workbench;
 use crate::dialogs::Dialog;
 use crate::popover::Popover;
+use anyhow::{Context, Result, ensure};
 use gpui::{AnyWindowHandle, AsyncApp, Bounds, Pixels, WeakEntity, point, px};
 use qterm_core::domain::settings::AppTheme;
 use std::time::Duration;
@@ -22,32 +23,32 @@ fn active_bounds(this: &WeakEntity<Workbench>, cx: &mut AsyncApp) -> Option<Boun
     .flatten()
 }
 
-pub(super) async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
+pub(super) async fn exercise(
+    handle: AnyWindowHandle,
+    this: &WeakEntity<Workbench>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     let mut baseline = None;
     for _ in 0..80 {
-        baseline = active_bounds(&this, cx);
+        baseline = active_bounds(this, cx);
         if baseline.is_some() {
             break;
         }
         settle(cx).await;
     }
-    let Some(expected) = baseline else {
-        eprintln!("layout_stability: active terminal pane never reported bounds");
-        cx.update(|cx| cx.quit());
-        return;
-    };
+    let expected = baseline.context("active terminal pane never reported bounds")?;
 
-    let mut failed: Option<String> = None;
     macro_rules! check_bounds {
         ($label:expr) => {
             settle(cx).await;
-            let current = active_bounds(&this, cx);
-            if current != Some(expected) {
-                failed = Some(format!(
-                    "layout shift during {}: expected {:?}, got {:?}",
-                    $label, expected, current
-                ));
-            }
+            let current = active_bounds(this, cx);
+            ensure!(
+                current == Some(expected),
+                "layout shift during {}: expected {:?}, got {:?}",
+                $label,
+                expected,
+                current
+            );
         };
     }
 
@@ -105,12 +106,17 @@ pub(super) async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx
             cx.notify();
         });
         check_bounds!(format!("theme-{theme:?}"));
+        #[cfg(target_os = "macos")]
+        {
+            let native = handle.update(cx, |_, window, _| window.appearance())?;
+            let expected = match theme {
+                AppTheme::Light => gpui::WindowAppearance::Light,
+                AppTheme::Dark | AppTheme::Cyberpunk => gpui::WindowAppearance::Dark,
+            };
+            ensure!(native == expected, "{theme:?} has {native:?} window chrome");
+        }
     }
 
-    if let Some(err) = failed {
-        eprintln!("layout_stability FAILED: {err}");
-        std::process::exit(1);
-    }
     println!("QTERM_LAYOUT_STABILITY_OK {:?}", expected);
-    cx.update(|cx| cx.quit());
+    Ok(())
 }
