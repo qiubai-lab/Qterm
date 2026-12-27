@@ -5,14 +5,22 @@ use serde_json::{Value, json};
 #[tokio::test]
 async fn settings_are_validated_and_survive_reopening_the_repository() {
     let (_dir, state, token) = fixture();
+    let old_appearance = state.config.data.join("device/appearance.json");
+    std::fs::create_dir_all(old_appearance.parent().unwrap()).unwrap();
+    std::fs::write(&old_appearance, b"ignored").unwrap();
+    assert_eq!(
+        call(
+            state.clone(),
+            &token,
+            "PUT",
+            "/api/v1/settings/appearance",
+            json!({"theme":"light"})
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
     for (path, input) in [
-        ("appearance", json!({"theme":"light","terminalFontSize":22})),
-        ("appearance", json!({"theme":"light","gitFontSize":17})),
-        (
-            "appearance",
-            json!({"theme":"light","fileBrowserFontSize":15}),
-        ),
-        ("appearance", json!({"theme":"cyberpunk"})),
         (
             "security",
             json!({"credentialAutoLockAfterSeconds":300,"terminalAutoLockAfterSeconds":600}),
@@ -22,50 +30,31 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
             json!({"historyFreeBashEnabled":false,"remoteShellIntegrationEnabled":false}),
         ),
     ] {
-        assert_eq!(
-            call(
-                state.clone(),
-                &token,
-                "PUT",
-                &format!("/api/v1/settings/{path}"),
-                input
-            )
-            .await
-            .0,
-            StatusCode::OK
-        );
+        let (status, snapshot) = call(
+            state.clone(),
+            &token,
+            "PUT",
+            &format!("/api/v1/settings/{path}"),
+            input.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(snapshot[path], input);
+        assert!(snapshot.get("appearance").is_none());
     }
     assert_eq!(
         call(
             state.clone(),
             &token,
             "PUT",
-            "/api/v1/settings/appearance",
-            json!({"theme":"invalid"})
+            "/api/v1/settings/security",
+            json!({"terminalAutoLockAfterSeconds":59})
         )
         .await
         .0,
         StatusCode::BAD_REQUEST
     );
-    for (field, size) in [
-        ("terminalFontSize", json!(9)),
-        ("terminalFontSize", json!(33)),
-        ("terminalFontSize", json!(12.5)),
-        ("terminalFontSize", json!("large")),
-        ("fileBrowserFontSize", json!(21)),
-        ("gitFontSize", json!(21)),
-    ] {
-        let (status, _) = call(
-            state.clone(),
-            &token,
-            "PUT",
-            "/api/v1/settings/appearance",
-            json!({"theme":"light",field:size}),
-        )
-        .await;
-        assert!(status.is_client_error());
-    }
-    let (_, snapshot) = call(
+    let (status, snapshot) = call(
         state.clone(),
         &token,
         "GET",
@@ -73,11 +62,16 @@ async fn settings_are_validated_and_survive_reopening_the_repository() {
         Value::Null,
     )
     .await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        snapshot["appearance"],
-        json!({"theme":"cyberpunk","terminalFontSize":22,"fileBrowserFontSize":15,"gitFontSize":17})
+        snapshot,
+        json!({
+            "security": {"credentialAutoLockAfterSeconds":300,"terminalAutoLockAfterSeconds":600},
+            "terminal": {"historyFreeBashEnabled":false,"remoteShellIntegrationEnabled":false},
+            "warning": null
+        })
     );
-    assert_eq!(snapshot["security"]["credentialAutoLockAfterSeconds"], 300);
+    assert_eq!(std::fs::read(old_appearance).unwrap(), b"ignored");
     let reloaded = crate::settings::ServerSettings::new(&state.config.data);
     assert_eq!(
         reloaded.security().terminal_auto_lock_after_seconds,

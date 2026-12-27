@@ -61,8 +61,10 @@ jobs:
           sudo apt-get install --no-install-recommends --yes openssh-server
           sudo mkdir -p /run/sshd
           python -m pip install websockets==13.1
-      - name: Verify acceptance client regressions
-        run: python scripts/test-server-fixtures.py
+      - name: Test local server setup and acceptance fixtures
+        run: |
+          python scripts/test-dev-server.py
+          python scripts/test-server-fixtures.py
       - name: Check API runtime dependencies
         run: python scripts/package-server.py --check-graphs
       - name: Check the headless Rust workspace

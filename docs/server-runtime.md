@@ -112,7 +112,9 @@ QTERM_DATA_DIR="$PWD/.server-data" \
 
 ## 本地开发与检查
 
-从仓库根运行 `make dev-server`，默认监听 `127.0.0.1:8080`。在另一终端运行 `make dev-gpui`，通过「服务环境」连接 `http://127.0.0.1:8080`。停止服务前保存工作，退出会丢失内存会话。检查入口如下。
+从仓库根运行 `mise run dev-server`，默认监听 `127.0.0.1:8080`。没有配置登录密码文件时，首次启动会提示设置密码并将哈希保存到 `.server-secrets/password`。已有密码文件也可以继续使用 `make dev-server`。启动选项见[开发指引](DEVELOPMENT.md#api-与共享-rust-库)。
+
+在另一终端运行 `mise run dev`，通过「服务环境」连接 `http://127.0.0.1:8080`。停止服务前保存工作，退出会丢失内存会话。检查入口如下。
 
 ```sh
 curl -fsS http://127.0.0.1:8080/healthz

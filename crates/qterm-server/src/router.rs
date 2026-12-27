@@ -83,7 +83,6 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/local/files/delete",post(crate::local_files::delete))
         .route("/settings",get(crate::settings::get))
         .route("/settings/security",axum::routing::put(crate::settings::security))
-        .route("/settings/appearance",axum::routing::put(crate::settings::appearance))
         .route("/settings/terminal",axum::routing::put(crate::settings::terminal))
         .route("/vault",get(vault::status))
         .route("/terminal-lock",get(crate::terminal_lock::status))

@@ -1,11 +1,13 @@
-use super::paint::{GridBox, Paint};
-use crate::design::{self, Header};
-use crate::ui::HoverTipExt;
+use super::{
+    GRID_PADDING_Y,
+    header::Heading,
+    paint::{GridBox, Paint},
+};
 use crate::{
-    theme::mono,
-    ui::{icon, tool, transition},
+    design,
+    ui::{HoverTipExt, icon, tool, transition},
     workbench::Workbench,
-    workspace::model::Action,
+    workspace::{model::Action, stage::Cascade},
 };
 use gpui::{prelude::*, *};
 use qterm_runtime::{Challenge, Phase, Session};
@@ -16,6 +18,7 @@ impl Workbench {
         &mut self,
         id: &str,
         profile: &Option<String>,
+        wave: Option<Cascade>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -26,8 +29,7 @@ impl Workbench {
             && self.dialogs.is_empty()
             && self.popover.is_none()
             && !self.tab_ui.editing();
-        let label = self.env.label(profile);
-        let accessible = label.clone();
+        let mut directory = None;
         let mut frame = None;
         let mut search = None;
         let mut results = (0, 0);
@@ -49,6 +51,7 @@ impl Workbench {
                 }
                 let status = session.status();
                 results = status.search;
+                directory = status.cwd;
                 phase = status.phase;
             }
             if let Some(error) = &p.error {
@@ -57,252 +60,89 @@ impl Workbench {
             frame = p.frame.clone();
             search = p.search.as_ref().map(|f| (f.value().to_owned(), f.range()));
         }
-        let width = self
-            .env
-            .panes
-            .get(id)
-            .and_then(|p| p.grid)
-            .map_or(320., |g| f32::from(g.bounds.size.width));
-        let width = width + 2. * design::TERMINAL_PADDING;
-        let layout = Header::new(width);
+        let heading = Heading::new(
+            &self.env,
+            id,
+            profile,
+            active,
+            &phase,
+            directory.is_some(),
+            t,
+        );
+        let accessible = heading.label.clone();
+        let width = heading.width;
+        let layout = &heading.layout;
         let actions = self.header_actions(id, layout.compact, search.is_some(), cx);
-        let status_dot = match &phase {
-            Phase::Ready => 0x59d8bd,
-            Phase::Connecting(_) | Phase::Verify(_) => 0xe7b65e,
-            Phase::Failed(_) => t.danger,
-            Phase::Closed => t.dim,
-        };
-        let endpoint_meta = match profile {
-            Some(pid) => self
-                .env
-                .profiles
-                .iter()
-                .find(|p| p.id().as_str() == pid)
-                .map(|p| format!("{}@{}:{}", p.username(), p.host(), p.port()))
-                .unwrap_or_else(|| "SSH".to_owned()),
-            None if self.env.remote.is_some() => "服务器".to_owned(),
-            None => "本机".to_owned(),
-        };
-        let remote_connected = profile.is_some() && phase == Phase::Ready;
-        let directory = self
-            .env
-            .panes
-            .get(id)
-            .and_then(|p| p.session.as_ref())
-            .and_then(|s| s.status().cwd);
         let osc_enabled = self.env.settings.terminal.remote_shell_integration_enabled;
         let notifications_enabled = self.notifications.preferences.enabled;
-        let history_free = self.env.settings.terminal.history_free_bash_enabled;
-        let trigger_color = if active { t.selection_marker } else { t.text };
-        let endpoint_color = if active && remote_connected {
-            t.block_active_endpoint_text
-        } else {
-            t.dim
-        };
         let block = id.to_owned();
-        let header = div()
+        let connection = heading
+            .connection(t)
+            .id(SharedString::from(format!("{id}-target")))
+            .role(Role::Button)
+            .aria_label("选择终端连接")
+            .children(self.guide_anchor("connection", active))
+            .cursor_pointer()
+            .hover(move |s| s.bg(rgb(t.selection_surface)))
+            .on_click(cx.listener(move |v, _, _, cx| {
+                v.change(Action::Focus(block.clone()), cx);
+                v.connections(cx)
+            }));
+        let metadata = heading
+            .metadata()
+            .when_some(heading.endpoint(t), |row, endpoint| {
+                let Some(pid) = profile.clone() else {
+                    return row.child(endpoint);
+                };
+                let info_block = id.to_owned();
+                row.child(
+                    endpoint
+                        .id(SharedString::from(format!("{id}-endpoint")))
+                        .role(Role::Button)
+                        .aria_label("查看主机概要")
+                        .hover_tip("查看主机概要并复制地址", t)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                        .on_click(cx.listener(move |v, e: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            v.open_host_info(
+                                info_block.clone(),
+                                pid.clone(),
+                                e.position(),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            })
+            .when_some(heading.protocol(t), |row, tag| {
+                row.child(
+                    tag.id(SharedString::from(format!("osc-{id}")))
+                        .hover_tip_view(move |_, cx| {
+                            cx.new(|_| super::protocol::ProtocolTooltip {
+                                osc7_enabled: osc_enabled,
+                                directory: directory.clone(),
+                                notifications_enabled,
+                                theme: t,
+                            })
+                            .into()
+                        })
+                        .hover(move |s| {
+                            s.bg(rgb(t.selection_surface))
+                                .border_color(rgb(t.osc_tag_border(true)))
+                                .text_color(rgb(t.osc_tag_text(true)))
+                        }),
+                )
+            })
+            .children(heading.history(t));
+        let header = heading
+            .bar(t)
             .id(SharedString::from(format!("drag-{id}")))
-            .on_drag(self.drag(id, &label, false), |item, _, _, cx| {
+            .on_drag(self.drag(id, &heading.label, false), |item, _, _, cx| {
                 cx.new(|_| item.clone())
             })
-            .h(px(design::HEADER_HEIGHT))
-            .pl(px(8.))
-            .pr(px(5.))
-            .bg(t.block_header_background(active))
-            .border_b_1()
-            .border_color(rgb(if active {
-                t.block_header_active_border
-            } else {
-                t.subtle
-            }))
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .gap(px(5.))
-            .child(
-                div()
-                    .size(px(6.))
-                    .rounded_full()
-                    .flex_shrink_0()
-                    .bg(rgb(status_dot)),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("{id}-target")))
-                    .role(Role::Button)
-                    .aria_label("选择终端连接")
-                    .children(self.guide_anchor("connection", active))
-                    .flex()
-                    .items_center()
-                    .gap(px(design::space::XS))
-                    .h(px(design::size::CONTROL_XS + 2.))
-                    .px(px(design::space::XS))
-                    .rounded(px(design::radius::SM))
-                    .cursor_pointer()
-                    .min_w_0()
-                    .max_w(px(if layout.compact {
-                        (width - 90.).clamp(52., 190.)
-                    } else {
-                        (width - 235.).clamp(53., 190.)
-                    }))
-                    .overflow_hidden()
-                    .hover(move |s| s.bg(rgb(t.selection_surface)))
-                    .child(icon(
-                        if profile.is_some() {
-                            "connect"
-                        } else {
-                            "terminal"
-                        },
-                        design::size::ICON_XS,
-                        trigger_color,
-                    ))
-                    .child(
-                        div()
-                            .text_size(px(design::Type::BODY_SM.size))
-                            .line_height(px(design::Type::BODY_SM.line))
-                            .min_w_0()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate()
-                            .text_color(rgb(trigger_color))
-                            .child(label),
-                    )
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.change(Action::Focus(block.clone()), cx);
-                        v.connections(cx)
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(design::space::XS))
-                    .min_w_0()
-                    .flex_1()
-                    .overflow_hidden()
-                    .when(width >= 260., |row| {
-                        if let Some(pid) = profile.clone() {
-                            let info_block = id.to_owned();
-                            row.child(
-                                div()
-                                    .id(SharedString::from(format!("{id}-endpoint")))
-                                    .role(Role::Button)
-                                    .aria_label("查看主机概要")
-                                    .hover_tip("查看主机概要并复制地址", t)
-                                    .h(px(20.))
-                                    .px(px(5.))
-                                    .rounded(px(design::radius::SM))
-                                    .border_1()
-                                    .border_color(if active && remote_connected {
-                                        rgb(t.subtle).into()
-                                    } else {
-                                        transparent_black()
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .max_w(px(178.))
-                                    .min_w_0()
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .font_family(mono())
-                                            .font_features(crate::theme::tabular_figures())
-                                            .text_size(px(design::Type::CAPTION.size))
-                                            .line_height(px(design::Type::CAPTION.line))
-                                            .text_color(rgb(endpoint_color))
-                                            .child(endpoint_meta),
-                                    )
-                                    .on_click(cx.listener(move |v, e: &ClickEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        v.open_host_info(
-                                            info_block.clone(),
-                                            pid.clone(),
-                                            e.position(),
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                        } else {
-                            row.child(
-                                div()
-                                    .max_w(px(170.))
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(mono())
-                                    .font_features(crate::theme::tabular_figures())
-                                    .text_size(px(design::Type::CAPTION.size))
-                                    .line_height(px(design::Type::CAPTION.line))
-                                    .text_color(rgb(endpoint_color))
-                                    .child(endpoint_meta),
-                            )
-                        }
-                    })
-                    .when(layout.show_protocol && phase == Phase::Ready, |row| {
-                        let ready = !osc_enabled || directory.is_some();
-                        let tag_border = if ready {
-                            t.osc_tag_border(active)
-                        } else {
-                            t.border
-                        };
-                        let tag_text = if ready { t.osc_tag_text(active) } else { t.dim };
-                        let cwd_for_tip = directory.clone();
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .id(SharedString::from(format!("osc-{id}")))
-                                .hover_tip_view(move |_, cx| {
-                                    cx.new(|_| super::protocol::ProtocolTooltip {
-                                        osc7_enabled: osc_enabled,
-                                        directory: cwd_for_tip.clone(),
-                                        notifications_enabled,
-                                        theme: t,
-                                    })
-                                    .into()
-                                })
-                                .h(px(14.))
-                                .px(px(design::space::XS))
-                                .rounded(px(design::radius::XS))
-                                .border_1()
-                                .border_color(rgb(tag_border))
-                                .when(ready && active, |d| d.bg(rgb(t.selection_surface)))
-                                .hover(move |s| {
-                                    s.bg(rgb(t.selection_surface))
-                                        .border_color(rgb(t.osc_tag_border(true)))
-                                        .text_color(rgb(t.osc_tag_text(true)))
-                                })
-                                .flex()
-                                .items_center()
-                                .font_family(mono())
-                                .text_size(px(design::Type::MICRO.size))
-                                .line_height(px(design::Type::MICRO.line))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(tag_text))
-                                .child("OSC"),
-                        )
-                    })
-                    .when(history_free && width >= 470., |row| {
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .h(px(14.))
-                                .px(px(design::space::XS))
-                                .rounded(px(design::radius::XS))
-                                .border_1()
-                                .border_color(rgb(t.border))
-                                .flex()
-                                .items_center()
-                                .font_family(mono())
-                                .text_size(px(design::Type::MICRO.size))
-                                .line_height(px(design::Type::MICRO.line))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(t.warning))
-                                .child("NOHIST"),
-                        )
-                    }),
-            )
+            .child(connection)
+            .child(metadata)
             .child(actions.children(self.guide_anchor("actions", active)));
 
         let view = cx.weak_entity();
@@ -339,15 +179,29 @@ impl Workbench {
         let measuring = self.smoke && active;
         let interactive =
             self.dialogs.is_empty() && self.popover.is_none() && self.selection.is_none();
+        let measure = move |grid: GridBox, cx: &mut App| {
+            let _ = view.update(cx, |v, cx| {
+                if terminal_focus && let Some((p, _)) = cursor {
+                    v.caret = Some(grid.cell(p, 1));
+                }
+                v.measured(&block, grid, cx);
+            });
+        };
+        // During a rise only the viewport moves. Keep the PTY and IME at the
+        // final grid bounds while painting the same header, glyphs and cursor
+        // as a settled terminal. No snapshot-to-live swap on the last frame.
+        let depth = wave.map(Cascade::incoming);
+        let (on_grid, on_pane) = if depth.is_some() {
+            (None, Some(measure))
+        } else {
+            (Some(measure), None)
+        };
         let grid = canvas(
             move |bounds, window, cx| {
                 let grid = GridBox::new(bounds, font_size, cx);
-                let _ = view.update(cx, |v, cx| {
-                    if terminal_focus && let Some((p, _)) = cursor {
-                        v.caret = Some(grid.cell(p, 1));
-                    }
-                    v.measured(&block, grid, cx);
-                });
+                if let Some(measure) = on_grid {
+                    measure(grid, cx);
+                }
                 let hitbox =
                     interactive.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal));
                 (grid, hitbox)
@@ -387,7 +241,7 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .py(px(5.))
+            .py(px(GRID_PADDING_Y))
             .px(px(design::TERMINAL_PADDING))
             .cursor_text()
             .child(grid)
@@ -590,12 +444,30 @@ impl Workbench {
         if let Some((phase, motion)) = status {
             body = body.child(self.phase_view(id, phase, motion, cx));
         }
-        panel
-            .child(body)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |v, _, _, cx| v.change(Action::Focus(block.clone()), cx)),
+        let panel = panel.child(body).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |v, _, _, cx| v.change(Action::Focus(block.clone()), cx)),
+        );
+        let (Some(depth), Some(measure)) = (depth, on_pane) else {
+            return panel.into_any_element();
+        };
+        let horizontal = px(1. + design::TERMINAL_PADDING);
+        let vertical = px(1. + GRID_PADDING_Y);
+        div()
+            .relative()
+            .size_full()
+            .child(
+                canvas(
+                    move |bounds, _, cx| measure(GridBox::new(bounds, font_size, cx), cx),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .left(horizontal)
+                .right(horizontal)
+                .top(vertical + px(design::HEADER_HEIGHT))
+                .bottom(vertical),
             )
+            .child(depth.overlay(panel))
             .into_any_element()
     }
 

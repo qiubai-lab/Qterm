@@ -139,8 +139,8 @@ impl Workbench {
                 profile_id,
                 ..
             } => {
-                let body = self.terminal_view(block_id, profile_id, window, cx);
-                self.drop_panel(block_id, body, cx)
+                let body = self.terminal_view(block_id, profile_id, wave, window, cx);
+                return self.drop_panel(block_id, body, cx);
             }
             Node::Web { block_id, .. } => {
                 let id = block_id.clone();
@@ -170,7 +170,7 @@ impl Workbench {
             }
         };
         match wave {
-            Some(wave) => wave.arrive(body, node, &self.env, t),
+            Some(wave) => wave.arrive_tool(body, node, &self.env, t),
             None => body,
         }
     }

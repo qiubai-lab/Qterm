@@ -106,7 +106,7 @@ pub(super) async fn workspace_switch(
     })?;
     wait(cx, 300).await;
     let grid = |cx: &mut AsyncApp| {
-        view.update(cx, |v, _| v.env.pane()?.grid.map(|g| g.bounds))?
+        view.update(cx, |v, _| v.env.pane()?.grid)?
             .context("missing live grid")
     };
     let single = grid(cx)?;
@@ -119,13 +119,16 @@ pub(super) async fn workspace_switch(
     wait(cx, 750).await;
     let second = view.update(cx, |v, _| v.env.doc.active_workspace_id.clone())?;
     let split = grid(cx)?;
-    ensure!(first != second && single.size != split.size);
+    ensure!(first != second && single.size() != split.size());
     for (id, baseline) in [(first.clone(), single), (second, split)] {
         view.update(cx, |v, cx| v.change(Action::Switch(id), cx))?;
-        wait(cx, 90).await;
-        let bounds = grid(cx)?;
-        ensure!(bounds == baseline, "depth animation moved the live grid");
-        wait(cx, 750).await;
+        // Sample the fade, the viewport expansion and the handoff to steady
+        // rendering. Neither the cell metrics nor the PTY bounds may change.
+        for _ in 0..15 {
+            wait(cx, 32).await;
+            ensure!(grid(cx)? == baseline, "depth animation moved the live grid");
+        }
+        wait(cx, 360).await;
         ensure!(!view.update(cx, |v, _| v.stage_motion.is_animating())?);
         ensure!(grid(cx)? == baseline);
     }

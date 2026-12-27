@@ -94,6 +94,29 @@ impl Command {
     }
 }
 
+fn commands(compact: bool) -> impl Iterator<Item = Command> {
+    let options: &[Command] = if compact { &[More] } else { &SECONDARY };
+    options.iter().copied().chain([Close])
+}
+
+fn action_bar() -> Div {
+    div().flex().flex_shrink_0().items_center().gap(px(1.))
+}
+
+fn action_button(name: &'static str, color: u32) -> Div {
+    div()
+        .size(px(23.))
+        .rounded(px(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon(name, 13., color))
+}
+
+pub(super) fn snapshot_actions(compact: bool, t: crate::theme::Theme) -> Div {
+    action_bar().children(commands(compact).map(|cmd| action_button(cmd.meta().0, t.icon)))
+}
+
 impl Workbench {
     pub(super) fn header_actions(
         &self,
@@ -103,9 +126,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let mut bar = div().flex().flex_shrink_0().items_center().gap(px(1.));
-        let options: &[Command] = if compact { &[More] } else { &SECONDARY };
-        for cmd in options.iter().copied().chain([Close]) {
+        let mut bar = action_bar();
+        for cmd in commands(compact) {
             let (name, label) = cmd.meta();
             let disabled = cmd.disabled(self, id);
             let selected = searching && cmd == Search;
@@ -122,29 +144,20 @@ impl Workbench {
                 hint = format!("{label} · {cwd}");
             }
             let block = id.to_owned();
+            let color = if disabled.is_some() {
+                t.text_disabled
+            } else if selected {
+                t.accent
+            } else {
+                t.icon
+            };
             bar = bar.child(
-                div()
+                action_button(name, color)
                     .id(SharedString::from(format!("{block}-{name}")))
                     .role(Role::Button)
                     .aria_label(label)
                     .hover_tip(hint, t)
-                    .size(px(23.))
-                    .rounded(px(5.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(selected, |d| d.bg(rgb(t.accent_bg)))
-                    .child(icon(
-                        name,
-                        13.,
-                        if disabled.is_some() {
-                            t.text_disabled
-                        } else if selected {
-                            t.accent
-                        } else {
-                            t.icon
-                        },
-                    ))
+                    .when(selected, |d| d.bg(rgb(t.selection_surface)))
                     .when(disabled.is_none(), |d| {
                         d.cursor_pointer()
                             .hover(move |s| {

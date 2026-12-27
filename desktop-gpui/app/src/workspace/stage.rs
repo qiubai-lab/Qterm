@@ -2,16 +2,19 @@
 mod effect;
 use crate::{
     design,
-    terminal::paint::{GridBox, Paint},
-    theme::{Theme, mono},
+    terminal::{
+        header::Heading,
+        paint::{GridBox, Paint},
+    },
+    theme::Theme,
     ui::icon,
     workbench::{Environment, Workbench},
     workspace::model,
 };
 pub(crate) use effect::{Cascade, SwitchEffect};
 use gpui::{
-    AnyElement, Div, FontWeight, IntoElement, ParentElement, SpringConfig, SpringState, Styled,
-    canvas, div, prelude::*, px, relative, rgb,
+    AnyElement, Div, IntoElement, ParentElement, SpringConfig, SpringState, Styled, canvas, div,
+    prelude::*, px, relative, rgb,
 };
 use qterm_core::domain::workspace::{LayoutNode, SplitDirection};
 use qterm_runtime::Phase;
@@ -38,12 +41,7 @@ enum SnapshotNode {
         second: Box<SnapshotNode>,
     },
     Terminal {
-        title: String,
-        endpoint: String,
-        status_dot: u32,
-        is_ssh: bool,
-        osc_badge: bool,
-        active: bool,
+        heading: Heading,
         frame: Option<Arc<Frame>>,
     },
     Panel {
@@ -272,39 +270,22 @@ fn snapshot_node(
             ..
         } => {
             let pane = env.panes.get(block_id);
-            let phase = pane
-                .and_then(|p| {
-                    if let Some(error) = &p.error {
-                        Some(Phase::Failed(error.clone()))
-                    } else {
-                        p.session.as_ref().map(|s| s.status().phase)
-                    }
-                })
-                .unwrap_or(Phase::Closed);
-            let status_dot = match &phase {
-                Phase::Ready => 0x59d8bd,
-                Phase::Connecting(_) | Phase::Verify(_) => 0xe7b65e,
-                Phase::Failed(_) => t.danger,
-                Phase::Closed => t.dim,
-            };
-            let endpoint = match profile_id {
-                Some(pid) => env
-                    .profiles
-                    .iter()
-                    .find(|p| p.id().as_str() == pid)
-                    .map(|p| format!("{}@{}:{}", p.username(), p.host(), p.port()))
-                    .unwrap_or_else(|| "SSH".to_owned()),
-                None if env.remote.is_some() => "服务器".to_owned(),
-                None => "本机".to_owned(),
+            let status = pane.and_then(|p| p.session.as_ref()).map(|s| s.status());
+            let phase = if let Some(error) = pane.and_then(|p| p.error.as_ref()) {
+                &Phase::Failed(error.clone())
+            } else {
+                status.as_ref().map_or(&Phase::Closed, |s| &s.phase)
             };
             SnapshotNode::Terminal {
-                title: env.label(profile_id),
-                endpoint,
-                status_dot,
-                is_ssh: profile_id.is_some(),
-                osc_badge: env.settings.terminal.remote_shell_integration_enabled
-                    && phase == Phase::Ready,
-                active: block_id == active_block_id,
+                heading: Heading::new(
+                    env,
+                    block_id,
+                    profile_id,
+                    block_id == active_block_id,
+                    phase,
+                    status.as_ref().is_some_and(|s| s.cwd.is_some()),
+                    t,
+                ),
                 frame: pane.and_then(|p| p.frame.clone()),
             }
         }
@@ -326,7 +307,7 @@ fn snapshot_node(
 }
 
 impl Cascade {
-    pub fn arrive(
+    pub fn arrive_tool(
         self,
         body: AnyElement,
         node: &LayoutNode,
@@ -334,19 +315,14 @@ impl Cascade {
         t: Theme,
     ) -> AnyElement {
         let mut depth = self.incoming();
-        if depth.scale >= 0.999 {
+        if depth.scale >= 0.999 && depth.opacity >= 0.995 {
             return body;
         }
-        // Keep the actual terminal, caret, scroll state and hit testing at the
-        // destination size. Only the presentation copy travels in depth.
         // Tool snapshots only contain a header. Bring their actual content
         // into view during the rise to avoid a blank panel followed by a cut.
-        let live = if matches!(node, LayoutNode::Terminal { .. }) {
-            0.
-        } else {
-            ((depth.scale - 0.90) / 0.09).clamp(0., 1.)
-        };
-        depth.opacity *= 1. - live;
+        let reveal = depth.tool_reveal();
+        let live = depth.opacity * reveal;
+        depth.opacity *= 1. - reveal;
         let mut layer = div()
             .relative()
             .size_full()
@@ -360,6 +336,7 @@ impl Cascade {
                 t,
                 env.settings.appearance.terminal_font_size.pixels(),
                 depth.scale,
+                1.,
             );
             layer = layer.child(depth.overlay(content));
         }
@@ -413,106 +390,43 @@ fn render_snapshot(
         }
         _ => {
             let Some(wave) = wave else {
-                return render_block(node, t, font_size, 1.);
+                return render_block(node, t, font_size, 1., 1.);
             };
             let depth = wave.outgoing();
             let mut layer = div().relative().size_full();
             if depth.opacity > 0.01 {
-                layer = layer.child(depth.overlay(render_block(node, t, font_size, depth.scale)));
+                layer = layer.child(depth.overlay(render_block(
+                    node,
+                    t,
+                    font_size,
+                    depth.scale,
+                    wave.outgoing_content_opacity(),
+                )));
             }
             layer.into_any_element()
         }
     }
 }
 
-fn render_block(node: &SnapshotNode, t: Theme, font_size: u8, scale: f32) -> AnyElement {
+fn render_block(
+    node: &SnapshotNode,
+    t: Theme,
+    font_size: u8,
+    scale: f32,
+    content_opacity: f32,
+) -> AnyElement {
     let scaled = |value: f32| px(value * scale);
     // Keep the glyph atlas bounded across switches with different frame times.
     // Cell spacing still follows the exact scale to preserve column alignment.
     let glyph_size = move |value: f32| px((value * scale * 2.).round() * 0.5);
     match node {
         SnapshotNode::Split { .. } => unreachable!("only leaves paint a block"),
-        SnapshotNode::Terminal {
-            title,
-            endpoint,
-            status_dot,
-            is_ssh,
-            osc_badge,
-            active,
-            frame,
-        } => {
-            let active = *active;
-            let trigger_color = if active { t.selection_marker } else { t.text };
+        SnapshotNode::Terminal { heading, frame } => {
+            let active = heading.active;
             let frame = frame.clone();
-            let header = div()
-                .h(scaled(design::HEADER_HEIGHT))
-                .pl(scaled(8.))
-                .pr(scaled(5.))
-                .bg(t.block_header_background(active))
-                .border_b_1()
-                .border_color(rgb(if active {
-                    t.block_header_active_border
-                } else {
-                    t.subtle
-                }))
-                .flex()
-                .items_center()
-                .flex_shrink_0()
-                .gap(scaled(5.))
-                .child(
-                    div()
-                        .size(scaled(6.))
-                        .rounded_full()
-                        .flex_shrink_0()
-                        .bg(rgb(*status_dot)),
-                )
-                .child(icon(
-                    if *is_ssh { "connect" } else { "terminal" },
-                    design::size::ICON_XS * scale,
-                    trigger_color,
-                ))
-                .child(
-                    div()
-                        .text_size(glyph_size(design::Type::BODY_SM.size))
-                        .line_height(scaled(design::Type::BODY_SM.line))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .truncate()
-                        .text_color(rgb(trigger_color))
-                        .child(title.clone()),
-                )
-                .child(
-                    div()
-                        .font_family(mono())
-                        .text_size(glyph_size(design::Type::CAPTION.size))
-                        .line_height(scaled(design::Type::CAPTION.line))
-                        .truncate()
-                        .text_color(rgb(t.dim))
-                        .child(endpoint.clone()),
-                )
-                .when(*osc_badge, |row| {
-                    row.child(
-                        div()
-                            .px(scaled(4.))
-                            .py(scaled(1.))
-                            .rounded(scaled(3.))
-                            .border_1()
-                            .border_color(rgb(t.osc_tag_border(active)))
-                            .text_size(glyph_size(design::Type::MICRO.size))
-                            .line_height(scaled(10.))
-                            .font_family(mono())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.osc_tag_text(active)))
-                            .child("OSC"),
-                    )
-                });
+            let header = heading.snapshot(t);
             let grid = canvas(
-                move |bounds, _, cx| {
-                    let mut grid = GridBox::new(bounds, font_size, cx);
-                    grid.advance *= scale;
-                    grid.height *= scale;
-                    grid.font_size = glyph_size(f32::from(font_size));
-                    grid
-                },
+                move |bounds, _, cx| GridBox::new(bounds, font_size, cx),
                 move |_, grid, window, cx| {
                     if let Some(frame) = &frame {
                         Paint {
@@ -544,15 +458,16 @@ fn render_block(node: &SnapshotNode, t: Theme, font_size: u8, scale: f32) -> Any
                     t.block_border
                 }))
                 .bg(rgb(t.canvas))
-                .child(header)
+                .child(header.opacity(content_opacity))
                 .child(
                     div()
                         .flex_1()
                         .min_h_0()
                         .overflow_hidden()
-                        .py(scaled(5.))
-                        .px(scaled(design::TERMINAL_PADDING))
-                        .child(grid),
+                        .py(px(crate::terminal::GRID_PADDING_Y))
+                        .px(px(design::TERMINAL_PADDING))
+                        .opacity(content_opacity)
+                        .when(content_opacity > 0., |d| d.child(grid)),
                 )
                 .into_any_element()
         }
@@ -578,6 +493,7 @@ fn render_block(node: &SnapshotNode, t: Theme, font_size: u8, scale: f32) -> Any
             .child(
                 div()
                     .h(scaled(design::HEADER_HEIGHT))
+                    .opacity(content_opacity)
                     .px(scaled(10.))
                     .bg(t.block_header_background(*active))
                     .border_b_1()

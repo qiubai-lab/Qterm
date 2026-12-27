@@ -5,7 +5,7 @@
 | 目标 | 目录和工具链 | 本地入口 |
 | --- | --- | --- |
 | GPUI 原生桌面 | `desktop-gpui/`，Rust 1.100.1 | `make dev` 或 `mise run dev` |
-| API 与共享 Rust 库 | `crates/`，Rust 1.97.1 | `make dev-server` |
+| API 与共享 Rust 库 | `crates/`，Rust 1.97.1 | `mise run dev-server` 或 `make dev-server` |
 | 官网与模拟演示 | `site/`、`src/`，Node.js 22 或 24，pnpm 11.0.8 | `pnpm dev` 或 `pnpm dev:demo` |
 
 根目录的 Makefile 需要 POSIX shell。下文中的 Make 和 Python 命令均从仓库根目录运行。直接执行 Cargo 时请先进入对应工作区，包括 Windows PowerShell，以便 rustup 按各自的 `rust-toolchain.toml` 选择版本。若外部环境设置了 `RUSTUP_TOOLCHAIN`，先用 `rustup show active-toolchain` 和 `rustc -V` 核对版本。
@@ -96,7 +96,11 @@ cargo test --locked -p qterm-runtime --test accounts --test files --test git --t
 
 `qterm-core` 的业务规则放在 `domain/`，用例放在 `application/`，接口放在 `ports/`，SSH 与持久化实现放在 `infrastructure/`。`qterm-protocol` 提供共享数据类型，`qterm-terminal` 提供终端引擎，`qterm-client` 直连 API，`qterm-server` 提供 HTTP 和 WebSocket 服务。
 
-启动前按[服务配置](server-runtime.md)准备登录密码文件，或使用 `make server-password` 生成密码哈希。`make dev-server` 默认监听 `127.0.0.1:8080`。用 `/healthz` 验证状态，根路径返回 404。服务不托管官网或演示。
+在仓库根目录运行 `mise run dev-server`（需要 Python 3）。首次启动时，若未配置密码文件，按提示输入并确认服务登录密码（12–1024 个 UTF-8 字节）。脚本调用服务端的 `hash-password`，只将 Argon2id 哈希保存到 `.server-secrets/password`，下次启动自动复用。数据默认保存在 `.server-data/`。这两个目录均已被 Git 忽略。
+
+在另一终端运行 `mise run dev`，从「服务环境」连接 `http://127.0.0.1:8080`。可访问 `/healthz` 检查状态。服务只提供 API，根路径返回 404。保存工作后按 Ctrl+C 停止服务。
+
+自定义监听地址时同时设置 `QTERM_LISTEN` 和 `QTERM_PUBLIC_ORIGIN`，用 `QTERM_DATA_DIR` 指定数据目录。非交互式启动请提前准备默认密码文件，或设置 `QTERM_PASSWORD_FILE` 和 `QTERM_PASSWORD_HASH_FILE` 其中之一。相对路径从仓库根目录解析。原有 `make dev-server` 仍会读取已准备好的密码文件。详见[服务配置](server-runtime.md#本地开发与检查)。
 
 ## 站点与浏览器演示
 

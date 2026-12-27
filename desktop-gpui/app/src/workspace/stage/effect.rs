@@ -1,5 +1,6 @@
-use crate::design::motion;
-use gpui::{AnyElement, Div, ParentElement, SpringAnimation, Styled, div, px, relative};
+use gpui::{
+    AnyElement, Div, IntoElement, ParentElement, SpringAnimation, Styled, canvas, div, px, relative,
+};
 use std::{
     fs,
     io::{self, Read},
@@ -92,17 +93,17 @@ pub(crate) struct Depth {
 
 impl Cascade {
     pub const DURATION_MS: u64 = 480;
-    const SINK_END: f32 = 0.42;
-    const RISE_START: f32 = 0.20;
     const STAGGER: f32 = 0.28;
-    const DEPTH: f32 = 0.34;
+    const PANE_DURATION: f32 = 1. - Self::STAGGER;
+    const FADE: f32 = Self::PANE_DURATION * 0.8;
+    const DEPTH: f32 = 0.06;
 
     pub fn new(progress: f32, has_snapshot: bool) -> Self {
-        // Closing the active tab can remove the outgoing layout before render.
+        // With no previous pane, skip the delay before the first fade-in.
         let start = if has_snapshot {
             0.
         } else {
-            Self::RISE_START + 0.075
+            Self::PANE_DURATION - Self::FADE
         };
         Self {
             time: start + (1. - start) * progress,
@@ -130,24 +131,44 @@ impl Cascade {
     }
 
     pub(super) fn has_outgoing(self) -> bool {
-        self.time < Self::SINK_END + self.stagger
+        self.time < Self::FADE + self.stagger
     }
 
     pub fn outgoing(self) -> Depth {
-        let p = (self.time / Self::SINK_END).clamp(0., 1.);
-        Depth {
-            scale: 1. - Self::DEPTH * p * p,
-            opacity: 1. - smoothstep((p - 0.2) / 0.8),
-        }
+        Self::recede(self.time)
+    }
+
+    // Retire text before the pane outline. Differently sized splits can
+    // otherwise put two sets of glyphs on top of one another at the turn.
+    pub(super) fn outgoing_content_opacity(self) -> f32 {
+        1. - smoothstep(self.time / (Self::PANE_DURATION * 0.5))
     }
 
     pub fn incoming(self) -> Depth {
-        let p = ((self.time - Self::RISE_START) / (1. - Self::RISE_START - Self::STAGGER))
-            .clamp(0., 1.);
+        Self::recede(Self::PANE_DURATION - self.time)
+    }
+
+    // Read this path backwards for the new pane. Both layers meet at the
+    // same depth halfway through, with the fades extending past the turn.
+    fn recede(time: f32) -> Depth {
         Depth {
-            scale: 1. - Self::DEPTH * (1. - motion::ease_out_cubic(p)),
-            opacity: smoothstep(p / 0.48),
+            scale: 1. - Self::DEPTH * travel(time / (Self::PANE_DURATION * 0.5)),
+            opacity: 1. - smoothstep(time / Self::FADE),
         }
+    }
+}
+
+// Integrate a trapezoidal velocity profile: linear ramps around a steady glide.
+fn travel(t: f32) -> f32 {
+    const RAMP: f32 = 0.2;
+    let t = t.clamp(0., 1.);
+    let ramp = |x: f32| x * x / (2. * RAMP * (1. - RAMP));
+    if t < RAMP {
+        ramp(t)
+    } else if t > 1. - RAMP {
+        1. - ramp(1. - t)
+    } else {
+        (t - RAMP * 0.5) / (1. - RAMP)
     }
 }
 
@@ -157,10 +178,17 @@ fn smoothstep(t: f32) -> f32 {
 }
 
 impl Depth {
-    /// Only the read-only visual copy changes size, centered within its own
-    /// pane. The live view underneath always keeps its actual input geometry.
-    pub fn overlay(self, content: impl gpui::IntoElement) -> Div {
+    // Blend tool contents by fade progress, independent of zoom distance.
+    pub(super) fn tool_reveal(self) -> f32 {
+        smoothstep((self.opacity - 0.3) / 0.65)
+    }
+
+    /// Center the presentation layer without changing its pane's allocation.
+    pub fn overlay(self, content: impl IntoElement) -> Div {
         let inset = relative((1. - self.scale) * 0.5);
+        // Resolve centered labels and half-pixel baselines relative to the
+        // pane, not its changing fractional offset in the parent split.
+        let mut pane = content.into_any_element();
         div()
             .absolute()
             .left(inset)
@@ -168,7 +196,17 @@ impl Depth {
             .w(relative(self.scale))
             .h(relative(self.scale))
             .opacity(self.opacity)
-            .child(content)
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let bounds = window.pixel_snap_bounds(bounds);
+                        pane.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                        pane
+                    },
+                    |_, mut pane, window, cx| pane.paint(window, cx),
+                )
+                .size_full(),
+            )
     }
 }
 
@@ -186,13 +224,45 @@ mod tests {
             let frame = Cascade::new(tick as f32 / 100., true);
             assert!(frame.outgoing().scale <= previous.outgoing().scale);
             assert!(frame.incoming().scale >= previous.incoming().scale);
-            assert!(frame.outgoing().opacity + frame.incoming().opacity > 0.4);
+            assert!(frame.outgoing().opacity <= previous.outgoing().opacity);
+            assert!(frame.incoming().opacity >= previous.incoming().opacity);
+            assert!(frame.outgoing().opacity + frame.incoming().opacity > 0.6);
+            assert!(frame.outgoing().scale >= 0.94 && frame.incoming().scale >= 0.94);
             previous = frame;
         }
         assert_eq!(previous.incoming().scale, 1.);
         assert_eq!(previous.incoming().opacity, 1.);
         assert_eq!(previous.outgoing().opacity, 0.);
-        assert!(Cascade::new(0., false).incoming().opacity > 0.);
+        assert_eq!(Cascade::new(0., false).incoming().opacity, 0.);
+        assert!(Cascade::new(0.05, false).incoming().opacity > 0.);
+    }
+
+    #[test]
+    fn fade_leads_the_rise_and_meets_the_sink_at_equal_depth() {
+        let frame = |t| Cascade::new(t * Cascade::PANE_DURATION, true);
+        let early = frame(0.3).incoming();
+        assert!(early.opacity > 0. && early.opacity < 0.1);
+        assert_eq!(early.tool_reveal(), 0.);
+        assert_eq!(early.scale, frame(0.).incoming().scale);
+        let mid = frame(0.5);
+        assert_eq!(mid.incoming().scale, mid.outgoing().scale);
+        assert_eq!(mid.incoming().opacity, mid.outgoing().opacity);
+        assert_eq!(frame(0.).outgoing_content_opacity(), 1.);
+        assert_eq!(mid.outgoing_content_opacity(), 0.);
+        assert!(mid.outgoing().opacity > 0.);
+        assert!(frame(0.7).outgoing().opacity < 0.1);
+        assert_eq!(frame(1.).incoming().tool_reveal(), 1.);
+    }
+
+    #[test]
+    fn depth_travel_has_a_constant_middle_speed_and_soft_ends() {
+        let step = |t| travel(t + 0.1) - travel(t);
+        let cruise = step(0.4);
+        for t in [0.2, 0.3, 0.5, 0.6, 0.7] {
+            assert!((step(t) - cruise).abs() < 1e-6);
+        }
+        assert!(step(0.) < step(0.1) && step(0.1) < cruise);
+        assert!(cruise > step(0.8) && step(0.8) > step(0.9));
     }
 
     #[test]
@@ -201,7 +271,7 @@ mod tests {
         let (second, third) = rest.split();
         assert!(first.outgoing().scale < second.outgoing().scale);
         assert!(second.outgoing().scale < third.outgoing().scale);
-        let (first, rest) = Cascade::new(0.5, true).split();
+        let (first, rest) = Cascade::new(0.6, true).split();
         let (second, third) = rest.split();
         assert!(first.incoming().scale > second.incoming().scale);
         assert!(second.incoming().scale > third.incoming().scale);

@@ -11,6 +11,14 @@ dir = "desktop-gpui"
 env = { RUSTUP_TOOLCHAIN = false }
 run = "cargo run --locked -p qterm-desktop --"
 
+[tasks.dev-server]
+description = "Run the local Qterm HTTP and WebSocket API"
+# Let the first-run password prompt use the terminal directly.
+raw = true
+env = { RUSTUP_TOOLCHAIN = false }
+run = "python3 scripts/dev_server.py"
+run_windows = "python scripts/dev_server.py"
+
 [tasks.install-local]
 description = "Build and install Qterm GPUI from source on macOS or Windows x64"
 # The packaging script runs Cargo in desktop-gpui/ with its own toolchain.
