@@ -65,6 +65,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/groups",get(catalog::groups).post(catalog::create_group))
         .route("/groups/{id}",axum::routing::put(catalog::update_group).delete(catalog::delete_group))
         .route("/bootstrap",get(catalog::bootstrap))
+        .route(qterm_protocol::remote::PASSWORD, axum::routing::put(crate::login_password::change::submit).layer(DefaultBodyLimit::max(24*1024)))
         .route(qterm_protocol::configuration_sync::AUTHORIZE,post(crate::configuration_sync::authorize).layer(DefaultBodyLimit::max(16*1024)))
         .route(qterm_protocol::configuration_sync::PREVIEW,post(crate::configuration_sync::preview).layer(DefaultBodyLimit::max(qterm_protocol::configuration_sync::MAX_BODY)))
         .route(qterm_protocol::configuration_sync::COMMIT,post(crate::configuration_sync::commit).layer(DefaultBodyLimit::max(qterm_protocol::configuration_sync::MAX_BODY)))

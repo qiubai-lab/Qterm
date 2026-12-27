@@ -145,7 +145,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         realms::run(this, cx).await;
         return;
     }
-    if matches!(mode.as_str(), "server" | "sync") {
+    if matches!(mode.as_str(), "server" | "sync" | "login-password") {
         server::run(handle, this, cx).await;
         return;
     }

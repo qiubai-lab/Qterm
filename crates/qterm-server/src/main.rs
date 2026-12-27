@@ -65,14 +65,20 @@ fn main() {
 
 #[tokio::main]
 async fn run() {
-    if std::env::args().nth(1).as_deref() == Some("hash-password") {
-        if let Err(error) = hash_password() {
-            eprintln!("{error}");
-            std::process::exit(1);
+    let mut args = std::env::args().skip(1);
+    let usage = "Usage: qterm-server [hash-password | reset-password [--use-initial]]";
+    let result = match (args.next().as_deref(), args.next().as_deref(), args.next()) {
+        (None, None, None) => serve().await,
+        (Some("hash-password"), None, None) => hash_password(),
+        (Some("reset-password"), None, None) => login_password::reset::run(false),
+        (Some("reset-password"), Some("--use-initial"), None) => login_password::reset::run(true),
+        (Some("--help" | "-h"), None, None) => {
+            println!("{usage}");
+            Ok(())
         }
-        return;
-    }
-    if let Err(error) = serve().await {
+        _ => Err(usage.into()),
+    };
+    if let Err(error) = result {
         eprintln!("Qterm Server: {error}");
         std::process::exit(1);
     }

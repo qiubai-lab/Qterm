@@ -101,6 +101,10 @@ impl Client {
             {
                 return Err(Error::Protocol);
             }
+            state.change_login_password = ready
+                .capabilities
+                .iter()
+                .any(|name| name == qterm_protocol::remote::CHANGE_LOGIN_PASSWORD);
             state.instance = Some(ready.instance_id);
         }
         self.transition(if ready.locked {
@@ -109,6 +113,33 @@ impl Client {
             Access::Ready
         });
         Ok(socket)
+    }
+
+    pub fn supports_password_change(&self) -> bool {
+        self.state.lock().unwrap().change_login_password
+    }
+
+    pub async fn change_login_password(
+        &self,
+        old_password: &str,
+        master_password: &str,
+        new_password: &str,
+    ) -> Result<()> {
+        let scope = self.scope()?;
+        crate::endpoint(&self.origin(), false)?;
+        if !self.supports_password_change() {
+            return Err(Error::Protocol);
+        }
+        let request = self
+            .request(Method::PUT, qterm_protocol::remote::PASSWORD)?
+            .json(&qterm_protocol::remote::ChangeLoginPassword {
+                old_password,
+                master_password,
+                new_password,
+            });
+        self.exchange(request, &scope, true).await?;
+        self.device_key_removed();
+        Ok(())
     }
 
     async fn read_lock(&self) -> Result<Access> {

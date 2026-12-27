@@ -1,6 +1,7 @@
 //! Resolve account operations once, before spawning a task. Never reinterpret
 //! a server profile, credential or path in the workstation's environment.
 pub mod import;
+mod login_password;
 pub mod profiles;
 pub mod vault;
 use crate::Desktop;

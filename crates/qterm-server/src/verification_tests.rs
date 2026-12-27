@@ -41,8 +41,8 @@ fn concurrent_requests_cannot_exceed_five_admissions() {
 
 #[tokio::test]
 async fn login_failure_and_throttled_correct_password_have_identical_public_responses() {
-    let (_dir, mut state, _) = fixture();
-    Arc::get_mut(&mut state).unwrap().config.password_hash =
+    let (_dir, state, _) = fixture();
+    *state.config.password_hash.write().await =
         crate::login_password::hash("correct-login-password").unwrap();
     let request = |password: &str| {
         HttpRequest::builder()
@@ -200,6 +200,38 @@ async fn invalid_origin_and_unauthorized_requests_do_not_consume_budget() {
             assert!(state.auth.failures.budgets[scope as usize].admit(Instant::now()));
         }
     }
+}
+
+#[tokio::test]
+async fn changing_login_password_uses_both_verification_budgets_after_admission() {
+    let (_dir, state, token) = fixture();
+    let attempt = |owner: String| {
+        let state = state.clone();
+        async move { call(state, &owner, "PUT", "/api/v2/auth/password", json!({})).await }
+    };
+    let attempts = |scope: Scope| {
+        state.auth.failures.budgets[scope as usize]
+            .0
+            .lock()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(attempt("invalid".into()).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(attempts(Scope::PasswordChange), 0);
+    // Even malformed authenticated requests count before deserialization.
+    assert_eq!(
+        attempt(token.clone()).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    for scope in [Scope::Login, Scope::Master, Scope::PasswordChange] {
+        assert_eq!(attempts(scope), 1);
+    }
+    for _ in 1..ATTEMPTS {
+        assert!(state.auth.failures.budgets[Scope::Master as usize].admit(Instant::now()));
+    }
+    let (status, error) = attempt(token).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error["code"], "passwordVerificationFailed");
 }
 
 #[tokio::test]

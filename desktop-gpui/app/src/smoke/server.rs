@@ -18,7 +18,9 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
         cx.update(|cx| cx.quit());
         return;
     }
-    let sync = std::env::var("QTERM_SMOKE_SCENE").as_deref() == Ok("sync");
+    let scene = std::env::var("QTERM_SMOKE_SCENE");
+    let sync = scene.as_deref() == Ok("sync");
+    let rotate = scene.as_deref() == Ok("login-password");
     let local_master = zeroize::Zeroizing::new(uuid::Uuid::new_v4().to_string());
     let mut client = None;
     let mut step = 0;
@@ -151,6 +153,36 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     cx.notify();
                     step = if step == 11 { 10 } else { 4 };
                     return Some("enter");
+                }
+                1 | 10 if rotate && ready && v.env.remote.is_some() => {
+                    assert!(client.as_ref().unwrap().device_trusted());
+                    retained = v.terminal().unwrap().status().session_id;
+                    v.show_login_password_change(cx);
+                    step = 50;
+                }
+                50 if v.dialogs.last().is_some_and(|d| d.title == "修改连接密码") => {
+                    let prompt = v.dialogs.last_mut().unwrap();
+                    assert_eq!(prompt.fields.len(), 4);
+                    assert!(prompt.fields.iter().all(|f| f.secret && f.required));
+                    for (field, value) in prompt.fields.iter_mut().zip([
+                        *password,
+                        *master,
+                        local_master.as_str(),
+                        local_master.as_str(),
+                    ]) {
+                        field.insert(value);
+                    }
+                    cx.notify();
+                    step = 51;
+                    return Some("enter");
+                }
+                51 if v.dialogs.is_empty() => {
+                    assert_eq!(access, Some(Access::Ready));
+                    assert!(!client.as_ref().unwrap().device_trusted());
+                    assert!(v.device_store.lookup(address).unwrap().is_none());
+                    assert_eq!(v.terminal().unwrap().status().session_id, retained);
+                    std::fs::write(v.host.root.join("smoke.ok"), "login-password").unwrap();
+                    step = 7;
                 }
                 1 | 10 if sync && ready && v.env.remote.is_some() => {
                     v.settings(cx);

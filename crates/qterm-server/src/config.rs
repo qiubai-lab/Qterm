@@ -5,7 +5,9 @@ pub struct Config {
     pub origin: String,
     pub data: PathBuf,
 
-    pub password_hash: String,
+    // Hold a read guard through login admission or sync authorization.
+    // Rotation takes the write guard before vault_gate.
+    pub password_hash: tokio::sync::RwLock<String>,
     pub secure_cookie: bool,
     pub trusted_proxies: Vec<std::net::IpAddr>,
 }
@@ -18,15 +20,7 @@ impl Config {
             .parse::<bool>()
             .map_err(|_| "QTERM_ALLOW_INSECURE_HTTP must be true or false")?;
         let url = public_origin(&origin, allow_http)?;
-        let path = |name| {
-            std::env::var_os(name)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-        };
-        let password_hash = crate::login_password::load(
-            path("QTERM_PASSWORD_FILE"),
-            path("QTERM_PASSWORD_HASH_FILE"),
-        )?;
+        let password_hash = initial_password()?;
         Ok(Self {
             trusted_proxies: std::env::var("QTERM_TRUSTED_PROXIES")
                 .unwrap_or_default()
@@ -45,17 +39,32 @@ impl Config {
                 .map_err(|_| "Invalid QTERM_LISTEN")?,
             secure_cookie: url.scheme() == "https",
             origin,
-            data: std::env::var_os("QTERM_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    dirs::data_local_dir()
-                        .unwrap_or_else(|| ".".into())
-                        .join("QtermServer")
-                }),
-
-            password_hash,
+            data: data_dir(),
+            password_hash: password_hash.into(),
         })
     }
+}
+
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("QTERM_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::data_local_dir()
+                .unwrap_or_else(|| ".".into())
+                .join("QtermServer")
+        })
+}
+
+pub fn initial_password() -> Result<String, String> {
+    let path = |name| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    crate::login_password::load(
+        path("QTERM_PASSWORD_FILE"),
+        path("QTERM_PASSWORD_HASH_FILE"),
+    )
 }
 
 pub(crate) fn public_origin(origin: &str, allow_http: bool) -> Result<url::Url, String> {

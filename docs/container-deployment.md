@@ -225,6 +225,33 @@ docker compose exec --user 10001:10001 -e HOME=/data/users/qterm qterm bash
 
 账户修改同样写入容器层，重建后消失；需要保留的自定义账户应写进派生 Dockerfile。
 
+## 修改与重置连接密码
+
+在线改密请升级桌面和服务端，连接并解锁后打开「服务环境 → 修改连接密码…」。需要重新验证当前连接密码和服务端主密码。只允许 HTTPS 或本机回环地址。改密立即生效，终端保持连接，设备信任取消。详见[密码规则和会话行为](server-runtime.md#修改与重置连接密码)。
+
+忘记连接密码时，在宿主机的部署目录执行以下命令。请先确认镜像支持 `reset-password`，保存工作并停止服务。停服会结束终端和内存中的草稿。一次性容器使用同一份 `./data` 和 Docker Secret。
+
+```sh
+docker compose stop qterm
+docker compose run --rm --no-deps qterm reset-password
+```
+
+按提示输入两次新连接密码。若需要恢复部署文件中的初始密码，将上面的第二行替换为以下命令，再输入 `RESET` 确认。
+
+```sh
+docker compose run --rm --no-deps qterm reset-password --use-initial
+```
+
+重置成功后启动并检查健康状态。
+
+```sh
+docker compose up -d --no-build --wait --wait-timeout 90
+```
+
+管理员离线重置无需旧密码和主密码，不会重置凭证库。请使用新密码重新登录，并按需重新启用设备信任。若提示数据目录被占用，确认该目录的服务实例均已停止，不要删除 `server.lock`。默认容器终端以 root 运行，请仅向可信管理员开放环境。
+
+首次改密后自定义哈希保存在宿主机 `./data/auth/login-password.json`，容器重建仍然有效。保留原始密码文件，启动时仍会校验其格式。自定义密码生效后，只编辑 `.server-secrets/password` 无法重置密码。若使用自定义的 `QTERM_PASSWORD_SOURCE_FILE`，恢复初始密码时也会读取该文件。
+
 ## 3. 从本地源码构建
 
 需要完整仓库。密码与 `.env` 准备方式相同，但显式加载构建覆盖文件：
@@ -266,7 +293,9 @@ docker compose up -d --no-build --wait --wait-timeout 90
 docker compose ps
 ```
 
-回滚时将 `QTERM_IMAGE` 改回记录的 digest，再运行相同命令。`docker compose restart` 不会更新镜像或应用新的环境变量；改密码文件后也推荐 `up -d --force-recreate --no-build --wait`，确保重新挂载被编辑器替换的文件。
+回滚时将 `QTERM_IMAGE` 改回记录的 digest，再运行相同命令。`docker compose restart` 不会更新镜像或应用新的环境变量；使用初始密码时，改密码文件后也推荐 `up -d --force-recreate --no-build --wait`，确保重新挂载被编辑器替换的文件。
+
+回退到不支持在线改密的镜像会重新启用部署密码，回退前应更换可能泄露的初始密码。恢复旧备份也会恢复当时的认证状态。
 
 重建容器会结束服务端本地 PTY、SSH 会话、网络转发及内存中的编辑草稿；保存的布局、连接、凭证库和主目录保留。先完成或保存工作。旧版本不保证兼容升级后的数据格式，必要时恢复升级前的完整备份。
 
@@ -287,6 +316,7 @@ volumes:
 ├── .env
 ├── .server-secrets/password
 └── data/                  # 容器内 /data
+    ├── auth/              # 改密后生成，包含 login-password.json，须整目录备份
     ├── data/              # connections.json、secrets.vault 等服务数据
     ├── device/            # 已知主机、工作区等设备配置
     ├── cache/
@@ -296,7 +326,7 @@ volumes:
 
 默认容器以 root 写入，宿主机文件可能属于 root；读取、备份或调整所有权时需要相应权限。保留服务生成的文件权限，不要对整个目录设置 `777`。切换服务 UID 时先停服，再按实际 UID/GID 调整目录；不要在运行时修改服务状态文件，也不要让多个实例同时写同一目录。仓库已忽略根目录的 `data/` 和 `backups/`，它们也不会进入 Docker 构建上下文。
 
-`docker compose down` 或容器重建不会删除绑定目录，`down -v` 也不会删除宿主机的 `./data`；直接删除或覆盖该目录则会丢失数据。登录密码文件和凭证库恢复密钥需另外离线保存。
+`docker compose down` 或容器重建不会删除绑定目录，`down -v` 也不会删除宿主机的 `./data`；直接删除或覆盖该目录则会丢失数据。初始化密码文件和凭证库恢复密钥需另外离线保存。不要删除 `auth/`，缺少整个目录的备份会按未改密的部署处理。若目录存在但记录丢失或损坏，服务会拒绝启动，请执行离线重置。
 
 ### 从旧命名卷或其他目录迁移
 

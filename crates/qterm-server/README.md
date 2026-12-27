@@ -54,6 +54,28 @@ $env:QTERM_DATA_DIR = Join-Path $base 'data'
 )
 ```
 
+## 修改与重置连接密码
+
+桌面连接并解锁后，在「服务环境 → 修改连接密码…」输入当前连接密码、服务端主密码和两次新密码。支持 HTTPS 和本机回环地址。新密码立即生效，当前终端继续运行，设备信任取消。
+
+忘记连接密码时，管理员可先保存工作并停止服务，使用相同的服务账户及数据目录执行以下命令。输入两次新密码，单行 12–1024 字节。重置不需要旧密码，也不会更改或解锁凭证库。
+
+```powershell
+$base = Join-Path $env:LOCALAPPDATA 'QtermServerPreview'
+$env:QTERM_DATA_DIR = Join-Path $base 'data'
+$env:QTERM_PASSWORD_HASH_FILE = Join-Path $base 'login.phc'
+$env:QTERM_PASSWORD_FILE = $null
+.\qterm-server.exe reset-password
+```
+
+```bash
+base="$HOME/.local/share/QtermServerPreview"
+unset QTERM_PASSWORD_FILE
+QTERM_DATA_DIR="$base/data" QTERM_PASSWORD_HASH_FILE="$base/login.phc" ./qterm-server reset-password
+```
+
+如需恢复初始密码，在对应命令末尾追加 `--use-initial` 并输入 `RESET` 确认。完成后按原方式启动服务。自定义密码哈希保存在数据目录的 `auth/login-password.json`，优先于原始文件。启动仍需保留有效的 `login.phc`。请备份整个数据目录和初始哈希文件，不要单独删除 `auth/` 或 `server.lock`。旧版程序只识别初始密码，回退前请确认其安全性。
+
 ## 连接与退出
 
 1. 在另一终端运行 `curl http://127.0.0.1:8080/healthz`。在 PowerShell 中可用 `curl.exe`。

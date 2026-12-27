@@ -2,6 +2,21 @@
 use serde::{Deserialize, Serialize};
 
 pub const API: &str = "/api/v2";
+pub const PASSWORD: &str = "/auth/password";
+pub const CHANGE_LOGIN_PASSWORD: &str = "changeLoginPassword";
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChangeLoginPassword<T = String> {
+    pub old_password: T,
+    pub master_password: T,
+    pub new_password: T,
+}
+
+pub fn valid_login_password(password: &str) -> bool {
+    (12..=1024).contains(&password.len()) && !password.contains(['\r', '\n'])
+}
+
 pub const VERSION: u8 = 2;
 pub const RUNTIME: &str = "qterm-server";
 pub const REQUIRED: &[&str] = &[
@@ -44,7 +59,12 @@ impl Ready {
             kind: "ready".into(),
             runtime: RUNTIME.into(),
             protocol_version: VERSION,
-            capabilities: REQUIRED.iter().map(|v| (*v).to_owned()).collect(),
+            capabilities: REQUIRED
+                .iter()
+                .copied()
+                .chain([CHANGE_LOGIN_PASSWORD])
+                .map(str::to_owned)
+                .collect(),
             instance_id,
             locked,
         }
@@ -65,6 +85,16 @@ mod tests {
     #[test]
     fn required_capabilities_and_version_must_match_but_extensions_are_allowed() {
         let mut ready = Ready::new("instance".into(), true);
+        assert!(
+            ready
+                .capabilities
+                .iter()
+                .any(|name| name == CHANGE_LOGIN_PASSWORD)
+        );
+        ready
+            .capabilities
+            .retain(|name| name != CHANGE_LOGIN_PASSWORD);
+        assert!(ready.supported());
         ready.capabilities.push("extra".into());
         assert!(ready.supported());
         ready.protocol_version = 1;

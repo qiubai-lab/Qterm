@@ -71,6 +71,7 @@ fn source(request: &Request, state: &ServerState) -> Source {
 fn operation(method: &str, path: &str) -> Option<Kind> {
     match (method, path) {
         ("POST", "/login") => Some(Kind::Login),
+        ("PUT", qterm_protocol::remote::PASSWORD) => Some(Kind::LoginPasswordChange),
         ("POST", "/access/resume" | "/access/device/login") => Some(Kind::Resume),
         ("POST", "/access/takeover") => Some(Kind::Takeover),
         ("POST", "/logout") => Some(Kind::Logout),
@@ -148,7 +149,9 @@ pub async fn observe(
                 Some("forbidden") => "forbidden",
                 _ if status.as_u16() == 429 => "rateLimited",
                 _ if status.is_server_error() => "serviceError",
-                Some("vaultInvalidMasterPassword") => "verificationFailed",
+                Some("vaultInvalidMasterPassword" | "passwordVerificationFailed") => {
+                    "verificationFailed"
+                }
                 Some("vaultInvalidRecoveryFile" | "vaultRecoveryFileMismatch") => "invalidRecovery",
                 Some("vaultNotInitialized") => "vaultNotInitialized",
                 Some("vaultLocked") => "vaultLocked",

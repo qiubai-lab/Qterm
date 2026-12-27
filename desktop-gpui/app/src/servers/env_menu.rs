@@ -413,6 +413,18 @@ impl Workbench {
                 .flex_col()
                 .gap(px(2.));
             if !self.env.locked {
+                if remote.client.supports_password_change() {
+                    sec = sec.child(self.env_menu_row(
+                        "env-password",
+                        "key",
+                        "修改连接密码…",
+                        false,
+                        cx.listener(|v, _, _, cx| {
+                            v.close_top_dialog(cx);
+                            v.show_login_password_change(cx);
+                        }),
+                    ));
+                }
                 sec = sec.child(self.env_menu_row(
                     "env-log",
                     "history",

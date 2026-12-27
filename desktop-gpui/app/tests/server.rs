@@ -26,6 +26,12 @@ async fn real_window_locks_resumes_restarts_and_preserves_local_terminal() {
 async fn real_window_sync_requires_three_passwords_and_applies_preview() {
     window_with_vault("sync").await;
 }
+#[tokio::test]
+#[ignore = "requires a display and a compiled qterm-server"]
+async fn real_window_changes_login_password_without_disconnecting() {
+    window_with_vault("login-password").await;
+}
+
 async fn window_with_vault(scene: &str) {
     let fixture = support::Fixture::start().await;
     let client = fixture.login().await;
@@ -66,7 +72,7 @@ async fn window_with_vault(scene: &str) {
     )
     .unwrap();
     assert!(app.wait().unwrap().success());
-    if scene == "sync" {
+    if matches!(scene, "sync" | "login-password") {
         return;
     }
     let client = fixture.client();

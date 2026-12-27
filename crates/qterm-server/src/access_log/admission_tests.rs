@@ -17,7 +17,9 @@ async fn login_failures_pending_admission_takeover_and_logout_have_distinct_corr
         origin: "http://localhost:1423".into(),
         data: dir.path().join("data"),
 
-        password_hash: crate::login_password::hash("test-access-password").unwrap(),
+        password_hash: crate::login_password::hash("test-access-password")
+            .unwrap()
+            .into(),
         secure_cookie: false,
         trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
     })

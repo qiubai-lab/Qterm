@@ -48,7 +48,7 @@ impl Budget {
 }
 
 pub struct Verification {
-    budgets: [Budget; 5],
+    budgets: [Budget; 6],
     pending: Semaphore,
 }
 impl Default for Verification {
@@ -67,6 +67,7 @@ enum Scope {
     Recovery,
     PrivateKey,
     Sync,
+    PasswordChange,
 }
 impl Scope {
     fn request(method: &str, path: &str) -> Option<Self> {
@@ -75,6 +76,7 @@ impl Scope {
             .unwrap_or(path);
         match (method, path) {
             ("POST", qterm_protocol::configuration_sync::AUTHORIZE) => Some(Self::Sync),
+            ("PUT", qterm_protocol::remote::PASSWORD) => Some(Self::PasswordChange),
             ("POST", "/login" | qterm_protocol::device::LOGIN) => Some(Self::Login),
             ("POST", "/vault/unlock" | "/terminal-lock/unlock") | ("PUT", "/vault/password") => {
                 Some(Self::Master)
@@ -92,6 +94,7 @@ impl Scope {
     }
     fn error(self) -> ApiError {
         match self {
+            Self::PasswordChange => crate::login_password::change::denied(),
             Self::Sync => ApiError::new(
                 StatusCode::FORBIDDEN,
                 "syncVerificationFailed",
@@ -137,7 +140,7 @@ pub async fn serve(
     getrandom::fill(&mut random).map_err(|_| ApiError::storage())?;
     let deadline = started + FAILURE_FLOOR + Duration::from_millis(u64::from(random[0]));
     let admitted = state.auth.failures.budgets[scope as usize].admit(Instant::now())
-        && (!matches!(scope, Scope::Sync)
+        && (!matches!(scope, Scope::Sync | Scope::PasswordChange)
             || [Scope::Login, Scope::Master]
                 .iter()
                 .all(|s| state.auth.failures.budgets[*s as usize].admit(Instant::now())));

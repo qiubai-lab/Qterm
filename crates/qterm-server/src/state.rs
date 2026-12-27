@@ -64,19 +64,28 @@ pub struct ServerState {
     pub access_sockets: Arc<tokio::sync::Semaphore>,
     _data_lock: File,
 }
+pub fn lock_directory(root: &std::path::Path, create: bool) -> std::result::Result<File, String> {
+    let lock = OpenOptions::new()
+        .create(create)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("server.lock"))
+        .map_err(|_| "Cannot open data lock. Check QTERM_DATA_DIR and permissions")?;
+    fs2::FileExt::try_lock_exclusive(&lock)
+        .map_err(|_| "Data directory is already in use. Stop the server first")?;
+    Ok(lock)
+}
+
 impl ServerState {
     pub fn new(mut config: Config) -> std::result::Result<Arc<Self>, String> {
         std::fs::create_dir_all(&config.data).map_err(|_| "Cannot create data directory")?;
         config.data =
             std::fs::canonicalize(&config.data).map_err(|_| "Cannot resolve data directory")?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(config.data.join("server.lock"))
-            .map_err(|_| "Cannot open data lock")?;
-        fs2::FileExt::try_lock_exclusive(&lock).map_err(|_| "Data directory is already in use")?;
+        let lock = lock_directory(&config.data, true)?;
+        if let Some(hash) = crate::login_password::store::load(&config.data)? {
+            *config.password_hash.get_mut() = hash;
+        }
         for name in ["data", "device", "cache", "cache/transfers"] {
             std::fs::create_dir_all(config.data.join(name))
                 .map_err(|_| "Cannot initialize storage")?;
@@ -98,6 +107,13 @@ impl ServerState {
             }
         }
         let access_log = crate::access_log::AccessLog::new(config.data.join("logs/access"));
+        let vault_path = config.data.join("data/secrets.vault");
+        // Concurrent unit tests share a storage gate. Keep fixture setup shorter
+        // than the presence timeout. Live tests exercise the production vault.
+        #[cfg(test)]
+        let vault = JsonCredentialVault::new_for_test(vault_path);
+        #[cfg(not(test))]
+        let vault = JsonCredentialVault::new(vault_path);
         Ok(Arc::new(Self {
             instance_id: uuid::Uuid::new_v4().to_string(),
             sync_grant: Default::default(),
@@ -119,9 +135,7 @@ impl ServerState {
                 config.data.join("device/workspaces.json"),
             )),
             workspace_revision: Mutex::new(0),
-            vault: Arc::new(crate::vault_events::ObservedVault::new(JsonCredentialVault::new(
-                config.data.join("data/secrets.vault"),
-            ), access_log)),
+            vault: Arc::new(crate::vault_events::ObservedVault::new(vault, access_log)),
             sessions: Arc::new(SshSessionManager::new(
                 JsonKnownHostRepository::new(config.data.join("device/known-hosts.json")),
                 JsonRemoteShellCache::new(config.data.join("cache/remote-shells.json")),

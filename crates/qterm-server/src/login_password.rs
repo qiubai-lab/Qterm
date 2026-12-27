@@ -1,5 +1,10 @@
 //! Deployment login material: accept a password file or a precomputed Argon2id hash.
-//! Only the resulting hash is retained by Config; source files are never rewritten.
+//! Only the effective hash is retained by Config. Source files are never rewritten.
+pub mod change;
+#[cfg(test)]
+mod change_tests;
+pub mod reset;
+pub mod store;
 use argon2::{Argon2, PasswordHash, PasswordHasher, password_hash::SaltString};
 use std::{io::Read, path::PathBuf};
 use zeroize::Zeroizing;
@@ -51,7 +56,7 @@ fn validate_hash(encoded: &str) -> Result<(), String> {
 }
 
 pub fn hash(password: &str) -> Result<String, String> {
-    if !(12..=1024).contains(&password.len()) || password.contains(['\r', '\n']) {
+    if !qterm_protocol::remote::valid_login_password(password) {
         return Err("Password must be a single line containing 12–1024 bytes".into());
     }
     let mut salt = [0; 16];

@@ -17,6 +17,8 @@ use uuid::Uuid;
 
 const KINDS: &[(&str, &str)] = &[
     ("login", "登录"),
+    ("loginPasswordChange", "修改连接密码"),
+    ("loginPasswordReset", "重置连接密码"),
     ("resume", "恢复访问"),
     ("takeover", "接管"),
     ("logout", "退出"),

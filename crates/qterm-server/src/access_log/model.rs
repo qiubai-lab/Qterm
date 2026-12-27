@@ -12,6 +12,8 @@ pub fn now() -> u64 {
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     Login,
+    LoginPasswordChange,
+    LoginPasswordReset,
     Resume,
     Takeover,
     Logout,

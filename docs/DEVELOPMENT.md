@@ -98,6 +98,8 @@ cargo test --locked -p qterm-runtime --test accounts --test files --test git --t
 
 在仓库根目录运行 `mise run dev-server`（需要 Python 3）。首次启动时，若未配置密码文件，按提示输入并确认服务登录密码（12–1024 个 UTF-8 字节）。脚本调用服务端的 `hash-password`，只将 Argon2id 哈希保存到 `.server-secrets/password`，下次启动自动复用。数据默认保存在 `.server-data/`。这两个目录均已被 Git 忽略。
 
+在线改密后，`.server-data/auth/login-password.json` 的自定义哈希优先生效。忘记连接密码时，先停止开发服务。在 `crates/` 内运行 `cargo run --locked -p qterm-server -- reset-password`，将 `QTERM_DATA_DIR` 设为原开发数据目录的绝对路径。若追加 `--use-initial`，还要按启动配置指定 `QTERM_PASSWORD_FILE` 或 `QTERM_PASSWORD_HASH_FILE`。详见[修改与重置连接密码](server-runtime.md#修改与重置连接密码)。
+
 在另一终端运行 `mise run dev`，从「服务环境」连接 `http://127.0.0.1:8080`。可访问 `/healthz` 检查状态。服务只提供 API，根路径返回 404。保存工作后按 Ctrl+C 停止服务。
 
 自定义监听地址时同时设置 `QTERM_LISTEN` 和 `QTERM_PUBLIC_ORIGIN`，用 `QTERM_DATA_DIR` 指定数据目录。非交互式启动请提前准备默认密码文件，或设置 `QTERM_PASSWORD_FILE` 和 `QTERM_PASSWORD_HASH_FILE` 其中之一。相对路径从仓库根目录解析。原有 `make dev-server` 仍会读取已准备好的密码文件。详见[服务配置](server-runtime.md#本地开发与检查)。

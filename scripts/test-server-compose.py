@@ -38,9 +38,17 @@ def verify(directory):
     command = ["docker", "compose", "--env-file", os.devnull, "--project-directory", str(directory), "--project-name",
                "qterm-ci-" + secrets.token_hex(6), "-f", str(ROOT / "compose.yaml")]
 
-    def compose(*args, capture=False):
-        return subprocess.run(command + list(args), env=env, check=True,
+    def compose(*args, capture=False, input_text=None):
+        return subprocess.run(command + list(args), env=env, check=True, input=input_text,
                               text=True, stdout=subprocess.PIPE if capture else None)
+
+    def login(value):
+        request = urllib.request.Request(endpoint + "/api/v2/login",
+            data=json.dumps({"password": value, "clientId": "compose-fixture"}).encode(),
+            headers={"Origin": origin, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            assert json.load(response)["authenticated"]
+            assert "HttpOnly" in response.headers["Set-Cookie"]
 
     def get(path):
         with urllib.request.urlopen(endpoint + path, timeout=10) as response:
@@ -73,20 +81,32 @@ def verify(directory):
                 assert exc.code == 404, (route, exc.code)
             else:
                 raise AssertionError(f"Unexpected public asset: {route}")
-        request = urllib.request.Request(endpoint + "/api/v2/login",
-            data=json.dumps({"password": password, "clientId": "compose-fixture"}).encode(),
-            headers={"Origin": origin, "Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            assert json.load(response)["authenticated"]
-            assert "HttpOnly" in response.headers["Set-Cookie"]
+        login(password)
         compose("exec", "-T", "qterm", "sh", "-c", "test -w /data/home && echo retained > /data/home/compose-proof")
         assert (data_directory / "home" / "compose-proof").read_text().strip() == "retained"
         verify_runtime(compose)
+        updated = secrets.token_urlsafe(24)
+        compose("stop", "qterm")
+        compose("run", "--rm", "-T", "--no-deps", "qterm", "reset-password",
+                input_text=f"{updated}\n{updated}\n")
+        assert password_file.read_text() == password
         compose("up", "-d", "--force-recreate", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90")
         assert compose("exec", "-T", "qterm", "cat", "/data/home/compose-proof", capture=True).stdout.strip() == "retained"
         get("/healthz")
         compose("exec", "-T", "qterm", "su", "-", "qterm", "-c", "test -w \"$HOME\"")
-        print("PASS: host networking, custom port/health, default remote HTTP, login, minimal Ubuntu/root, apt, UID switching and bind persistence")
+        try:
+            login(password)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+        else:
+            raise AssertionError("initial password still active")
+        login(updated)
+        compose("stop", "qterm")
+        compose("run", "--rm", "-T", "--no-deps", "qterm", "reset-password", "--use-initial",
+                input_text="RESET\n")
+        compose("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90")
+        login(password)
+        print("PASS: offline password reset/restore, host networking, custom port/health, default remote HTTP, login, minimal Ubuntu/root, apt, UID switching and bind persistence")
     except BaseException:
         subprocess.run(command + ["logs", "--no-color", "--tail", "100"], env=env, check=False)
         raise

@@ -144,7 +144,7 @@ impl Client {
         let scope = self.scope()?;
         if matches!(
             path.split('?').next().unwrap_or(path),
-            "/login" | "/logout" | "/auth"
+            "/login" | "/logout" | "/auth" | qterm_protocol::remote::PASSWORD
         ) || path.starts_with("/access/")
             || path.starts_with("/terminal-lock")
         {

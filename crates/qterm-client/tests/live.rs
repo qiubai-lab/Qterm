@@ -6,6 +6,60 @@ use support::Fixture;
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
+#[tokio::test]
+#[ignore = "requires a compiled qterm-server executable"]
+async fn login_password_rotation_retires_device_and_keeps_the_same_workspace() {
+    let fixture = Fixture::start().await;
+    let setup = fixture.login().await;
+    assert!(setup.supports_password_change());
+    let recovery = setup.post("/vault/recovery", json!(null)).await.unwrap();
+    let _file = setup
+        .recovery_file(recovery["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    let master = uuid::Uuid::new_v4().to_string();
+    setup
+        .post(
+            "/vault/initialize",
+            json!({"masterPassword": master, "recoveryId": recovery["id"], "savedRecovery": true}),
+        )
+        .await
+        .unwrap();
+    setup.logout().await.unwrap();
+
+    let client = fixture.client();
+    let key = qterm_client::DeviceKey::generate().unwrap();
+    assert_eq!(
+        client
+            .login_with_enrollment(fixture.password.clone(), Some(&key))
+            .await
+            .unwrap(),
+        Access::Locked
+    );
+    client.unlock(Zeroizing::new(master.clone())).await.unwrap();
+    assert!(client.device_trusted());
+    let scope = client.scope().unwrap();
+    let new = Zeroizing::new(uuid::Uuid::new_v4().to_string());
+    client
+        .change_login_password(&fixture.password, &master, &new)
+        .await
+        .unwrap();
+    assert!(!client.device_trusted());
+    assert!(!scope.is_cancelled());
+    assert_eq!(client.access(), Access::Ready);
+    assert!(client.get("/workspace").await.is_ok());
+    assert!(fixture.client().login_with_device(&key).await.is_err());
+    client.leave().await.unwrap();
+    assert!(matches!(
+        fixture.client().login(fixture.password.clone()).await,
+        Err(Error::Server { status: 401, .. })
+    ));
+    let fresh = fixture.client();
+    assert_eq!(fresh.login(new).await.unwrap(), Access::Locked);
+    fresh.unlock(Zeroizing::new(master)).await.unwrap();
+    fresh.logout().await.unwrap();
+}
+
 impl Fixture {
     async fn terminal(&self, owner: &Client) -> Channel {
         let open = Open::Local {

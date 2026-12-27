@@ -53,6 +53,8 @@ Qterm 桌面使用 Rust 和 GPUI，发布包提供 **macOS Apple Silicon** 的 Z
 
 [Qterm Server](docs/server-runtime.md) 提供单用户 HTTP 和 WebSocket API。按照[本地容器部署](docs/container-deployment.md)配置服务后，在桌面「服务环境 → 连接服务器…」中输入 `QTERM_PUBLIC_ORIGIN`。用 `/healthz` 检查状态，根路径返回 404。默认 Linux AMD64 容器使用 host 网络和 root 权限。公网部署请使用 HTTPS。
 
+连接并解锁后，在「服务环境 → 修改连接密码…」验证当前连接密码与服务端主密码。忘记连接密码时，管理员可停服执行 `reset-password`。参见[在线修改和离线重置](docs/server-runtime.md#修改与重置连接密码)及 [Docker Compose 操作步骤](docs/container-deployment.md#修改与重置连接密码)。
+
 ## ✨ 功能特性
 
 ### Workspace 与终端

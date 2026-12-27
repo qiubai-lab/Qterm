@@ -314,6 +314,12 @@ impl Access {
                 .map(TrustedDevice::new),
         )
     }
+    // Called under vault_gate. Preserve the active owner's permits and expiry.
+    pub fn password_changed(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.device = None;
+        inner.pending.clear();
+    }
     pub fn revoke(&self) {
         self.end_session(false)
     }

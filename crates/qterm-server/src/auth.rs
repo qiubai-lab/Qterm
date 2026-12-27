@@ -145,7 +145,8 @@ pub async fn login(
     Json(input): Json<LoginInput>,
 ) -> Result<Response> {
     check_origin(&headers, &state.config.origin)?;
-    if !verify_password(&state, input.password).await? {
+    let hash = state.config.password_hash.read().await;
+    if !verify_password(&state, &hash, input.password).await? {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "invalidLogin",
@@ -156,8 +157,13 @@ pub async fn login(
     let admission = crate::access_lifecycle::login(&state, &input.client_id, key).await?;
     crate::access_transport::admitted(&state, admission)
 }
-pub(crate) async fn verify_password(state: &ServerState, input: String) -> Result<bool> {
-    if input.len() > 1024 {
+pub(crate) async fn verify_password(
+    state: &ServerState,
+    hash: &str,
+    input: String,
+) -> Result<bool> {
+    let password = zeroize::Zeroizing::new(input);
+    if password.len() > 1024 {
         return Err(ApiError::invalid());
     }
     let permit = state
@@ -166,8 +172,7 @@ pub(crate) async fn verify_password(state: &ServerState, input: String) -> Resul
         .clone()
         .try_acquire_owned()
         .map_err(|_| ApiError::new(StatusCode::TOO_MANY_REQUESTS, "busy", "请稍后重试"))?;
-    let password = zeroize::Zeroizing::new(input);
-    let hash = state.config.password_hash.clone();
+    let hash = hash.to_owned();
     let valid = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         PasswordHash::new(&hash).is_ok_and(|hash| {

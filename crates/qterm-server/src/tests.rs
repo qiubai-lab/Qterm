@@ -15,7 +15,7 @@ pub(super) fn fixture() -> (tempfile::TempDir, Arc<ServerState>, String) {
         origin: "http://localhost:1423".into(),
         data: dir.path().join("data"),
 
-        password_hash: String::new(),
+        password_hash: Default::default(),
         secure_cookie: false,
         trusted_proxies: vec![],
     })
@@ -202,7 +202,7 @@ fn data_root_is_exclusive() {
         origin: state.config.origin.clone(),
         data: state.config.data.clone(),
 
-        password_hash: String::new(),
+        password_hash: Default::default(),
         secure_cookie: false,
         trusted_proxies: vec![],
     };
@@ -236,7 +236,7 @@ async fn login_checks_password_and_sets_an_http_only_cookie() {
         origin: "http://localhost:1423".into(),
         data: dir.path().join("data"),
 
-        password_hash: hash,
+        password_hash: hash.into(),
         secure_cookie: false,
         trusted_proxies: vec![],
     })

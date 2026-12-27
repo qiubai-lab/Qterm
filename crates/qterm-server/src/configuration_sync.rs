@@ -69,10 +69,11 @@ pub async fn authorize(
     }
     let access = state.auth.access.subscribe();
     let vault = state.vault.subscribe();
+    let hash = state.config.password_hash.read().await;
     if master.expose().is_empty()
         || master.expose().len() > 1024
         || password.is_empty()
-        || !auth::verify_password(&state, password).await?
+        || !auth::verify_password(&state, &hash, password).await?
     {
         return Err(denied());
     }

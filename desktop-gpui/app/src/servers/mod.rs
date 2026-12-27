@@ -10,6 +10,7 @@ pub(crate) mod log;
 mod login;
 pub mod manager;
 mod manager_view;
+mod password;
 use crate::{
     workbench::{Environment, Workbench},
     workspace::{Results, model},
