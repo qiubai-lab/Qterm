@@ -52,6 +52,8 @@ impl Terminal {
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
         command.env("PATH", std::env::join_paths(paths).unwrap());
         command.env("TERM", "xterm-256color");
+        command.env("TERM_PROGRAM", "fixture");
+        command.env("COLORTERM", "fixture");
         let child = pair.slave.spawn_command(command).unwrap();
         drop(pair.slave);
         let writer = pair.master.take_writer().unwrap();
@@ -151,13 +153,14 @@ fn history_free_live_preserves_environment_hooks_and_history() {
                 terminal.send("builtin printf 'FIRST_%s\\n' INPUT\rstty -echo\rqterm_codex_probe\rqterm_alias\recho ordinary-command\rfor item in one two; do\recho $item\rdone\r");
                 terminal.send("builtin printf '\\nHISTORY_BEGIN\\n'; builtin history; builtin printf 'HISTORY_END\\n'; builtin pwd; builtin printf 'SIZES:%s:%s\\n' \"$HISTSIZE\" \"$HISTFILESIZE\"; HISTSIZE=2345; builtin printf 'CHECK_%s\\n' DONE\r");
                 let output = terminal.until("CHECK_DONE");
+                // ConPTY may position the cursor instead of writing a leading newline.
                 let recorded = output
-                    .split("\nHISTORY_BEGIN\n")
-                    .nth(1)
-                    .unwrap()
-                    .split("HISTORY_END")
-                    .next()
-                    .unwrap();
+                    .split_once("HISTORY_BEGIN\n")
+                    .unwrap_or_else(|| panic!("missing history marker: {output:?}"))
+                    .1
+                    .split_once("HISTORY_END")
+                    .expect("missing history end marker")
+                    .0;
                 assert!(recorded.contains("existing-history-sentinel"), "{output}");
                 assert_eq!(
                     recorded.lines().count(),
@@ -176,6 +179,16 @@ fn history_free_live_preserves_environment_hooks_and_history() {
                     assert!(output.contains(expected), "missing {expected}: {output}");
                 }
                 assert!(!output.contains("readonly variable"), "{output}");
+                if remote {
+                    terminal.send("builtin printf 'IDENTITY:%s:%s\\n' \"$TERM_PROGRAM\" \"$COLORTERM\"; builtin printf 'ENV_%s\\n' DONE\r");
+                    let identity = terminal.until("ENV_DONE");
+                    let expected = if osc {
+                        "IDENTITY:Qterm:truecolor"
+                    } else {
+                        "IDENTITY:fixture:fixture"
+                    };
+                    assert!(identity.contains(expected), "{identity}");
+                }
                 // Bash < 5.1 only executes PROMPT_COMMAND[0]; still preserve the array.
                 terminal.send("builtin printf 'ARRAY:%s\\n' \"${PROMPT_COMMAND[1]-}\"; builtin printf 'ARRAY_%s\\n' DONE\r");
                 let array = terminal.until("ARRAY_DONE");

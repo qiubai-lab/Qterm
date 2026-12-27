@@ -1,5 +1,13 @@
 use crate::domain::session::InitialDirectory;
 
+pub(crate) const TERM: &str = "xterm-256color";
+pub(crate) const TERMINAL_ENV: [(&str, &str); 4] = [
+    ("TERM_PROGRAM", "Qterm"),
+    ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
+    ("COLORTERM", "truecolor"),
+    ("QTERM", "1"),
+];
+
 pub const MAX_SHELL_PROBE_OUTPUT_BYTES: usize = 4 * 1024;
 pub const POSIX_SHELL_PROBE_COMMAND: &str = "printf '__QTERM_SHELL__'; basename \"$SHELL\"";
 pub const POWERSHELL_PROBE_COMMAND: &str = "Write-Output ('__QTERM_SHELL__powershell')";
@@ -53,9 +61,24 @@ impl RemoteShell {
         }
     }
 
+    // The SSH PTY request already sets TERM. Only use constant names and
+    // values here, never local session identifiers or user-supplied text.
+    pub(super) fn environment_command(self) -> String {
+        TERMINAL_ENV
+            .iter()
+            .map(|(key, value)| match self {
+                Self::Bash | Self::Zsh => format!("export {key}='{value}'; "),
+                Self::Fish => format!("set -gx {key} '{value}'; "),
+                Self::PowerShell => format!("$env:{key}='{value}'; "),
+            })
+            .collect()
+    }
+
     pub fn initialization_command(self, initial_directory: Option<&InitialDirectory>) -> String {
+        let environment = self.environment_command();
+        let hook = self.hook_command().trim_start_matches(' ');
         let Some(directory) = initial_directory else {
-            return self.hook_command().to_owned();
+            return format!(" {environment}{hook}");
         };
         let change_directory = match self {
             Self::Bash | Self::Zsh => format!(
@@ -71,14 +94,7 @@ impl RemoteShell {
                 encode_powershell_literal(directory.as_str())
             ),
         };
-        let hook_command = self.hook_command();
-        match self {
-            Self::Bash | Self::Zsh | Self::Fish => format!(
-                " {change_directory}{}",
-                hook_command.strip_prefix(' ').unwrap_or(hook_command)
-            ),
-            Self::PowerShell => format!("{change_directory}{hook_command}"),
-        }
+        format!(" {environment}{change_directory}{hook}")
     }
 
     pub fn suppress_pty_echo(self) -> bool {
@@ -318,14 +334,27 @@ mod tests {
     }
 
     #[test]
-    fn absent_inherited_directory_preserves_the_existing_hook_payload() {
+    fn identity_is_exported_before_the_existing_hook() {
         for shell in [
             RemoteShell::Bash,
             RemoteShell::Zsh,
             RemoteShell::Fish,
             RemoteShell::PowerShell,
         ] {
-            assert_eq!(shell.initialization_command(None), shell.hook_command());
+            let command = shell.initialization_command(None);
+            let prefix = command
+                .strip_suffix(shell.hook_command().trim_start())
+                .unwrap();
+            for (key, value) in super::TERMINAL_ENV {
+                let declaration = match shell {
+                    RemoteShell::Fish => format!("set -gx {key} '{value}';"),
+                    RemoteShell::PowerShell => format!("$env:{key}='{value}';"),
+                    _ => format!("export {key}='{value}';"),
+                };
+                assert!(prefix.contains(&declaration));
+            }
+            assert!(!command.contains("SESSION_ID"));
+            assert_eq!(command.matches('\r').count(), 1);
         }
     }
 }

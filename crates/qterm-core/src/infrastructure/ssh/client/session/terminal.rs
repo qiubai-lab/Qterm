@@ -35,7 +35,7 @@ pub(super) async fn run_terminal_session(
     if terminal
         .request_pty(
             false,
-            "xterm-256color",
+            crate::domain::shell_integration::TERM,
             terminal_size.columns,
             terminal_size.rows,
             0,

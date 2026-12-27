@@ -32,6 +32,19 @@ async fn real_shell_honors_initial_directory_and_order_and_releases_session() {
         .unwrap();
     eventually(&session, |_| session.status().phase == Phase::Ready).await;
     let id = session.status().session_id.unwrap();
+    #[cfg(windows)]
+    session
+        .write("echo %TERM% %COLORTERM% %QTERM% %QTERM_SESSION_ID%\r")
+        .unwrap();
+    #[cfg(unix)]
+    session
+        .write("echo \"$TERM $COLORTERM $QTERM $QTERM_SESSION_ID\"\r")
+        .unwrap();
+    let identity = format!("xterm-256color truecolor 1 {id}");
+    eventually(&session, |f| {
+        (0..f.size.rows).any(|i| f.text(i).trim_end() == identity)
+    })
+    .await;
     assert!(session.resize(Size::new(103, 28)));
     eventually(&session, |f| f.size == Size::new(103, 28)).await;
     #[cfg(windows)]
@@ -56,6 +69,24 @@ async fn real_shell_honors_initial_directory_and_order_and_releases_session() {
         f.selection.as_deref() == Some("ordered-proof")
     })
     .await;
+    #[cfg(target_os = "macos")]
+    {
+        // The default macOS shell must still report changes via Apple's OSC 7 hook.
+        let child = dir.path().join("osc7-child");
+        std::fs::create_dir(&child).unwrap();
+        let expected = child.canonicalize().unwrap();
+        session.write("cd osc7-child\r").unwrap();
+        eventually(&session, |_| {
+            session
+                .status()
+                .cwd
+                .as_deref()
+                .and_then(|path| std::fs::canonicalize(path).ok())
+                .as_ref()
+                == Some(&expected)
+        })
+        .await;
+    }
     session.write(b"exit\r".to_vec()).unwrap();
     eventually(&session, |_| session.status().phase == Phase::Closed).await;
     assert!(host.local.write(&id, b"x".to_vec()).is_err());

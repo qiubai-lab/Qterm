@@ -17,10 +17,12 @@ pub fn bootstrap(osc7: bool, directory: Option<&InitialDirectory>, marker: &str)
 }
 
 pub fn remote_command(osc7: bool, directory: Option<&InitialDirectory>, marker: &str) -> String {
-    format!(
-        "exec bash -c {}",
-        quote(&bootstrap(osc7, directory, marker))
-    )
+    let mut command = String::new();
+    if osc7 {
+        command.push_str(&super::shell_integration::RemoteShell::Bash.environment_command());
+    }
+    command.push_str(&bootstrap(osc7, directory, marker));
+    format!("exec bash -c {}", quote(&command))
 }
 
 fn startup_script(osc7: bool, directory: Option<&InitialDirectory>, marker: &str) -> String {
@@ -91,6 +93,8 @@ mod tests {
         assert!(!script.contains("history -c"));
         assert!(!script.contains("builtin readonly"));
         assert!(!remote_command(false, None, "ready").contains("--norc"));
+        assert!(!remote_command(false, None, "ready").contains("TERM_PROGRAM"));
+        assert!(remote_command(true, None, "ready").contains("export COLORTERM="));
     }
 
     #[test]

@@ -11,6 +11,21 @@ OSC 9 数字子命令仍被排除，进度数据不会误触发文本通知。
 本地普通 Shell 直接启动；macOS 的 OSC 7 通过系统 Shell 集成加载，不向输入行写入初始化命令。
 SSH OSC 7 与免历史 Bash 保留各自的目录跟踪和启动方式。
 
+## 终端标识与颜色
+
+本地终端和 SSH 伪终端继续使用 `TERM=xterm-256color`，不需要安装 Qterm 专用的 terminfo。Qterm 启动本地 Shell 时设置以下变量。
+
+| 环境变量 | 值与用途 |
+| --- | --- |
+| `QTERM` | `1`，供脚本识别 Qterm，包括 macOS 的系统目录同步模式 |
+| `QTERM_SESSION_ID` | 本地会话的 UUID，每次新建会话重新生成，不转发给 SSH 主机 |
+| `COLORTERM` | `truecolor`，声明支持 24 位 RGB 颜色 |
+| `TERM_PROGRAM`、`TERM_PROGRAM_VERSION` | `Qterm` 和当前构建的版本号 |
+
+macOS 普通 Shell 开启目录同步时，保留 `TERM_PROGRAM=Apple_Terminal`，清除 `TERM_PROGRAM_VERSION` 和 `TERM_SESSION_ID`，以便系统继续加载 OSC 7 钩子。关闭目录同步或使用自带目录钩子的免历史 Bash 时，使用 Qterm 的程序名和版本。
+
+内置 SSH 连接在启用 Shell 集成且识别到 Bash、Zsh、Fish 或 PowerShell 后，通过已有的初始化命令设置程序名、版本、真彩色和 `QTERM=1`。远端免历史 Bash 在启用集成时也会设置这些变量。关闭集成时不额外发送初始化命令。以上设置不修改 Shell 配置文件。
+
 ## OSC 52 与 tmux 兼容检查
 
 先按 [剪贴板说明](terminal-clipboard.md) 验证直接本地/SSH 会话，再进入 tmux

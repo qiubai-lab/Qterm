@@ -128,11 +128,9 @@ impl LocalSessionManager {
             Some(startup) => super::history_free::command(startup, osc7_enabled)?,
             None => CommandBuilder::new_default_prog(),
         };
+        let session_id = Uuid::new_v4().to_string();
         command.cwd(&cwd);
-        command.env("TERM", "xterm-256color");
-        if !history_free {
-            configure_osc7_integration(&mut command, osc7_enabled);
-        }
+        configure_terminal(&mut command, &session_id, osc7_enabled && !history_free);
         let mut child = pair.slave.spawn_command(command).map_err(|_| {
             if history_free {
                 LocalSessionError::HistoryFreeUnavailable
@@ -178,7 +176,6 @@ impl LocalSessionManager {
             writer: Mutex::new(writer),
             killer: Mutex::new(child.clone_killer()),
         });
-        let session_id = Uuid::new_v4().to_string();
         if let Err(error) = self.sessions.register(session_id.clone(), session.clone()) {
             let _ = child.kill();
             let _ = child.wait();
@@ -240,7 +237,28 @@ impl LocalSessionManager {
     }
 }
 
-fn configure_osc7_integration(command: &mut CommandBuilder, osc7_enabled: bool) {
+// The history-free Bash bootstrap provides its own OSC 7 hook.
+fn configure_terminal(command: &mut CommandBuilder, id: &str, shell_osc7: bool) {
+    use crate::domain::shell_integration::{TERM, TERMINAL_ENV};
+
+    command.env("TERM", TERM);
+    command.env("QTERM_SESSION_ID", id);
+    for (key, value) in TERMINAL_ENV {
+        command.env(key, value);
+    }
+    for key in [
+        "TERM_SESSION_ID",
+        "ITERM_SESSION_ID",
+        "LC_TERMINAL",
+        "LC_TERMINAL_VERSION",
+        "WT_SESSION",
+        "WT_PROFILE_ID",
+    ] {
+        command.env_remove(key);
+    }
+    if !shell_osc7 {
+        return;
+    }
     #[cfg(target_os = "macos")]
     {
         // macOS ships the OSC 7 implementation used by Terminal.app in
@@ -249,17 +267,12 @@ fn configure_osc7_integration(command: &mut CommandBuilder, osc7_enabled: bool) 
         // system default shells without modifying the user's shell files.
         // TERM_SESSION_ID must not be inherited: it would also enable Apple's
         // unrelated session-history/resume behavior with the parent terminal ID.
-        command.env_remove("TERM_SESSION_ID");
         command.env_remove("TERM_PROGRAM_VERSION");
-        if osc7_enabled {
-            command.env("TERM_PROGRAM", "Apple_Terminal");
-        } else {
-            command.env_remove("TERM_PROGRAM");
-        }
+        command.env("TERM_PROGRAM", "Apple_Terminal");
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
-    if osc7_enabled {
+    {
         let integration =
             "printf '\\033]7;file://%s%s\\033\\\\' \"${HOSTNAME:-localhost}\" \"$PWD\"";
         let existing = std::env::var("PROMPT_COMMAND").unwrap_or_default();
@@ -274,7 +287,7 @@ fn configure_osc7_integration(command: &mut CommandBuilder, osc7_enabled: bool) 
     }
 
     #[cfg(windows)]
-    if osc7_enabled {
+    {
         command.env(
             "PROMPT",
             format!(
@@ -315,9 +328,9 @@ mod tests {
         assert!(manager.shutdown(Duration::ZERO));
     }
 
-    #[cfg(target_os = "macos")]
-    use super::configure_osc7_integration;
-    use super::{LocalSessionEvent, LocalSessionManager, resolve_start_directory};
+    use super::{
+        LocalSessionEvent, LocalSessionManager, configure_terminal, resolve_start_directory,
+    };
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -326,8 +339,11 @@ mod tests {
         command.env("TERM_SESSION_ID", "inherited-session");
         command.env("TERM_PROGRAM_VERSION", "inherited-version");
 
-        configure_osc7_integration(&mut command, true);
+        configure_terminal(&mut command, "test-session", true);
 
+        assert_eq!(command.get_env("QTERM").unwrap(), "1");
+        assert_eq!(command.get_env("COLORTERM").unwrap(), "truecolor");
+        assert_eq!(command.get_env("QTERM_SESSION_ID").unwrap(), "test-session");
         assert_eq!(
             command.get_env("TERM_PROGRAM"),
             Some(std::ffi::OsStr::new("Apple_Terminal"))
@@ -336,17 +352,34 @@ mod tests {
         assert_eq!(command.get_env("TERM_PROGRAM_VERSION"), None);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn macos_disabled_osc7_does_not_inherit_apple_terminal_hook() {
+    fn shell_without_native_hook_replaces_parent_identity() {
         let mut command = portable_pty::CommandBuilder::new_default_prog();
         command.env("TERM_PROGRAM", "Apple_Terminal");
-        command.env("TERM_SESSION_ID", "inherited-session");
-
-        configure_osc7_integration(&mut command, false);
-
-        assert_eq!(command.get_env("TERM_PROGRAM"), None);
-        assert_eq!(command.get_env("TERM_SESSION_ID"), None);
+        command.env("TERM_PROGRAM_VERSION", "inherited-version");
+        command.env("QTERM_SESSION_ID", "inherited-session");
+        let inherited = [
+            "TERM_SESSION_ID",
+            "LC_TERMINAL",
+            "ITERM_SESSION_ID",
+            "WT_SESSION",
+        ];
+        for key in inherited {
+            command.env(key, "parent");
+        }
+        configure_terminal(&mut command, "new-session", false);
+        for key in inherited {
+            assert_eq!(command.get_env(key), None);
+        }
+        assert_eq!(command.get_env("TERM").unwrap(), "xterm-256color");
+        assert_eq!(command.get_env("TERM_PROGRAM").unwrap(), "Qterm");
+        assert_eq!(
+            command.get_env("TERM_PROGRAM_VERSION").unwrap(),
+            env!("CARGO_PKG_VERSION")
+        );
+        assert_eq!(command.get_env("COLORTERM").unwrap(), "truecolor");
+        assert_eq!(command.get_env("QTERM").unwrap(), "1");
+        assert_eq!(command.get_env("QTERM_SESSION_ID").unwrap(), "new-session");
     }
 
     #[test]
@@ -364,6 +397,28 @@ mod tests {
         let home =
             dunce::canonicalize(dirs::home_dir().expect("home dir")).expect("canonical home");
         assert_eq!(fallback, home);
+    }
+
+    #[cfg(windows)]
+    fn wait_for_clear(output_rx: &mpsc::Receiver<Vec<u8>>) {
+        // ConPTY can combine consecutive writes into one repaint and omit
+        // the intermediate cursor position. Observe cls before typing again.
+        let mut output = Vec::new();
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < until {
+            if let Ok(chunk) = output_rx.recv_timeout(Duration::from_millis(250)) {
+                output.extend(chunk);
+                if output.windows(3).any(|w| w == b"\x1b[H")
+                    && output.windows(4).any(|w| w == b"\x1b[3J")
+                {
+                    return;
+                }
+            }
+        }
+        panic!(
+            "missing synchronized clear: {:?}",
+            String::from_utf8_lossy(&output)
+        );
     }
 
     #[test]
@@ -419,21 +474,34 @@ mod tests {
         );
         #[cfg(windows)]
         {
-            let mut clear_output = Vec::new();
+            // Wait for a completed prompt redraw after the cursor query.
+            manager
+                .write(&session_id, b"echo %QTERM_SESSION_ID%\r".to_vec())
+                .expect("check shell identity");
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while std::time::Instant::now() < until {
+                if let Ok(chunk) = output_rx.recv_timeout(Duration::from_millis(250)) {
+                    output.extend(chunk);
+                    if String::from_utf8_lossy(&output).contains(&session_id) {
+                        break;
+                    }
+                }
+            }
+            assert!(String::from_utf8_lossy(&output).contains(&session_id));
             manager
                 .write(&session_id, b"\x1bcls\r".to_vec())
                 .expect("request shell clear");
+            wait_for_clear(&output_rx);
+            let mut clear_output = Vec::new();
             manager
                 .write(&session_id, b"echo %COMSPEC%\r".to_vec())
                 .expect("write command after clear");
             for _ in 0..20 {
                 if let Ok(chunk) = output_rx.recv_timeout(Duration::from_millis(250)) {
                     clear_output.extend(chunk);
-                    if clear_output.windows(3).any(|window| window == b"\x1b[H")
-                        && clear_output.windows(4).any(|window| window == b"\x1b[3J")
-                        && String::from_utf8_lossy(&clear_output)
-                            .to_ascii_lowercase()
-                            .contains("cmd.exe")
+                    if String::from_utf8_lossy(&clear_output)
+                        .to_ascii_lowercase()
+                        .contains("cmd.exe")
                     {
                         break;
                     }
@@ -444,12 +512,6 @@ mod tests {
                     .to_ascii_lowercase()
                     .contains("cmd.exe"),
                 "local shell did not execute after clear: {:?}",
-                String::from_utf8_lossy(&clear_output)
-            );
-            assert!(
-                clear_output.windows(3).any(|window| window == b"\x1b[H")
-                    && clear_output.windows(4).any(|window| window == b"\x1b[3J"),
-                "local shell did not emit synchronized clear sequences: {:?}",
                 String::from_utf8_lossy(&clear_output)
             );
         }
@@ -498,6 +560,7 @@ mod tests {
             manager
                 .write(&session_id, b"\x1bcls\r".to_vec())
                 .expect("clear PowerShell");
+            wait_for_clear(&output_rx);
             manager
                 .write(&session_id, b"Write-Output (6*7)\r".to_vec())
                 .expect("write PowerShell command after clear");
@@ -512,16 +575,6 @@ mod tests {
                     }
                 }
             }
-            assert!(
-                powershell_output
-                    .windows(3)
-                    .any(|window| window == b"\x1b[H")
-                    && powershell_output
-                        .windows(4)
-                        .any(|window| window == b"\x1b[3J"),
-                "PowerShell did not emit synchronized clear sequences: {:?}",
-                String::from_utf8_lossy(&powershell_output)
-            );
             assert!(
                 String::from_utf8_lossy(&powershell_output).contains("42\r\nPS "),
                 "PowerShell did not execute after clear: {:?}",
