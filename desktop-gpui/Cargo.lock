@@ -356,7 +356,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "serde",
- "zbus 6.8.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -4886,7 +4886,7 @@ dependencies = [
  "mac-notification-sys",
  "serde",
  "tauri-winrt-notification",
- "zbus 6.8.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -5340,7 +5340,7 @@ dependencies = [
  "serde_bytes",
  "sha2",
  "subtle",
- "zbus 6.8.0",
+ "zbus 6.9.0",
  "zeroize",
  "zgvariant",
 ]
@@ -5959,7 +5959,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-client"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -5977,7 +5977,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-clipboard"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "arboard",
  "dunce",
@@ -5990,7 +5990,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "aes-gcm",
  "argon2 0.5.3",
@@ -6019,7 +6019,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-desktop"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6053,7 +6053,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-protocol"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "qterm-core",
  "serde",
@@ -6062,7 +6062,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-runtime"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "async-channel",
  "atomic-write-file",
@@ -6087,7 +6087,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-terminal"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
@@ -6098,7 +6098,7 @@ dependencies = [
 
 [[package]]
 name = "qterm-xim"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "zed-xim-parser",
 ]
@@ -9617,9 +9617,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.8.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9aefdaeb64fd23280fd64bb0a13426ee68489806517c05b2702156b0c7199882"
+checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -9636,7 +9636,7 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "winnow 1.0.5",
- "zbus_macros 6.8.0",
+ "zbus_macros 6.9.0",
  "zbus_utils",
  "zcheapstr",
  "zocket",
@@ -9685,9 +9685,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.8.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1dfa059ddc1df07102fa4990cce0fa04b784ed11da0633e4ef77b0fdf088b9e8"
+checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
 dependencies = [
  "proc-macro2",
  "quote",
