@@ -1,6 +1,6 @@
 use super::{Filter, LogDialog, LogTab};
 use crate::{
-    design::{Type, Typography, radius, size, space},
+    design::{Type, Typography, motion, opacity, radius, size, space},
     dialogs::Dialog,
     theme::tabular_figures,
     ui::{ButtonTone, HoverTipExt, action_button, dialog_shell, icon, status_badge, tool},
@@ -8,9 +8,8 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 
-pub(super) struct Content {
+pub(super) struct Controls {
     pub filters: Div,
-    pub body: Div,
     pub actions: Div,
     pub status: String,
     pub warning: bool,
@@ -68,6 +67,89 @@ impl Workbench {
         group
     }
 
+    fn log_tabs(&self, selected: LogTab, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        const TABS: [(LogTab, &str); 2] =
+            [(LogTab::Access, "访问日志"), (LogTab::Sync, "同步记录")];
+        const WIDTH: f32 = 4. * Type::LABEL.size + 2. * space::MD;
+        let segment = || {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .h_full()
+                .w(px(WIDTH))
+                .flex_shrink_0()
+                .typo(Type::LABEL)
+        };
+
+        let mut track = div().relative().flex().h_full();
+        let mut labels = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .flex()
+            .text_color(rgb(t.segmented_thumb_fg()));
+        for (i, (tab, label)) in TABS.into_iter().enumerate() {
+            let current = selected == tab;
+            track = track.child(
+                segment()
+                    .id(("log-tab", i))
+                    .role(Role::Tab)
+                    .aria_label(label)
+                    .aria_selected(current)
+                    .rounded(px(radius::SM))
+                    .text_color(rgb(t.muted))
+                    .when(!current, |el| {
+                        el.cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
+                            .active(|s| s.opacity(opacity::PRESSED))
+                            .on_click(cx.listener(move |v, _, _, cx| v.select_log_tab(tab, cx)))
+                    })
+                    .child(label),
+            );
+            labels = labels.child(segment().child(label));
+        }
+        // Clip the selected ink to the thumb. The text stays aligned with the fixed
+        // buttons even while the thumb straddles both labels or reverses direction.
+        let thumb = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .w(px(WIDTH))
+            .rounded(px(radius::SM))
+            .bg(t.segmented_thumb_bg())
+            .shadow(t.button_surface_shadow(false))
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(radius::SM))
+                    .border_1()
+                    .border_color(rgb(t.selection_border())),
+            )
+            .with_spring(
+                "log-tab-thumb",
+                SpringAnimation::new(motion::SPRING_CONTROL)
+                    .to(selected == LogTab::Sync)
+                    .with_epsilon(0.005),
+                move |el, phase| {
+                    let offset = px(phase.interpolate_clamped(0., WIDTH));
+                    el.left(offset).child(labels.left(-offset))
+                },
+            );
+        div()
+            .h(px(size::TAB))
+            .flex_shrink_0()
+            .p(px(space::XXS))
+            .rounded(px(radius::MD))
+            .border_1()
+            .border_color(rgb(t.border))
+            .bg(rgb(t.panel_bg()))
+            .child(track.child(thumb))
+    }
+
     pub(crate) fn log_dialog_view(
         &self,
         d: &Dialog,
@@ -77,54 +159,34 @@ impl Workbench {
     ) -> AnyElement {
         let t = self.theme();
         let narrow = viewport.width < px(780.);
-        let Content {
+        let Controls {
             filters,
-            body,
             actions,
             status,
             warning,
             hint,
         } = match log.tab {
-            LogTab::Access => self.access_log_view(&log.access, narrow, cx),
-            LogTab::Sync => self.sync_log_view(log, cx),
+            LogTab::Access => self.access_log_controls(&log.access, cx),
+            LogTab::Sync => self.sync_log_controls(log, cx),
         };
-        let mut tabs = div()
-            .flex()
-            .items_center()
-            .gap(px(space::XS))
-            .h_full()
-            .flex_shrink_0();
-        for (i, (tab, label)) in [(LogTab::Access, "访问日志"), (LogTab::Sync, "同步记录")]
-            .into_iter()
-            .enumerate()
-        {
-            let active = log.tab == tab;
-            tabs = tabs.child(
-                div()
-                    .id(("log-tab", i))
-                    .role(Role::Tab)
-                    .aria_label(label)
-                    .aria_selected(active)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h_full()
-                    .px(px(space::MD))
-                    .border_b_2()
-                    .typo(Type::BODY_STRONG)
-                    .when(active, |el| {
-                        el.border_color(rgb(t.accent)).text_color(rgb(t.accent))
-                    })
-                    .when(!active, |el| {
-                        el.cursor_pointer()
-                            .border_color(transparent_black())
-                            .text_color(rgb(t.muted))
-                            .hover(move |s| s.text_color(rgb(t.text_strong)))
-                            .on_click(cx.listener(move |v, _, _, cx| v.select_log_tab(tab, cx)))
-                    })
-                    .child(label),
-            );
-        }
+        // Only the table and inspector travel. Controls always target the selected tab.
+        let direction = if log.tab == LogTab::Sync { 1. } else { -1. };
+        let body = log
+            .pages
+            .pages(
+                log.tab,
+                point(direction, 0.),
+                cx.reduce_motion(),
+                |tab, _| match tab {
+                    LogTab::Access => self
+                        .access_log_body(&log.access, narrow, cx)
+                        .into_any_element(),
+                    LogTab::Sync => self.sync_log_body(log, cx).into_any_element(),
+                },
+            )
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden();
         let ink = if warning { t.warning } else { t.accent };
         let mut header = div()
             .flex()
@@ -156,7 +218,7 @@ impl Workbench {
                     .text_color(rgb(t.text_strong))
                     .child(d.title.clone()),
             )
-            .child(tabs)
+            .child(self.log_tabs(log.tab, cx))
             .child(
                 status_badge(
                     status,

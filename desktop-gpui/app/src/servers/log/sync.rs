@@ -1,4 +1,4 @@
-use super::{Cursor, LogDialog, view::Content};
+use super::{Cursor, LogDialog, view::Controls};
 use crate::{
     design::{Type, Typography, radius, size, space},
     theme::{mono, tabular_figures},
@@ -58,7 +58,7 @@ impl Workbench {
         });
     }
 
-    pub(super) fn sync_log_view(&self, log: &LogDialog, cx: &mut Context<Self>) -> Content {
+    pub(super) fn sync_log_controls(&self, log: &LogDialog, cx: &mut Context<Self>) -> Controls {
         let t = self.theme();
         let state = &log.sync;
         let origin = self.env.title();
@@ -96,6 +96,27 @@ impl Workbench {
                 cx,
             ));
         let count = log.sync_records().count();
+        Controls {
+            filters,
+            actions: div(),
+            status: if state.loading {
+                "加载中…".into()
+            } else if state.error.is_some() {
+                "读取失败".into()
+            } else {
+                format!("共 {count} 条")
+            },
+            warning: state.error.is_some(),
+            hint: state
+                .error
+                .unwrap_or("仅显示本机与当前服务端最近 30 次成功同步")
+                .into(),
+        }
+    }
+
+    pub(super) fn sync_log_body(&self, log: &LogDialog, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let state = &log.sync;
         let mut rows = div()
             .id("sync-log-rows")
             .flex_1()
@@ -105,7 +126,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .p(px(space::XS));
-        if count == 0 {
+        if log.sync_records().next().is_none() {
             let (title, desc) = if state.loading {
                 ("正在读取同步记录…", "")
             } else if let Some(error) = state.error {
@@ -119,6 +140,7 @@ impl Workbench {
         }
         for (index, h) in log.sync_records().enumerate() {
             let active = index == state.cursor.selected;
+            let selected_ink = (active && t.high_contrast).then_some(t.selection_foreground);
             let upload = h.direction == Direction::Upload;
             let mut row = div()
                 .id(("sync-log-line", index))
@@ -152,7 +174,7 @@ impl Workbench {
                         .font_family(mono())
                         .font_features(tabular_figures())
                         .typo(Type::CAPTION)
-                        .text_color(rgb(t.muted))
+                        .text_color(rgb(selected_ink.unwrap_or(t.muted)))
                         .child(super::time((h.time as i64).saturating_mul(1000))),
                 )
                 .child(
@@ -164,12 +186,12 @@ impl Workbench {
                         .child(icon(
                             if upload { "upload" } else { "download" },
                             size::ICON_SM,
-                            t.accent,
+                            selected_ink.unwrap_or(t.accent),
                         ))
                         .child(
                             div()
                                 .typo(Type::BODY_SM)
-                                .text_color(rgb(t.text_strong))
+                                .text_color(rgb(selected_ink.unwrap_or(t.text_strong)))
                                 .child(if upload {
                                     "本机 → 服务端"
                                 } else {
@@ -190,7 +212,11 @@ impl Workbench {
                         .justify_end()
                         .typo(Type::BODY_SM)
                         .font_features(tabular_figures())
-                        .text_color(rgb(if n == 0 { t.dim } else { color }))
+                        .text_color(rgb(selected_ink.unwrap_or(if n == 0 {
+                            t.dim
+                        } else {
+                            color
+                        })))
                         .child(n.to_string()),
                 );
             }
@@ -220,29 +246,13 @@ impl Workbench {
                     .child(label),
             );
         }
-        Content {
-            filters,
-            body: div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(head)
-                .child(rows),
-            actions: div(),
-            status: if state.loading {
-                "加载中…".into()
-            } else if state.error.is_some() {
-                "读取失败".into()
-            } else {
-                format!("共 {count} 条")
-            },
-            warning: state.error.is_some(),
-            hint: state
-                .error
-                .unwrap_or("仅显示本机与当前服务端最近 30 次成功同步")
-                .into(),
-        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(rows)
     }
 }
 

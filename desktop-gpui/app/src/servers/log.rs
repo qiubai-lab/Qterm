@@ -102,7 +102,7 @@ pub struct Entry {
     pub source: Source,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum LogTab {
     #[default]
     Access,
@@ -112,6 +112,7 @@ pub(crate) enum LogTab {
 #[derive(Default)]
 pub(crate) struct LogDialog {
     pub(crate) tab: LogTab,
+    pages: crate::ui::transition::Switch<LogTab>,
     access: AccessLog,
     sync: SyncLog,
 }
@@ -315,12 +316,7 @@ impl Workbench {
         self.show(dialog, cx);
     }
 
-    fn access_log_view(
-        &self,
-        log: &AccessLog,
-        narrow: bool,
-        cx: &mut Context<Self>,
-    ) -> view::Content {
+    fn access_log_controls(&self, log: &AccessLog, cx: &mut Context<Self>) -> view::Controls {
         let t = self.theme();
         let filter = log.filter.clone();
         let page = &log.page;
@@ -423,6 +419,60 @@ impl Workbench {
             .child(outcome_bar)
             .child(kind_btn)
             .child(time_btn);
+        let mut actions = div().flex().items_center().gap(px(space::MD));
+        if filter.is_filtered() {
+            actions = actions.child(
+                action_button(
+                    "log-reset-filter",
+                    "clear",
+                    "重置筛选",
+                    ButtonTone::Default,
+                    t,
+                    false,
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.access_log(Filter::default(), cx))),
+            );
+        }
+        if let Some(before) = page.next_cursor {
+            let next = Filter {
+                before: Some(before),
+                ..filter
+            };
+            actions = actions.child(
+                action_button(
+                    "log-next-page",
+                    "forward",
+                    "更早的记录",
+                    ButtonTone::Default,
+                    t,
+                    false,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| v.access_log(next.clone(), cx))),
+            );
+        }
+        view::Controls {
+            filters,
+            actions,
+            status: if log.loading {
+                "加载中…".into()
+            } else if log.error.is_some() {
+                "读取失败".into()
+            } else if healthy {
+                format!("本页 {} 条", page.entries.len())
+            } else {
+                format!("已丢弃 {} 条", page.dropped_events)
+            },
+            warning: log.error.is_some() || (!log.loading && !healthy),
+            hint: log
+                .error
+                .clone()
+                .unwrap_or_else(|| "↑↓ 浏览记录 · 点击行查看右侧详情".into()),
+        }
+    }
+
+    fn access_log_body(&self, log: &AccessLog, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let page = &log.page;
         // Access table
         let table_head = div()
             .h(px(26.))
@@ -473,7 +523,7 @@ impl Workbench {
                         "暂无访问日志"
                     },
                     log.error.clone().unwrap_or_else(|| {
-                        if !log.loading && filter.is_filtered() {
+                        if !log.loading && log.filter.is_filtered() {
                             "试试其他筛选条件".into()
                         } else {
                             String::new()
@@ -486,6 +536,7 @@ impl Workbench {
         } else {
             for (i, entry) in page.entries.iter().enumerate() {
                 let active = log.cursor.selected == i;
+                let selected_ink = (active && t.high_contrast).then_some(t.selection_foreground);
                 let ip = entry.source.ip.as_deref().unwrap_or("—").to_owned();
                 let ts = time(entry.timestamp);
                 let ev = kind_label(&entry.kind).to_owned();
@@ -520,7 +571,11 @@ impl Workbench {
                                 .font_family(mono())
                                 .font_features(tabular_figures())
                                 .typo(Type::CAPTION)
-                                .text_color(rgb(if active { t.text_strong } else { t.muted }))
+                                .text_color(rgb(if active {
+                                    selected_ink.unwrap_or(t.text_strong)
+                                } else {
+                                    t.muted
+                                }))
                                 .child(ts),
                         )
                         .child(
@@ -528,7 +583,11 @@ impl Workbench {
                                 .flex_1()
                                 .min_w_0()
                                 .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-                                .text_color(rgb(if active { t.text_strong } else { t.text }))
+                                .text_color(rgb(if active {
+                                    selected_ink.unwrap_or(t.text_strong)
+                                } else {
+                                    t.text
+                                }))
                                 .truncate()
                                 .child(ev),
                         )
@@ -553,7 +612,7 @@ impl Workbench {
                                     .font_family(mono())
                                     .font_features(tabular_figures())
                                     .typo(Type::CAPTION)
-                                    .text_color(rgb(t.dim))
+                                    .text_color(rgb(selected_ink.unwrap_or(t.dim)))
                                     .truncate()
                                     .child(ip),
                             )
@@ -682,62 +741,11 @@ impl Workbench {
                 )
             });
 
-        let body = div()
+        div()
             .flex_1()
             .min_h_0()
             .flex()
             .child(table_pane)
-            .child(inspector);
-
-        let mut actions = div().flex().items_center().gap(px(space::MD));
-        if filter.is_filtered() {
-            actions = actions.child(
-                action_button(
-                    "log-reset-filter",
-                    "clear",
-                    "重置筛选",
-                    ButtonTone::Default,
-                    t,
-                    false,
-                )
-                .on_click(cx.listener(|v, _, _, cx| v.access_log(Filter::default(), cx))),
-            );
-        }
-        if let Some(before) = page.next_cursor {
-            let next = Filter {
-                before: Some(before),
-                ..filter
-            };
-            actions = actions.child(
-                action_button(
-                    "log-next-page",
-                    "forward",
-                    "更早的记录",
-                    ButtonTone::Default,
-                    t,
-                    false,
-                )
-                .on_click(cx.listener(move |v, _, _, cx| v.access_log(next.clone(), cx))),
-            );
-        }
-        view::Content {
-            filters,
-            body,
-            actions,
-            status: if log.loading {
-                "加载中…".into()
-            } else if log.error.is_some() {
-                "读取失败".into()
-            } else if healthy {
-                format!("本页 {} 条", page.entries.len())
-            } else {
-                format!("已丢弃 {} 条", page.dropped_events)
-            },
-            warning: log.error.is_some() || (!log.loading && !healthy),
-            hint: log
-                .error
-                .clone()
-                .unwrap_or_else(|| "↑↓ 浏览记录 · 点击行查看右侧详情".into()),
-        }
+            .child(inspector)
     }
 }

@@ -32,7 +32,7 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
         cx.background_executor()
             .timer(Duration::from_millis(60))
             .await;
-        if sync && matches!(step, 30..=35 | 40..=45) {
+        if sync && matches!(step, 30..=35 | 40..=45 | 48..=49) {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
                 .await;
@@ -274,8 +274,28 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     step = 44;
                     return Some("left");
                 }
-                45 => {
+                // Reverse mid-transition, then interrupt with reduced motion. Both
+                // tabs must keep their records when a departing page is reused.
+                45 | 47 => {
                     let log = v.dialogs.last().unwrap().log_dialog.as_ref().unwrap();
+                    assert!(log.tab == LogTab::Sync);
+                    assert_eq!(log.sync_records().count(), 1);
+                    if step == 47 {
+                        v.display.manual = true;
+                        v.display.sync(cx);
+                    }
+                    step += 1;
+                    return Some("left");
+                }
+                46 | 48 => {
+                    let log = v.dialogs.last().unwrap().log_dialog.as_ref().unwrap();
+                    assert!(log.tab == LogTab::Access && log.access_ready());
+                    step += 1;
+                    return Some("right");
+                }
+                49 => {
+                    let log = v.dialogs.last().unwrap().log_dialog.as_ref().unwrap();
+                    assert!(cx.reduce_motion());
                     assert!(log.tab == LogTab::Sync);
                     assert_eq!(log.sync_records().count(), 1);
                     std::fs::write(v.host.root.join("smoke.ok"), "sync").unwrap();
