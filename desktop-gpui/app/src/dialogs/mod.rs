@@ -61,7 +61,7 @@ pub struct Dialog {
     pub git_repo_dialog: Option<crate::panels::git::menus::GitRepoDialog>,
     pub git_preview_dialog: Option<crate::panels::git::preview::GitPreviewDialog>,
     pub workspace_origin_dialog: Option<crate::workspace::tabs::OriginPicker>,
-    pub access_log_dialog: Option<crate::servers::log::AccessLogDialog>,
+    pub log_dialog: Option<Box<crate::servers::log::LogDialog>>,
     pub host_info_dialog: Option<crate::picker::HostInfoDialog>,
     pub upload_confirm_dialog: Option<crate::panels::files::transfers::UploadConfirmDialog>,
     pub about_dialog: bool,
@@ -105,7 +105,7 @@ impl Dialog {
             git_repo_dialog: None,
             git_preview_dialog: None,
             workspace_origin_dialog: None,
-            access_log_dialog: None,
+            log_dialog: None,
             host_info_dialog: None,
             upload_confirm_dialog: None,
             about_dialog: false,
@@ -157,8 +157,8 @@ impl Dialog {
         self.workspace_origin_dialog = Some(picker);
         self
     }
-    pub fn access_log_dialog(mut self, log: crate::servers::log::AccessLogDialog) -> Self {
-        self.access_log_dialog = Some(log);
+    pub fn log_dialog(mut self, log: crate::servers::log::LogDialog) -> Self {
+        self.log_dialog = Some(Box::new(log));
         self
     }
     pub fn host_info_dialog(mut self, info: crate::picker::HostInfoDialog) -> Self {
@@ -557,18 +557,13 @@ impl Workbench {
             }
             return true;
         }
-        if let Some(log) = dialog.access_log_dialog.as_mut() {
-            let count = log.entries.len();
+        if let Some(log) = dialog.log_dialog.as_mut() {
+            use crate::servers::log::LogTab;
             match key {
                 "escape" => self.dismiss(window, cx),
-                "up" | "down" if count > 0 => {
-                    if key == "up" {
-                        log.selected = log.selected.saturating_sub(1);
-                    } else {
-                        log.selected = (log.selected + 1).min(count - 1);
-                    }
-                    log.scroll.scroll_to_item(log.selected);
-                }
+                "left" => self.select_log_tab(LogTab::Access, cx),
+                "right" => self.select_log_tab(LogTab::Sync, cx),
+                "up" | "down" => log.move_selection(key == "up"),
                 _ => return false,
             }
             cx.notify();

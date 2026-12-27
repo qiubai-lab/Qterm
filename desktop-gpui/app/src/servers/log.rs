@@ -1,14 +1,18 @@
+mod sync;
+mod view;
+
 use crate::{
     design::{Type, Typography, radius, size, space},
     dialogs::Dialog,
     popover::Popover,
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, icon, status_badge},
     workbench::Workbench,
 };
 use chrono::{DateTime, Utc};
 use gpui::{prelude::*, *};
 use serde::Deserialize;
+use sync::SyncLog;
 use uuid::Uuid;
 
 const KINDS: &[(&str, &str)] = &[
@@ -73,7 +77,7 @@ impl Filter {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Page {
     entries: Vec<Entry>,
@@ -98,14 +102,62 @@ pub struct Entry {
     pub source: Source,
 }
 
-pub struct AccessLogDialog {
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum LogTab {
+    #[default]
+    Access,
+    Sync,
+}
+
+#[derive(Default)]
+pub(crate) struct LogDialog {
+    pub(crate) tab: LogTab,
+    access: AccessLog,
+    sync: SyncLog,
+}
+
+#[derive(Default)]
+struct AccessLog {
     filter: Filter,
-    pub entries: Vec<Entry>,
-    next_cursor: Option<Uuid>,
-    recording_healthy: bool,
-    dropped_events: u64,
-    pub selected: usize,
-    pub scroll: ScrollHandle,
+    page: Page,
+    request: u64,
+    loading: bool,
+    error: Option<String>,
+    cursor: Cursor,
+}
+
+#[derive(Default)]
+struct Cursor {
+    selected: usize,
+    scroll: ScrollHandle,
+}
+
+impl LogDialog {
+    pub(crate) fn access_ready(&self) -> bool {
+        !self.access.loading && self.access.error.is_none() && !self.access.page.entries.is_empty()
+    }
+
+    pub(crate) fn move_selection(&mut self, up: bool) {
+        let (count, cursor) = match self.tab {
+            LogTab::Access => (self.access.page.entries.len(), &mut self.access.cursor),
+            LogTab::Sync => (self.sync.visible().count(), &mut self.sync.cursor),
+        };
+        if count == 0 {
+            return;
+        }
+        cursor.selected = if up {
+            cursor.selected.saturating_sub(1)
+        } else {
+            (cursor.selected + 1).min(count - 1)
+        };
+        cursor.scroll.scroll_to_item(cursor.selected);
+    }
+
+    pub(crate) fn sync_records(
+        &self,
+    ) -> impl Iterator<Item = &qterm_core::domain::configuration_sync::History> {
+        self.sync.visible()
+    }
 }
 
 fn kind_label(kind: &str) -> &str {
@@ -131,34 +183,83 @@ fn read_time(raw: &str) -> Result<Option<i64>, ()> {
 }
 
 impl Workbench {
-    pub(super) fn access_log(&mut self, filter: Filter, cx: &mut Context<Self>) {
+    pub(crate) fn show_logs(&mut self, cx: &mut Context<Self>) {
+        if self.env.locked
+            || !self
+                .env
+                .remote
+                .as_ref()
+                .is_some_and(|r| r.client.access() == qterm_client::Access::Ready)
+        {
+            return;
+        }
+        self.show(Dialog::new("日志记录").log_dialog(LogDialog::default()), cx);
+        self.access_log(Filter::default(), cx);
+    }
+
+    pub(crate) fn select_log_tab(&mut self, tab: LogTab, cx: &mut Context<Self>) {
+        let Some(log) = self
+            .dialogs
+            .last_mut()
+            .and_then(|d| d.log_dialog.as_deref_mut())
+        else {
+            return;
+        };
+        log.tab = tab;
+        if tab == LogTab::Sync && !log.sync.loaded {
+            self.refresh_sync_log(cx);
+        }
+        cx.notify();
+    }
+
+    fn access_log(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        let Some(d) = self.dialogs.last_mut() else {
+            return;
+        };
+        let layer = d.layer_id;
+        let Some(log) = d.log_dialog.as_mut() else {
+            return;
+        };
         let path = filter.path();
+        let access = &mut log.access;
+        access.request += 1;
+        let request = access.request;
+        access.loading = true;
+        access.error = None;
+        cx.notify();
         self.api(
             cx,
             move |c| {
                 Box::pin(async move {
-                    serde_json::from_value::<Page>(c.get(&path).await?)
-                        .map_err(|_| qterm_client::Error::Protocol)
+                    // Keep failures in the access tab so local sync records remain available.
+                    Ok(c.get(&path).await.and_then(|value| {
+                        serde_json::from_value::<Page>(value)
+                            .map_err(|_| qterm_client::Error::Protocol)
+                    }))
                 })
             },
-            move |v, page, cx| {
-                let state = AccessLogDialog {
-                    filter,
-                    entries: page.entries,
-                    next_cursor: page.next_cursor,
-                    recording_healthy: page.recording_healthy,
-                    dropped_events: page.dropped_events,
-                    selected: 0,
-                    scroll: Default::default(),
+            move |v, result, _| {
+                let Some(log) = v
+                    .dialogs
+                    .iter_mut()
+                    .find(|d| d.layer_id == layer)
+                    .and_then(|d| d.log_dialog.as_mut())
+                else {
+                    return;
                 };
-                if let Some(top) = v.dialogs.last_mut()
-                    && top.access_log_dialog.is_some()
-                {
-                    top.access_log_dialog = Some(state);
-                    cx.notify();
+                let access = &mut log.access;
+                if access.request != request {
                     return;
                 }
-                v.show(Dialog::new("服务器访问记录").access_log_dialog(state), cx);
+                access.loading = false;
+                match result {
+                    Ok(page) => {
+                        access.page = page;
+                        access.filter = filter;
+                        access.cursor = Cursor::default();
+                    }
+                    Err(error) => access.error = Some(error.to_string()),
+                }
             },
         )
     }
@@ -214,62 +315,40 @@ impl Workbench {
         self.show(dialog, cx);
     }
 
-    pub(crate) fn access_log_dialog_view(
+    fn access_log_view(
         &self,
-        d: &Dialog,
-        log: &AccessLogDialog,
+        log: &AccessLog,
+        narrow: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> view::Content {
         let t = self.theme();
         let filter = log.filter.clone();
-        let healthy = log.recording_healthy && log.dropped_events == 0;
+        let page = &log.page;
+        let healthy = page.recording_healthy && page.dropped_events == 0;
 
-        // 1. Header with health/count badge + inline quick filters
-        let mut outcome_bar = div()
-            .h(px(size::CONTROL_SM))
-            .p(px(2.))
-            .rounded(px(radius::MD))
-            .bg(rgb(t.panel_bg()))
-            .border_1()
-            .border_color(rgb(t.subtle))
-            .flex()
-            .items_center()
-            .gap(px(2.));
-        for (i, (opt, label)) in [(None, "全部"), (Some(true), "成功"), (Some(false), "失败")]
-            .into_iter()
-            .enumerate()
-        {
-            let active = filter.success == opt;
-            let next = Filter {
-                before: None,
-                success: opt,
-                ..filter.clone()
-            };
-            outcome_bar = outcome_bar.child(
-                div()
-                    .id(("log-outcome", i))
-                    .role(Role::Tab)
-                    .aria_selected(active)
-                    .h_full()
-                    .px(px(space::MD))
-                    .rounded(px(radius::SM))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
-                    .when(active, |el| {
-                        el.bg(t.segmented_thumb_bg())
-                            .text_color(rgb(t.segmented_thumb_fg()))
-                    })
-                    .when(!active, |el| {
-                        el.text_color(rgb(t.muted))
-                            .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text)))
-                    })
-                    .child(label)
-                    .on_click(cx.listener(move |v, _, _, cx| v.access_log(next.clone(), cx))),
-            );
-        }
-
+        let outcome_bar = self.log_segments(
+            "log-outcome",
+            ["全部", "成功", "失败"],
+            match filter.success {
+                None => 0,
+                Some(true) => 1,
+                Some(false) => 2,
+            },
+            {
+                let filter = filter.clone();
+                move |v, i, cx| {
+                    v.access_log(
+                        Filter {
+                            before: None,
+                            success: [None, Some(true), Some(false)][i],
+                            ..filter.clone()
+                        },
+                        cx,
+                    )
+                }
+            },
+            cx,
+        );
         let kind_text = filter.kind.map(kind_label).unwrap_or("全部类型");
         let kind_filter = filter.clone();
         let kind_btn = div()
@@ -337,77 +416,14 @@ impl Workbench {
             .child("时间范围")
             .on_click(cx.listener(move |v, _, _, cx| v.log_time_filter(time_filter.clone(), cx)));
 
-        let header = div()
+        let filters = div()
             .flex()
-            .flex_shrink_0()
             .items_center()
-            .justify_between()
-            .gap(px(space::MD))
-            .px(px(space::XL))
-            .py(px(space::LG))
-            .border_b_1()
-            .border_color(rgb(t.subtle))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .min_w_0()
-                    .child(
-                        div()
-                            .size(px(28.))
-                            .rounded(px(radius::MD))
-                            .bg(rgb(t.accent_bg))
-                            .border_1()
-                            .border_color(rgb(t.group_heading_border()))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .child(icon("history", size::ICON_SM, t.accent)),
-                    )
-                    .child(
-                        div()
-                            .typo(Type::TITLE)
-                            .text_color(rgb(t.text_strong))
-                            .child("服务器访问记录"),
-                    )
-                    .child(
-                        status_badge(
-                            if healthy {
-                                format!("本页 {} 条 · UTC", log.entries.len())
-                            } else {
-                                format!("已丢弃 {} 条", log.dropped_events)
-                            },
-                            Some(if healthy { t.accent } else { t.warning }),
-                            if healthy { t.accent } else { t.warning },
-                            if healthy { t.accent_bg } else { t.warning_bg },
-                            if healthy {
-                                t.group_heading_border()
-                            } else {
-                                t.warning
-                            },
-                        )
-                        .font_family(mono())
-                        .font_features(tabular_figures()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::SM))
-                    .flex_shrink_0()
-                    .child(outcome_bar)
-                    .child(kind_btn)
-                    .child(time_btn)
-                    .child(
-                        tool("dialog-dismiss", "close", "", t, false)
-                            .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
-                    ),
-            );
-
-        // 2. Left Audit Table
+            .gap(px(space::SM))
+            .child(outcome_bar)
+            .child(kind_btn)
+            .child(time_btn);
+        // Access table
         let table_head = div()
             .h(px(26.))
             .px(px(space::LG))
@@ -423,47 +439,53 @@ impl Workbench {
             .child(div().w(px(126.)).flex_shrink_0().child("时间 (UTC)"))
             .child(div().flex_1().min_w_0().child("事件"))
             .child(div().w(px(58.)).flex_shrink_0().child("结果"))
-            .child(
-                div()
-                    .w(px(106.))
-                    .flex_shrink_0()
-                    .flex()
-                    .justify_end()
-                    .child("来源 IP"),
-            );
+            .when(!narrow, |head| {
+                head.child(
+                    div()
+                        .w(px(106.))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .child("来源 IP"),
+                )
+            });
 
         let mut rows = div()
             .id("access-log-rows")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&log.scroll)
+            .track_scroll(&log.cursor.scroll)
             .flex()
             .flex_col()
             .p(px(space::XS))
             .gap(px(1.));
 
-        if log.entries.is_empty() {
+        if page.entries.is_empty() {
             rows = rows.child(
-                div()
-                    .flex_1()
-                    .py(px(48.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(space::SM))
-                    .child(icon("history", size::ICON_LG, t.dim))
-                    .child(
-                        div()
-                            .typo(Type::BODY_SM)
-                            .text_color(rgb(t.muted))
-                            .child("当前筛选条件下暂无访问记录"),
-                    ),
+                crate::ui::empty_state(
+                    "history",
+                    if log.loading {
+                        "正在加载访问日志…"
+                    } else if log.error.is_some() {
+                        "无法加载访问日志"
+                    } else {
+                        "暂无访问日志"
+                    },
+                    log.error.clone().unwrap_or_else(|| {
+                        if !log.loading && filter.is_filtered() {
+                            "试试其他筛选条件".into()
+                        } else {
+                            String::new()
+                        }
+                    }),
+                    t,
+                )
+                .p(px(space::SM)),
             );
         } else {
-            for (i, entry) in log.entries.iter().enumerate() {
-                let active = log.selected == i;
+            for (i, entry) in page.entries.iter().enumerate() {
+                let active = log.cursor.selected == i;
                 let ip = entry.source.ip.as_deref().unwrap_or("—").to_owned();
                 let ts = time(entry.timestamp);
                 let ev = kind_label(&entry.kind).to_owned();
@@ -521,26 +543,26 @@ impl Workbench {
                                 t.danger
                             },
                         )))
-                        .child(
-                            div()
-                                .w(px(106.))
-                                .flex_shrink_0()
-                                .flex()
-                                .justify_end()
-                                .font_family(mono())
-                                .font_features(tabular_figures())
-                                .typo(Type::CAPTION)
-                                .text_color(rgb(t.dim))
-                                .truncate()
-                                .child(ip),
-                        )
+                        .when(!narrow, |row| {
+                            row.child(
+                                div()
+                                    .w(px(106.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .justify_end()
+                                    .font_family(mono())
+                                    .font_features(tabular_figures())
+                                    .typo(Type::CAPTION)
+                                    .text_color(rgb(t.dim))
+                                    .truncate()
+                                    .child(ip),
+                            )
+                        })
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            if let Some(state) = v
-                                .dialogs
-                                .last_mut()
-                                .and_then(|d| d.access_log_dialog.as_mut())
+                            if let Some(state) =
+                                v.dialogs.last_mut().and_then(|d| d.log_dialog.as_mut())
                             {
-                                state.selected = i;
+                                state.access.cursor.selected = i;
                                 cx.notify();
                             }
                         })),
@@ -557,9 +579,10 @@ impl Workbench {
             .child(table_head)
             .child(rows);
 
-        // 3. Right Fixed-Width Detail Inspector (224px, zero layout shift)
+        // 3. Access details
         let detail_row = |label: &'static str, value: String, is_mono: bool| {
             div()
+                .flex_shrink_0()
                 .flex()
                 .flex_col()
                 .gap(px(space::XXS))
@@ -576,7 +599,9 @@ impl Workbench {
         };
 
         let inspector = div()
-            .w(px(224.))
+            .id("log-inspector")
+            .overflow_y_scroll()
+            .w(px(if narrow { 168. } else { 224. }))
             .flex_shrink_0()
             .min_h_0()
             .bg(rgb(t.panel_bg()))
@@ -585,8 +610,8 @@ impl Workbench {
             .p(px(space::LG))
             .flex()
             .flex_col()
-            .gap(px(space::LG))
-            .when_some(log.entries.get(log.selected), |col, entry| {
+            .gap(px(if narrow { space::SM } else { space::LG }))
+            .when_some(page.entries.get(log.cursor.selected), |col, entry| {
                 let ok = entry.success;
                 let ip = entry.source.ip.as_deref().unwrap_or("—").to_owned();
                 let browser = entry.source.browser.as_deref().unwrap_or("—").to_owned();
@@ -648,7 +673,7 @@ impl Workbench {
                         .child(detail_row("结果详情", reason, false)),
                 )
             })
-            .when(log.entries.get(log.selected).is_none(), |col| {
+            .when(page.entries.get(log.cursor.selected).is_none(), |col| {
                 col.items_center().justify_center().child(
                     div()
                         .typo(Type::CAPTION)
@@ -664,124 +689,55 @@ impl Workbench {
             .child(table_pane)
             .child(inspector);
 
-        // 4. Clean 48px Footer
-        let has_next = log.next_cursor.is_some();
-        let next_filter = log.next_cursor.map(|cursor| Filter {
-            before: Some(cursor),
-            ..filter.clone()
-        });
-        let filtered = filter.is_filtered();
-        let footer = div()
-            .h(px(size::DIALOG_FOOTER))
-            .px(px(space::XL))
-            .border_t_1()
-            .border_color(rgb(t.subtle))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_between()
-            .gap(px(space::MD))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .child(
-                        div()
-                            .typo(Type::CAPTION)
-                            .text_color(rgb(t.dim))
-                            .child("↑↓ 浏览记录 · 点击行查看右侧详情"),
-                    )
-                    .when(filtered, |bar| {
-                        bar.child(
-                            action_button(
-                                "log-reset-filter",
-                                "clear",
-                                "重置筛选",
-                                ButtonTone::Default,
-                                t,
-                                false,
-                            )
-                            .on_click(
-                                cx.listener(|v, _, _, cx| v.access_log(Filter::default(), cx)),
-                            ),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .when(has_next, |bar| {
-                        let next = next_filter.clone().unwrap();
-                        bar.child(
-                            action_button(
-                                "log-next-page",
-                                "forward",
-                                "更早的记录",
-                                ButtonTone::Default,
-                                t,
-                                false,
-                            )
-                            .on_click(
-                                cx.listener(move |v, _, _, cx| v.access_log(next.clone(), cx)),
-                            ),
-                        )
-                    })
-                    .child(
-                        action_button(
-                            "log-refresh",
-                            "refresh",
-                            "最新记录",
-                            ButtonTone::Default,
-                            t,
-                            false,
-                        )
-                        .on_click(cx.listener(|v, _, _, cx| v.access_log(Filter::default(), cx))),
-                    )
-                    .child(
-                        action_button("log-close", "check", "关闭", ButtonTone::Primary, t, true)
-                            .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
-                    ),
-            );
-
-        let panel = div()
-            .id("dialog")
-            .role(Role::Dialog)
-            .aria_label(d.title.clone())
-            .flex()
-            .flex_col()
-            .w(px(740.))
-            .h(px(520.))
-            .max_w(relative(0.92))
-            .max_h(relative(0.86))
-            .overflow_hidden()
-            .rounded(px(radius::XL))
-            .bg(t.floating_bg())
-            .border_1()
-            .border_color(t.floating_border())
-            .shadow(t.floating_shadow())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(header)
-            .child(body)
-            .child(footer);
-
-        let closing = d.closing;
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .occlude()
-            .when(!closing, |el| {
-                el.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
+        let mut actions = div().flex().items_center().gap(px(space::MD));
+        if filter.is_filtered() {
+            actions = actions.child(
+                action_button(
+                    "log-reset-filter",
+                    "clear",
+                    "重置筛选",
+                    ButtonTone::Default,
+                    t,
+                    false,
                 )
-            })
-            .child(panel)
-            .into_any_element()
+                .on_click(cx.listener(|v, _, _, cx| v.access_log(Filter::default(), cx))),
+            );
+        }
+        if let Some(before) = page.next_cursor {
+            let next = Filter {
+                before: Some(before),
+                ..filter
+            };
+            actions = actions.child(
+                action_button(
+                    "log-next-page",
+                    "forward",
+                    "更早的记录",
+                    ButtonTone::Default,
+                    t,
+                    false,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| v.access_log(next.clone(), cx))),
+            );
+        }
+        view::Content {
+            filters,
+            body,
+            actions,
+            status: if log.loading {
+                "加载中…".into()
+            } else if log.error.is_some() {
+                "读取失败".into()
+            } else if healthy {
+                format!("本页 {} 条", page.entries.len())
+            } else {
+                format!("已丢弃 {} 条", page.dropped_events)
+            },
+            warning: log.error.is_some() || (!log.loading && !healthy),
+            hint: log
+                .error
+                .clone()
+                .unwrap_or_else(|| "↑↓ 浏览记录 · 点击行查看右侧详情".into()),
+        }
     }
 }

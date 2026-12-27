@@ -362,7 +362,14 @@ impl Workbench {
                 .settings_editor(editor),
             cx,
         );
-        self.load_sync_history(cx);
+        self.read_sync_history(cx, |dialog, records| {
+            if let Some(editor) = &mut dialog.settings_editor
+                && editor.last_sync.is_none()
+                && let Ok(records) = records
+            {
+                editor.last_sync = records.first().map(|h| h.time);
+            }
+        });
         if local {
             let host = self.host.clone();
             let job = self

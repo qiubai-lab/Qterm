@@ -416,11 +416,11 @@ impl Workbench {
                 sec = sec.child(self.env_menu_row(
                     "env-log",
                     "history",
-                    "访问记录",
+                    "日志记录",
                     false,
                     cx.listener(|v, _, _, cx| {
                         v.close_top_dialog(cx);
-                        v.access_log(Default::default(), cx);
+                        v.show_logs(cx);
                     }),
                 ));
             }

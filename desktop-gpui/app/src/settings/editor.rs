@@ -147,7 +147,7 @@ pub const TERMINAL_LOCK_PRESETS: [(&str, &str); 5] = [
 
 pub struct SettingsEditor {
     pub local: bool,
-    pub sync_history: Vec<qterm_core::domain::configuration_sync::History>,
+    pub last_sync: Option<u64>,
     pub location_managed: bool,
     pub active_root: String,
     pub pending_root: Option<String>,
@@ -201,7 +201,7 @@ impl SettingsEditor {
         ];
         Self {
             local,
-            sync_history: Vec::new(),
+            last_sync: None,
             location_managed,
             active_root,
             pending_root: None,

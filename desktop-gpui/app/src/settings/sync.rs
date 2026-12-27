@@ -19,7 +19,6 @@ pub enum Step {
     Verify,
     Preview,
     Done,
-    History,
 }
 
 pub struct Wizard {
@@ -29,7 +28,7 @@ pub struct Wizard {
     pub origin: String,
     pub session: Option<SyncSession>,
     pub error: Option<String>,
-    pub history: Vec<History>,
+    pub result: Option<History>,
     pub(crate) scroll: gpui::ScrollHandle,
     scope: Scope,
 }
@@ -69,10 +68,17 @@ fn passwords(d: &mut Dialog) {
         .into();
 }
 impl Workbench {
-    pub(super) fn load_sync_history(&mut self, cx: &mut Context<Self>) {
+    // Both settings and the log viewer read the existing per-origin ledger.
+    pub(crate) fn read_sync_history(
+        &mut self,
+        cx: &mut Context<Self>,
+        apply: impl FnOnce(&mut Dialog, Result<Vec<History>, &'static str>) + 'static,
+    ) {
         let Some(server) = &self.env.remote else {
             return;
         };
+        let epoch = self.access_epoch;
+        let env = self.env.id;
         let origin = server.client.origin();
         let root = self.host.root.clone();
         let Some(layer) = self.dialogs.last().map(|d| d.layer_id) else {
@@ -83,28 +89,21 @@ impl Workbench {
             .handle
             .spawn_blocking(move || history(&root, &origin));
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(list)) = job.await {
-                let _ = this.update(cx, |v, cx| {
-                    if let Some(ed) = v
-                        .dialogs
-                        .iter_mut()
-                        .find(|d| d.layer_id == layer)
-                        .and_then(|d| d.settings_editor.as_mut())
-                    {
-                        ed.sync_history = list;
-                        cx.notify();
-                    }
-                });
-            }
+            let records = job.await.unwrap_or(Err("无法读取同步记录"));
+            let _ = this.update(cx, |v, cx| {
+                if v.env.id == env
+                    && v.access_epoch == epoch
+                    && !v.env.locked
+                    && let Some(dialog) = v.dialogs.iter_mut().find(|d| d.layer_id == layer)
+                {
+                    apply(dialog, records);
+                    cx.notify();
+                }
+            });
         })
         .detach();
     }
-    pub(crate) fn open_sync(
-        &mut self,
-        direction: Direction,
-        history_only: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn open_sync(&mut self, direction: Direction, cx: &mut Context<Self>) {
         let Some(server) = &self.env.remote else {
             return;
         };
@@ -114,30 +113,16 @@ impl Workbench {
         let Ok(scope) = server.client.scope() else {
             return;
         };
-        let mut dialog = Dialog::new(if history_only {
-            "同步历史"
-        } else {
-            "配置同步"
-        });
-        let history = self
-            .dialogs
-            .last()
-            .and_then(|d| d.settings_editor.as_ref())
-            .map(|e| e.sync_history.clone())
-            .unwrap_or_default();
+        let mut dialog = Dialog::new("配置同步");
         dialog.sync_wizard = Some(Box::new(Wizard {
-            step: if history_only {
-                Step::History
-            } else {
-                Step::Types
-            },
+            step: Step::Types,
             direction,
             origin: server.client.origin(),
             options: MergeOptions {
                 connections: true,
                 ..Default::default()
             },
-            history,
+            result: None,
             scroll: Default::default(),
             session: None,
             error: None,
@@ -192,7 +177,7 @@ impl Workbench {
         let remote_id = self.env.id;
         w.error = None;
         match w.step {
-            Step::History | Step::Done => self.close_top_dialog(cx),
+            Step::Done => self.close_top_dialog(cx),
             Step::Types => {
                 w.step = Step::Verify;
                 passwords(d);
@@ -276,14 +261,15 @@ impl Workbench {
                                     }
                                 }
                             }
-                            if let Some(editor) = v
-                                .dialogs
-                                .iter_mut()
-                                .rev()
-                                .find_map(|d| d.settings_editor.as_mut())
+                            if v.env.id == remote_id
+                                && v.dialogs.last().is_some_and(|d| d.layer_id == layer)
+                                && let Some(editor) = v
+                                    .dialogs
+                                    .iter_mut()
+                                    .rev()
+                                    .find_map(|d| d.settings_editor.as_mut())
                             {
-                                editor.sync_history.insert(0, record.clone());
-                                editor.sync_history.truncate(30);
+                                editor.last_sync = Some(record.time);
                             }
                         }
                         let Some(d) = v.dialogs.last_mut().filter(|d| d.layer_id == layer) else {
@@ -293,7 +279,7 @@ impl Workbench {
                         let w = d.sync_wizard.as_mut().unwrap();
                         match result {
                             Ok((record, directory)) => {
-                                w.history.insert(0, record);
+                                w.result = Some(record);
                                 w.step = Step::Done;
                                 if directory.is_err() {
                                     w.error = Some(

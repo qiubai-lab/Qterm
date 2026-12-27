@@ -204,8 +204,8 @@ impl Workbench {
         if let Some(picker) = &d.workspace_origin_dialog {
             return self.workspace_origin_dialog_view(d, picker, cx);
         }
-        if let Some(log) = &d.access_log_dialog {
-            return self.access_log_dialog_view(d, log, cx);
+        if let Some(log) = &d.log_dialog {
+            return self.log_dialog_view(d, log, viewport, cx);
         }
         if let Some(info) = &d.host_info_dialog {
             return self.host_info_dialog_view(info, cx);

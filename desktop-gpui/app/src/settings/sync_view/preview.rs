@@ -1,6 +1,7 @@
-use super::{Wizard, sync_check};
+use super::{Wizard, check_mark};
 use crate::{
-    design::{Type, Typography, radius, size, space},
+    design::{Type, Typography, motion, radius, size, space},
+    theme::tabular_figures,
     ui::{HoverTipExt, icon},
     workbench::Workbench,
 };
@@ -50,7 +51,13 @@ fn label(kind: Kind) -> &'static str {
     }
 }
 
+const CHOICE: f32 = 38.;
+const CHOICE_ALL: f32 = 58.;
+const CHOICE_INSET: f32 = 2.;
+
 impl Workbench {
+    /// Segmented keep / replace / copy control with a spring-driven thumb.
+    /// Every segment has a fixed width, so the thumb only moves horizontally.
     fn conflict_actions(
         &self,
         index: usize,
@@ -59,7 +66,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
+        let width = if key.is_none() { CHOICE_ALL } else { CHOICE };
+        let options = [
+            ("保留", Choice::Keep),
+            ("覆盖", Choice::Replace),
+            ("另存", Choice::Copy),
+        ];
         let mut group = div()
+            .relative()
             .flex()
             .items_center()
             .flex_shrink_0()
@@ -68,15 +82,28 @@ impl Workbench {
             .border_1()
             .border_color(rgb(t.border))
             .overflow_hidden()
-            .bg(rgb(t.surface));
-        for (i, (title, choice)) in [
-            ("保留", Choice::Keep),
-            ("覆盖", Choice::Replace),
-            ("另存", Choice::Copy),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+            .bg(rgb(t.control_bg()));
+        if let Some(slot) = options.iter().position(|(_, c)| Some(*c) == selection) {
+            group = group.child(
+                div()
+                    .absolute()
+                    .top(px(CHOICE_INSET))
+                    .bottom(px(CHOICE_INSET))
+                    .w(px(width - 2. * CHOICE_INSET))
+                    .rounded(px(radius::SM))
+                    .bg(rgb(t.accent_bg))
+                    .border_1()
+                    .border_color(rgb(t.group_heading_border()))
+                    .with_spring(
+                        ("sync-choice-thumb", index),
+                        SpringAnimation::new(motion::SPRING_CONTROL)
+                            .to(slot as f32 * width)
+                            .with_epsilon(0.25),
+                        |thumb, x| thumb.left(px(x + CHOICE_INSET)),
+                    ),
+            );
+        }
+        for (i, (title, choice)) in options.into_iter().enumerate() {
             let selected = selection == Some(choice);
             let target = key.clone();
             let text = if target.is_none() {
@@ -91,16 +118,17 @@ impl Workbench {
                     .aria_label(text.clone())
                     .aria_selected(selected)
                     .h_full()
+                    .w(px(width))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .px(px(space::SM))
+                    .justify_center()
                     .typo(Type::LABEL)
                     .cursor_pointer()
-                    .when(i > 0, |b| b.border_l_1().border_color(rgb(t.border)))
-                    .text_color(rgb(if selected { t.accent } else { t.text }))
-                    .when(selected, |b| b.bg(rgb(t.accent_bg)))
-                    .when(!selected, |b| b.hover(move |h| h.bg(rgb(t.hover))))
+                    .text_color(rgb(if selected { t.accent } else { t.muted }))
+                    .when(!selected, |b| {
+                        b.hover(move |h| h.text_color(rgb(t.text_strong)))
+                    })
                     .child(text)
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.sync_edit(cx, |w| {
@@ -132,7 +160,7 @@ impl Workbench {
         let mut summary = div()
             .flex()
             .items_center()
-            .gap(px(space::LG))
+            .gap(px(space::XL))
             .h(px(size::NOTICE_HEIGHT))
             .flex_shrink_0()
             .border_b_1()
@@ -152,7 +180,14 @@ impl Workbench {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(space::XS))
+                    .gap(px(space::SM))
+                    .child(
+                        div()
+                            .size(px(space::SM))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(rgb(if n == 0 { t.border } else { color })),
+                    )
                     .child(
                         div()
                             .typo(Type::BODY_SM)
@@ -162,15 +197,24 @@ impl Workbench {
                     .child(
                         div()
                             .typo(Type::BODY_STRONG)
-                            .text_color(rgb(color))
+                            .font_features(tabular_figures())
+                            .text_color(rgb(if n == 0 { t.dim } else { color }))
                             .child(n.to_string()),
                     ),
             );
         }
         if rows.values().any(|r| r.conflict) {
+            let mut choices = rows.values().filter(|r| r.conflict).map(|r| {
+                s.selection
+                    .choices
+                    .get(&r.source)
+                    .copied()
+                    .unwrap_or_default()
+            });
+            let uniform = choices.next().filter(|first| choices.all(|c| c == *first));
             summary = summary
                 .child(div().flex_1())
-                .child(self.conflict_actions(0, None, None, cx));
+                .child(self.conflict_actions(0, None, uniform, cx));
         }
         let mut col = div()
             .id("sync-items")
@@ -191,13 +235,13 @@ impl Workbench {
             let key = item.key();
             let row = rows.get(&key);
             let checked = !s.selection.excluded.contains(&key);
-            let (status, color) = match row.map(|r| r.action) {
-                Some(Action::Add) => ("新增", t.accent),
-                Some(Action::Update) => ("更新", t.accent),
-                Some(Action::Skip) => ("跳过", t.muted),
-                Some(Action::Conflict) => ("冲突", t.warning),
-                Some(Action::Blocked) => ("无法同步", t.warning),
-                None => ("未选", t.dim),
+            let (status, color, tint) = match row.map(|r| r.action) {
+                Some(Action::Add) => ("新增", t.accent, t.accent_bg),
+                Some(Action::Update) => ("更新", t.accent, t.accent_bg),
+                Some(Action::Skip) => ("跳过", t.muted, t.surface),
+                Some(Action::Conflict) => ("冲突", t.warning, t.warning_bg),
+                Some(Action::Blocked) => ("无法同步", t.warning, t.warning_bg),
+                None => ("未选", t.dim, t.surface),
             };
             let source = description(&item.data);
             let description = match row.and_then(|r| r.previous.as_ref()).map(description) {
@@ -239,7 +283,7 @@ impl Workbench {
                         .gap(px(space::MD))
                         .flex_1()
                         .min_w_0()
-                        .child(sync_check(checked, t))
+                        .child(check_mark(("sync-line-check", i), checked, t))
                         .child(icon(
                             match item.kind() {
                                 Kind::Group => "files",
@@ -286,7 +330,7 @@ impl Workbench {
                     div()
                         .rounded(px(radius::SM))
                         .px(px(space::SM))
-                        .bg(rgb(t.surface))
+                        .bg(rgb(tint))
                         .h(px(size::CONTROL_XS))
                         .flex_shrink_0()
                         .flex()

@@ -141,11 +141,6 @@ impl Environment {
 }
 
 impl Workbench {
-    pub(crate) fn show_access_log(&mut self, cx: &mut Context<Self>) {
-        if !self.env.locked && self.env.remote.is_some() {
-            self.access_log(Default::default(), cx);
-        }
-    }
     pub fn environment(&mut self, id: Uuid) -> Option<&mut Environment> {
         if self.env.id == id {
             Some(&mut self.env)

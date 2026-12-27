@@ -235,12 +235,12 @@ impl Workbench {
                     div()
                         .id("access-log")
                         .role(Role::Button)
-                        .aria_label("访问记录")
+                        .aria_label("日志记录")
                         .hover_tip(
                             if log_enabled {
-                                "访问记录"
+                                "日志记录"
                             } else {
-                                "连接服务器后可查看访问记录"
+                                "连接服务器后可查看日志记录"
                             },
                             t,
                         )
@@ -258,7 +258,7 @@ impl Workbench {
                         .when(log_enabled, |d| {
                             d.cursor_pointer()
                                 .hover(move |s| s.bg(rgb(t.hover)))
-                                .on_click(cx.listener(|v, _, _, cx| v.show_access_log(cx)))
+                                .on_click(cx.listener(|v, _, _, cx| v.show_logs(cx)))
                         }),
                 )
             })

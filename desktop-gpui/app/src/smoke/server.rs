@@ -1,4 +1,5 @@
 use super::{Action, Workbench, tui, type_text};
+use crate::servers::log::LogTab;
 use gpui::{AnyWindowHandle, AsyncApp, WeakEntity, px, size};
 use qterm_client::Access;
 use qterm_runtime::Phase;
@@ -31,7 +32,7 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
         cx.background_executor()
             .timer(Duration::from_millis(60))
             .await;
-        if sync && matches!(step, 30..=35 | 40..=41) {
+        if sync && matches!(step, 30..=35 | 40..=45) {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
                 .await;
@@ -50,7 +51,7 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                 client = v.remote_client();
             }
             let access = client.as_ref().map(|client| client.access());
-            if sync && matches!(step, 33..=35 | 40..=41) {
+            if sync && matches!(step, 33..=35 | 40) {
                 let wizard = v.dialogs.last().unwrap().sync_wizard.as_ref().unwrap();
                 assert!(wizard.scroll.bounds().size.height > px(0.));
                 assert_eq!(wizard.scroll.max_offset().y, px(0.), "sync step {step}");
@@ -77,7 +78,6 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     v.settings(cx);
                     v.open_sync(
                         qterm_core::domain::configuration_sync::Direction::Download,
-                        false,
                         cx,
                     );
                     assert!(v.dialogs.last().unwrap().settings_editor.is_some());
@@ -166,7 +166,6 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     }
                     v.open_sync(
                         qterm_core::domain::configuration_sync::Direction::Download,
-                        false,
                         cx,
                     );
                     step = 33;
@@ -226,7 +225,7 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                         step = 39;
                         return Some("enter");
                     }
-                    assert_eq!(w.history[0].added, 1);
+                    assert_eq!(w.result.as_ref().unwrap().added, 1);
                     assert_eq!(
                         v.host.profiles.list_groups().unwrap()[0].name(),
                         "smoke group"
@@ -235,16 +234,50 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                 }
                 40 => {
                     v.close_top_dialog(cx);
-                    v.open_sync(
-                        qterm_core::domain::configuration_sync::Direction::Download,
-                        true,
-                        cx,
+                    assert!(
+                        v.dialogs
+                            .last()
+                            .unwrap()
+                            .settings_editor
+                            .as_ref()
+                            .unwrap()
+                            .last_sync
+                            .is_some()
                     );
+                    v.close_top_dialog(cx);
+                    v.show_logs(cx);
                     step = 41;
                 }
-                41 => {
-                    let w = v.dialogs.last().unwrap().sync_wizard.as_ref().unwrap();
-                    assert_eq!(w.history.len(), 1);
+                41 | 44 => {
+                    let d = v.dialogs.last().unwrap();
+                    assert_eq!(d.title, "日志记录");
+                    let log = d.log_dialog.as_ref().unwrap();
+                    assert!(log.tab == LogTab::Access);
+                    if !log.access_ready() {
+                        return None;
+                    }
+                    step += 1;
+                    return Some("right");
+                }
+                42 => {
+                    let log = v.dialogs.last().unwrap().log_dialog.as_ref().unwrap();
+                    assert!(log.tab == LogTab::Sync);
+                    if log.sync_records().count() == 0 {
+                        return None;
+                    }
+                    assert_eq!(log.sync_records().count(), 1);
+                    assert_eq!(log.sync_records().next().unwrap().added, 1);
+                    step = 43;
+                    return Some("resize-logs");
+                }
+                43 => {
+                    step = 44;
+                    return Some("left");
+                }
+                45 => {
+                    let log = v.dialogs.last().unwrap().log_dialog.as_ref().unwrap();
+                    assert!(log.tab == LogTab::Sync);
+                    assert_eq!(log.sync_records().count(), 1);
                     std::fs::write(v.host.root.join("smoke.ok"), "sync").unwrap();
                     step = 7;
                 }
@@ -344,6 +377,12 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
             break;
         }
         if let Ok(Some(key)) = result {
+            if key == "resize-logs" {
+                handle
+                    .update(cx, |_, w, _| w.resize(size(px(940.), px(640.))))
+                    .unwrap();
+                continue;
+            }
             if key == "resize-sync" {
                 handle
                     .update(cx, |_, w, _| w.resize(size(px(520.), px(410.))))
