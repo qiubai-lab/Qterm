@@ -1,4 +1,4 @@
-"""Audit the entire desktop lockfile. Limit the Linux desktop exception to 1.0.2."""
+"""Audit the entire desktop lockfile. Limit the Linux desktop exception to 1.0.3."""
 import json
 from pathlib import Path
 import subprocess
@@ -19,7 +19,7 @@ def graph(app, target):
          "-p", app, "--prefix", "none", "--format", "{p}"],
         cwd=ROOT / workspace, encoding="utf-8")
     packages = {tuple(line.split()[:2]) for line in output.splitlines()}
-    check((app, "v1.0.2") in packages, f"Expected {app} 1.0.2 for {target}")
+    check((app, "v1.0.3") in packages, f"Expected {app} 1.0.3 for {target}")
     return (PACKAGE[0], "v" + PACKAGE[1]) in packages
 
 
@@ -39,7 +39,7 @@ def validate(status, findings):
     for target in DESKTOPS:
         check(not graph("qterm-desktop", target), f"Affected zbus in desktop build for {target}")
     check(not graph("qterm-server", "all"), "Affected zbus in the server graph")
-    print(f"::warning::{ADVISORY} accepted for Qterm 1.0.2 Linux desktop source builds only. "
+    print(f"::warning::{ADVISORY} accepted for Qterm 1.0.3 Linux desktop source builds only. "
           "zbus 5.19.0 can lose its D-Bus connection on an unknown header. "
           "Windows, macOS and server graphs exclude this dependency.")
 

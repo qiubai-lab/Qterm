@@ -1,4 +1,4 @@
-"""Exercise the 1.0.2 exception without network or dependency downloads."""
+"""Exercise the 1.0.3 exception without network or dependency downloads."""
 import unittest
 from unittest.mock import patch
 
@@ -32,7 +32,7 @@ class AuditTest(unittest.TestCase):
         def output(command, **kwargs):
             target = command[command.index("--target") + 1]
             app = command[command.index("-p") + 1]
-            return f"{app} v1.0.2 (path)\n" + ("zbus v5.19.0 (*)\n" if target in affected else "")
+            return f"{app} v1.0.3 (path)\n" + ("zbus v5.19.0 (*)\n" if target in affected else "")
 
         tree.side_effect = output
         affected = {audit.LINUX}
@@ -47,9 +47,10 @@ class AuditTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit.validate(1, self.findings)
         tree.side_effect = None
-        tree.return_value = "qterm-desktop v1.0.3\nzbus v5.19.0\n"
-        with self.assertRaises(ValueError):
-            audit.validate(1, self.findings)
+        for version in ("1.0.2", "1.0.4"):
+            tree.return_value = f"qterm-desktop v{version}\nzbus v5.19.0\n"
+            with self.assertRaises(ValueError):
+                audit.graph("qterm-desktop", audit.LINUX)
 
 
 if __name__ == "__main__":
