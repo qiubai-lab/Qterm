@@ -150,39 +150,17 @@ impl Client {
         {
             return Err(Error::InvalidRequest);
         }
+        if method == Method::PUT && (path == "/workspace" || path.starts_with("/runtime/panes/")) {
+            let result = self.save_operation(path, body, &scope).await;
+            self.cache.lock().unwrap().uncertain();
+            return result;
+        }
         let mut request = self.request(method, path)?;
         if !body.is_null() {
             request = request.json(&body)
         }
         self.exchange(request, &scope, true).await
     }
-    pub async fn save_draft(
-        &self,
-        scope: &Scope,
-        key: &str,
-        revision: u64,
-        base: Option<&Value>,
-        value: &Value,
-    ) -> Result<u64> {
-        let current = self.scope()?;
-        if scope.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        let write = qterm_protocol::drafts::Write::between(revision, base, value);
-        let req = self
-            .request(Method::PUT, &format!("/runtime/panes/{key}"))?
-            .json(&write);
-        let response = tokio::select! {
-            biased;
-            _ = scope.cancelled() => return Err(Error::Cancelled),
-            response = self.exchange(req, &current, true) => response?,
-        };
-        response["revision"]
-            .as_u64()
-            .filter(|n| Some(*n) == revision.checked_add(1))
-            .ok_or(Error::Protocol)
-    }
-
     pub async fn preview_file(&self, path: &str, session: Option<&str>) -> Result<Vec<u8>> {
         let scope = self.scope()?;
         let request = match session {

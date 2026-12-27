@@ -12,9 +12,9 @@ mod data_access;
 #[cfg(test)]
 mod download_tests;
 mod error;
+mod events_socket;
 mod files;
 mod git;
-mod git_events_socket;
 mod git_local_watch;
 mod git_observation;
 mod git_observation_worker;
@@ -50,6 +50,7 @@ mod vault_events;
 mod verification;
 mod workspace_recovery;
 mod workspace_runtime;
+mod write_receipts;
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("screen-worker") {

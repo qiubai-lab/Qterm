@@ -5,6 +5,7 @@ use super::{
     merge_view::summary_pill,
 };
 use crate::{
+    design::{Type, Typography, size},
     theme::mono,
     ui::{ButtonTone, action_button, icon},
     workbench::Workbench,
@@ -254,7 +255,6 @@ impl Workbench {
             if !w.password_active {
                 line.placeholder = "输入来源主密码以解密凭证…";
             }
-            let input_content = line.render(cx);
             body = body.child(
                 div()
                     .rounded(px(8.))
@@ -267,26 +267,13 @@ impl Workbench {
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        div()
-                            .id("merge-password-input")
-                            .role(Role::PasswordInput)
+                        line.input("merge-password-input", None, a11y, cx)
                             .aria_label("来源主密码")
-                            .when(w.password_active, |d| d.aria_active_descendant())
                             .when(a11y, |d| d.aria_placeholder("输入来源主密码"))
                             .flex_1()
                             .min_w_0()
-                            .h(px(28.))
-                            .px(px(9.))
-                            .rounded(px(6.))
-                            .bg(rgb(t.control_bg()))
-                            .border_1()
-                            .border_color(rgb(if w.password_active { t.focus } else { t.border }))
-                            .flex()
-                            .items_center()
-                            .cursor_text()
-                            .text_size(px(11.))
-                            .text_color(rgb(t.text_strong))
-                            .child(input_content)
+                            .h(px(size::CONTROL_MD))
+                            .typo(Type::BODY_SM)
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|v, e, _, cx| {

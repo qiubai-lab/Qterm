@@ -251,7 +251,7 @@ impl Endpoint {
         }
     }
 
-    /// Cancelling the viewer drops its socket. Local observations reuse the
+    /// Cancelling the viewer releases its shared subscription. Local observations reuse the
     /// same read-only snapshot API. No watcher starts a new SSH connection.
     pub async fn observe(
         self,

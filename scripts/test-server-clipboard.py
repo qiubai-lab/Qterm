@@ -34,7 +34,17 @@ async def verify(f,ssh):
         session=next(s['sessionId'] for s in f.api('/runtime/sessions') if s['kind']=='local')
     task=str(uuid.uuid4())
     f.api('/transfers/'+task+'/progress',status=404)
+    events=module('events','test-server-observation.py')
+    stream=await events.channel(f,'/events',{'version':2})
+    await stream.send(json.dumps({'type':'watchTransfer','id':task}))
     result=upload(f,session,task)
+    while True:
+        tick=await events.event(stream,'transferProgress')
+        assert tick['id']==task
+        if tick['transferredBytes']==len(b'qterm-clipboard-proof'):
+            break
+    await stream.send(json.dumps({'type':'unsubscribe','id':task}))
+    await stream.close()
     assert len(result['remotePaths'])==1
     path=result['remotePaths'][0]
     if not ssh:

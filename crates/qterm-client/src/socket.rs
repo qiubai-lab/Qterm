@@ -53,6 +53,11 @@ impl Client {
             result=timeout(Duration::from_secs(10),connect)=>result.map_err(|_|Error::Disconnected)?.map_err(|error|match error{
                 tokio_tungstenite::tungstenite::Error::Http(response) if response.status()==401=>Error::Unauthorized,
                 tokio_tungstenite::tungstenite::Error::Http(response) if response.status()==423=>Error::Locked,
+                tokio_tungstenite::tungstenite::Error::Http(response) if response.status()==429=>{
+                    let seconds=response.headers().get(header::RETRY_AFTER)
+                        .and_then(|v|v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(1).clamp(1,15);
+                    Error::Busy(Duration::from_secs(seconds))
+                }
                 _=>Error::Disconnected
             })?,
         };

@@ -17,7 +17,6 @@ use zeroize::Zeroizing;
 
 pub struct ServerLoginDialog {
     pub address_locked: bool,
-    pub reveal_password: bool,
     pub remember: Rc<Cell<bool>>,
 }
 
@@ -136,7 +135,6 @@ impl Workbench {
             .subtitle("使用服务器登录密码连接远程工作台")
             .server_login_dialog(ServerLoginDialog {
                 address_locked,
-                reveal_password: false,
                 remember: remember.clone(),
             })
             .footer();
@@ -286,28 +284,10 @@ impl Workbench {
                 )
                 .into_any_element()
         } else {
-            self.render_login_input(
-                0,
-                &d.fields[0],
-                "server",
-                "https://server.example.com",
-                d.selected == 0,
-                false,
-                a11y,
-                cx,
-            )
+            self.render_login_input(d, 0, "server", "https://server.example.com", a11y, cx)
         };
 
-        let password_block = self.render_login_input(
-            1,
-            &d.fields[1],
-            "key",
-            "输入服务器登录密码",
-            d.selected == 1,
-            login.reveal_password,
-            a11y,
-            cx,
-        );
+        let password_block = self.render_login_input(d, 1, "key", "输入服务器登录密码", a11y, cx);
 
         let body = div()
             .flex()
@@ -408,106 +388,24 @@ impl Workbench {
                     cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
                 )
             })
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|v, _, _, cx| {
-                    if let Some(login) = v
-                        .dialogs
-                        .last_mut()
-                        .and_then(|d| d.server_login_dialog.as_mut())
-                        && login.reveal_password
-                    {
-                        login.reveal_password = false;
-                        cx.notify();
-                    }
-                }),
-            )
             .child(card)
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_login_input(
         &self,
+        dialog: &Dialog,
         index: usize,
-        field: &Field,
         icon_name: &'static str,
         placeholder: &'static str,
-        active: bool,
-        reveal: bool,
         a11y: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let masked = field.secret && !reveal;
+        let field = &dialog.fields[index];
+        let active = dialog.selected == index;
         let mut line = self.field_line(field, active);
-        line.masked = masked;
         line.placeholder = placeholder;
-        let content = line.render(cx);
-
-        let reveal_button = field.secret.then(|| {
-            div()
-                .id("server-login-reveal-password")
-                .role(Role::Button)
-                .aria_label("按住显示明文密码")
-                .hover_tip("按住显示明文密码", t)
-                .size(px(24.))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(radius::SM))
-                .cursor_pointer()
-                .when(reveal, |d| d.bg(rgb(t.accent_bg)))
-                .hover(move |s| s.bg(rgb(t.hover)))
-                .child(icon(
-                    "contrast",
-                    size::ICON_XS,
-                    if reveal { t.accent } else { t.muted },
-                ))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|v, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(login) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.server_login_dialog.as_mut())
-                        {
-                            login.reveal_password = true;
-                            cx.notify();
-                        }
-                    }),
-                )
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|v, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(login) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.server_login_dialog.as_mut())
-                        {
-                            login.reveal_password = false;
-                            cx.notify();
-                        }
-                    }),
-                )
-                .on_mouse_up_out(
-                    MouseButton::Left,
-                    cx.listener(|v, _, _, cx| {
-                        if let Some(login) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.server_login_dialog.as_mut())
-                            && login.reveal_password
-                        {
-                            login.reveal_password = false;
-                            cx.notify();
-                        }
-                    }),
-                )
-        });
 
         div()
             .flex()
@@ -515,44 +413,9 @@ impl Workbench {
             .gap(px(space::XS))
             .child(login_label(field, false, t))
             .child(
-                div()
-                    .id(("server-login-field", index))
-                    .role(if field.secret {
-                        Role::PasswordInput
-                    } else {
-                        Role::TextInput
-                    })
-                    .aria_label(field.label.clone())
-                    .when(a11y && !field.secret, |d| {
-                        d.aria_value(field.value().to_owned())
-                    })
-                    .when(active, |d| d.aria_active_descendant())
-                    .h(px(34.))
-                    .pl(px(space::MD + 2.))
-                    .pr(px(if field.secret {
-                        space::SM
-                    } else {
-                        space::MD + 2.
-                    }))
-                    .rounded(px(radius::MD))
-                    .bg(rgb(t.control_bg()))
-                    .border_1()
-                    .border_color(rgb(if active { t.focus } else { t.border }))
-                    .when(active, |d| d.shadow(t.input_focus_shadow()))
-                    .cursor_text()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .typo(Type::BODY)
-                    .text_color(rgb(t.text_strong))
-                    .when(!masked, |d| d.font_family(mono()))
-                    .child(icon(
-                        icon_name,
-                        size::ICON_SM,
-                        if active { t.accent } else { t.muted },
-                    ))
-                    .child(content)
-                    .when_some(reveal_button, |d, btn| d.child(btn))
+                line.input(("server-login-field", index), Some(icon_name), a11y, cx)
+                    .h(px(size::CONTROL_LG + space::XXS))
+                    .when(!field.secret, |d| d.font_family(mono()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, e, _, cx| {

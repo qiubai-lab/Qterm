@@ -79,6 +79,18 @@ async fn native_session_recovers_and_only_current_owner_can_write() {
         let list = first.bootstrap().await.unwrap().sessions;
         assert_eq!(list[0].runtime_key.as_deref(), Some("block-1"));
         assert_eq!(list[0].session_id, id);
+        for (key, sid, expected) in [
+            ("another-pane", id.clone(), "sessionMismatch"),
+            ("block-1", uuid::Uuid::new_v4().to_string(), "sessionGone"),
+        ] {
+            let mut rejected = first
+                .open(key, Open::Attach { session_id: sid }, 90, 30)
+                .await
+                .unwrap();
+            assert!(
+                matches!(rejected.receive().await,Err(Error::Server{code,..}) if code==expected)
+            );
+        }
         let mut ws = first
             .open(
                 "block-1",
@@ -131,6 +143,11 @@ async fn independent_environments_restore_lock_and_reject_lost_updates() {
         assert_eq!(left.save_draft(&scope,"notes:local",0,None,&base).await.unwrap(),1);
         assert_eq!(left.save_draft(&scope,"notes:local",1,Some(&base),&next).await.unwrap(),2);
         assert_eq!(left.get("/runtime/panes/notes:local").await.unwrap()["value"],next);
+        let refreshed=left.bootstrap().await.unwrap();
+        assert_eq!(refreshed.drafts["notes:local"].revision,2);
+        assert_eq!(left.bootstrap().await.unwrap().instance_id,refreshed.instance_id);
+        assert_eq!(left.load_draft(&scope,"notes:local").await.unwrap(),(2,next.clone()));
+        assert_eq!(right.bootstrap().await.unwrap().drafts.len(),0);
         assert!(right.get("/runtime/panes/notes:local").await.unwrap()["value"].is_null());
         doc["document"]["workspaces"][0]["name"]=json!("edited A");
         left.put("/workspace",doc.clone()).await.unwrap();
@@ -238,4 +255,64 @@ async fn device_login_over_http_still_requires_master_and_logout_revokes_it() {
         fixture.client().login_with_device(&key).await,
         Err(Error::Server { status: 401, .. })
     ));
+}
+
+#[tokio::test]
+#[ignore = "requires a compiled qterm-server and git"]
+async fn shared_git_observers_receive_updates_and_release_on_disconnect() {
+    timeout(Duration::from_secs(40), async {
+        let server = Fixture::start().await;
+        let repo = server.tmp.path().join("test-repo");
+        std::fs::create_dir(&repo).unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let client = server.login().await;
+        let mut catalog = client.catalog_changes().unwrap();
+        let mut first = client
+            .observe_git(repo.to_str().unwrap(), None)
+            .await
+            .unwrap();
+        let mut second = client
+            .observe_git(repo.to_str().unwrap(), None)
+            .await
+            .unwrap();
+        let (a, b) = tokio::join!(first.next_snapshot(), second.next_snapshot());
+        assert_eq!(
+            serde_json::to_value(a.unwrap()).unwrap(),
+            serde_json::to_value(b.unwrap()).unwrap()
+        );
+        drop(first);
+        std::fs::write(repo.join("edit.txt"), "test").unwrap();
+        let changed = serde_json::to_value(second.next_snapshot().await.unwrap()).unwrap();
+        assert!(
+            changed["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["path"] == "edit.txt")
+        );
+        client
+            .put(
+                "/settings/terminal",
+                json!({"historyFreeBashEnabled":false}),
+            )
+            .await
+            .unwrap();
+        while catalog.borrow_and_update().settings == 0 {
+            catalog.changed().await.unwrap();
+        }
+        client.disconnect();
+        assert!(matches!(
+            second.next_snapshot().await,
+            Err(Error::Cancelled)
+        ));
+    })
+    .await
+    .expect("event stream did not resume");
 }

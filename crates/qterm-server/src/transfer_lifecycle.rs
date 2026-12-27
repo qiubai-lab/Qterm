@@ -74,6 +74,20 @@ impl Transfers {
             Ok(entry.cancelled.clone())
         })
     }
+    pub(crate) fn progress_event(
+        &self,
+        owner: &str,
+        id: &str,
+    ) -> Option<qterm_protocol::events::Event> {
+        let progress = self.progress(owner, id).ok()?;
+        Some(qterm_protocol::events::Event::TransferProgress {
+            id: id.to_owned(),
+            received_bytes: progress.received.load(Ordering::Relaxed),
+            transferred_bytes: progress.transferred.load(Ordering::Relaxed),
+            total_bytes: progress.total.load(Ordering::Relaxed),
+        })
+    }
+
     fn progress(&self, owner: &str, id: &str) -> Result<Arc<TransferProgress>> {
         let entries = self.0.lock().unwrap();
         let entry = entries.get(id).ok_or_else(|| {

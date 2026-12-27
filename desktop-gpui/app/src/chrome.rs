@@ -482,7 +482,6 @@ impl Workbench {
             let active = self.active && self.popover.is_none();
             let mut line = self.field_line(field, active);
             line.placeholder = "输入主密码";
-            let content = line.render(cx);
             body = body.child(
                 div()
                     .flex()
@@ -495,29 +494,9 @@ impl Workbench {
                             .child(password_label),
                     )
                     .child(
-                        div()
-                            .id("lock-password-input")
-                            .role(Role::PasswordInput)
+                        line.input("lock-password-input", Some("key"), false, cx)
                             .aria_label(password_label)
-                            .h(px(34.))
-                            .px(px(space::MD + 2.))
-                            .rounded(px(radius::MD))
-                            .bg(rgb(t.control_bg()))
-                            .border_1()
-                            .border_color(rgb(if active { t.focus } else { t.border }))
-                            .when(active, |d| d.shadow(t.input_focus_shadow()))
-                            .cursor_text()
-                            .flex()
-                            .items_center()
-                            .gap(px(space::MD))
-                            .typo(Type::BODY)
-                            .text_color(rgb(t.text_strong))
-                            .child(icon(
-                                "key",
-                                size::ICON_SM,
-                                if active { t.accent } else { t.muted },
-                            ))
-                            .child(content)
+                            .h(px(size::CONTROL_LG + space::XXS))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|v, e, _, cx| {

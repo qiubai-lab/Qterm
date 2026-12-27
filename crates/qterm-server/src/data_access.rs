@@ -95,6 +95,15 @@ pub async fn serve(
     if control_route(path, request.method().as_str()) {
         return Ok(next.run(request).await);
     }
+    let notify = if request.method() != axum::http::Method::GET {
+        match path.split('/').nth(1) {
+            Some("profiles" | "groups") => Some(true),
+            Some("settings") => Some(false),
+            _ => None,
+        }
+    } else {
+        None
+    };
     let permit = Permit::new(&state, &owner)?;
     // Stop receiving upload bodies too. Already accepted mutations are never replayed.
     let (parts, body) = request.into_parts();
@@ -102,6 +111,17 @@ pub async fn serve(
         .run(Request::from_parts(parts, permit.clone().body(body)))
         .await;
     permit.check()?;
+    if response.status().is_success()
+        && let Some(profiles) = notify
+    {
+        state.catalog_changes.send_modify(|changes| {
+            if profiles {
+                changes.profiles += 1
+            } else {
+                changes.settings += 1
+            }
+        });
+    }
     if response.status() == StatusCode::SWITCHING_PROTOCOLS {
         return Ok(response);
     }

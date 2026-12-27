@@ -50,6 +50,9 @@ pub fn register(state: &ServerState, session: Arc<RetainedSession>) -> Result<()
         .unwrap()
         .insert(id.clone(), "single-user".into());
     registry.insert(id, session);
+    state
+        .catalog_changes
+        .send_modify(|changes| changes.sessions += 1);
     Ok(())
 }
 pub fn inventory(state: &ServerState) -> Vec<Arc<RetainedSession>> {
@@ -77,11 +80,37 @@ pub async fn destroy(
     state.authorize(&owner.0, &id)?;
     if let Some(session) = state.retained.lock().unwrap().remove(&id) {
         session.stop();
+        state
+            .catalog_changes
+            .send_modify(|changes| changes.sessions += 1);
     }
     state.owners.lock().unwrap().remove(&id);
     state.network_running.lock().unwrap().remove(&id);
     Ok(Json(Value::Null))
 }
+fn resolve(
+    state: &ServerState,
+    owner: &str,
+    version: u8,
+    instance: &str,
+    id: &str,
+    key: Option<&str>,
+) -> std::result::Result<Arc<RetainedSession>, (&'static str, &'static str)> {
+    if version != qterm_protocol::remote::VERSION {
+        return Err(("incompatible", "终端协议不兼容"));
+    }
+    if instance != state.instance_id {
+        return Err(("instanceChanged", "服务器已重启，请重新登录"));
+    }
+    let Some(session) = state.retained.lock().unwrap().get(id).cloned() else {
+        return Err(("sessionGone", "后台会话已结束，请显式重连"));
+    };
+    if state.authorize(owner, id).is_err() || session.runtime_key.as_deref() != key {
+        return Err(("sessionMismatch", "后台会话与当前窗格不匹配"));
+    }
+    Ok(session)
+}
+
 pub async fn upgrade(
     State(state): State<Arc<ServerState>>,
     Extension(owner): Extension<Identity>,
@@ -89,11 +118,18 @@ pub async fn upgrade(
     ws: WebSocketUpgrade,
 ) -> Result<Response> {
     check_origin(&headers, &state.config.origin)?;
-    let permit = state
-        .sockets
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::forbidden())?;
+    let Ok(permit) = state.sockets.clone().try_acquire_owned() else {
+        use axum::{
+            http::{StatusCode, header},
+            response::IntoResponse,
+        };
+        return Ok((
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, "1")],
+            Json(json!({"code":"busy","message":"终端连接繁忙"})),
+        )
+            .into_response());
+    };
     Ok(ws
         .max_message_size(64 * 1024)
         .on_upgrade(move |mut socket| async move {
@@ -113,8 +149,8 @@ pub async fn upgrade(
                 access: crate::access::Proof,
                 version: u8,
                 session_id: String,
-                #[serde(rename = "runtimeKey")]
-                _runtime_key: Option<String>,
+                instance_id: String,
+                runtime_key: Option<String>,
             }
             let Ok(input) = serde_json::from_str::<Attach>(&text) else {
                 return;
@@ -127,19 +163,21 @@ pub async fn upgrade(
             {
                 return;
             }
-            if input.version != qterm_protocol::remote::VERSION
-                || state.authorize(&owner.0, &input.session_id).is_err()
-            {
-                return;
-            }
-            let session = state
-                .retained
-                .lock()
-                .unwrap()
-                .get(&input.session_id)
-                .cloned();
-            if let Some(session) = session {
-                attach(socket, state, owner.0, session).await;
+            let result = resolve(
+                &state,
+                &owner.0,
+                input.version,
+                &input.instance_id,
+                &input.session_id,
+                input.runtime_key.as_deref(),
+            );
+            match result {
+                Ok(session) => attach(socket, state, owner.0, session).await,
+                Err((code, message)) => {
+                    let frame = json!({"type":"error","error":{"code":code,"message":message}});
+                    let _ = send(&mut socket, Message::Text(frame.to_string().into())).await;
+                    crate::socket_io::finish(&mut socket).await;
+                }
             }
         }))
 }
@@ -273,7 +311,7 @@ pub async fn attach(
                     Some(Ok(Message::Binary(bytes))) if !bytes.is_empty() && session.writable(client)=>session.control.write(&id,bytes.to_vec()).await,
                     Some(Ok(Message::Text(text)))=>match serde_json::from_str::<Control>(&text){
                         Ok(Control::Ack{bytes}) if bytes>0 && bytes<=outstanding=>{outstanding-=bytes;Ok(())},
-                        Ok(Control::Close) if session.writable(client)=>{session.stop();state.retained.lock().unwrap().remove(&id);state.owners.lock().unwrap().remove(&id);break;},
+                        Ok(Control::Close) if session.writable(client)=>{session.stop();state.retained.lock().unwrap().remove(&id);state.owners.lock().unwrap().remove(&id);state.catalog_changes.send_modify(|changes|changes.sessions+=1);break;},
                         Ok(Control::Resize{columns,rows}) if session.writable(client)=>session.resize(columns,rows),
                         Ok(Control::AcceptHostKey) if session.writable(client)=>session.control.host_key(&id,true),
                         Ok(Control::RejectHostKey) if session.writable(client)=>session.control.host_key(&id,false),

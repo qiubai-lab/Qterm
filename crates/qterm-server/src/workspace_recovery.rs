@@ -127,18 +127,20 @@ mod tests {
             session.ready(format!("session-{kind}"), None);
             crate::retained_socket::register(&state, session).unwrap();
         }
-        let axum::Json(response) = crate::catalog::bootstrap(axum::extract::State(state.clone()))
-            .await
-            .unwrap();
+        let axum::Json(response) =
+            crate::catalog::bootstrap(axum::extract::State(state.clone()), Default::default())
+                .await
+                .unwrap();
         assert_eq!(response["instanceId"], state.instance_id);
         assert_eq!(response["sessions"].as_array().unwrap().len(), 3);
         assert!(response["profiles"].is_array());
         assert_eq!(response["settings"], state.settings.snapshot());
         let mut document: WorkspaceDocumentDto =
             serde_json::from_value(response["workspace"]["document"].clone()).unwrap();
-        let axum::Json(reloaded) = crate::catalog::bootstrap(axum::extract::State(state.clone()))
-            .await
-            .unwrap();
+        let axum::Json(reloaded) =
+            crate::catalog::bootstrap(axum::extract::State(state.clone()), Default::default())
+                .await
+                .unwrap();
         assert_eq!(reloaded["workspace"], response["workspace"]);
         document.clone().into_domain().validate().unwrap();
         let found = keys(&document);

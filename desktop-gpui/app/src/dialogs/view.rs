@@ -20,7 +20,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let content = self.field_line(field, active).render(cx);
         div()
             .flex()
             .flex_col()
@@ -43,31 +42,8 @@ impl Workbench {
                     .child(field.label.clone()),
             )
             .child(
-                div()
-                    .id(("field", i))
-                    .role(if field.secret {
-                        Role::PasswordInput
-                    } else {
-                        Role::TextInput
-                    })
-                    .aria_label(field.label.clone())
-                    .when(a11y && !field.secret, |d| {
-                        d.aria_value(field.value().to_owned())
-                    })
-                    .when(active, |d| d.aria_active_descendant())
-                    .flex()
-                    .items_center()
-                    .h(px(size::CONTROL_LG))
-                    .px(px(space::MD + 2.))
-                    .rounded(px(radius::MD))
-                    .bg(rgb(t.control_bg()))
-                    .border_1()
-                    .border_color(rgb(if active { t.focus } else { t.border }))
-                    .when(active, |d| d.shadow(t.input_focus_shadow()))
-                    .cursor_text()
-                    .typo(Type::BODY)
-                    .text_color(rgb(t.text_strong))
-                    .child(content)
+                self.field_line(field, active)
+                    .input(("field", i), None, a11y, cx)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, e, _, cx| {

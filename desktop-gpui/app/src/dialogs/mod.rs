@@ -316,6 +316,7 @@ impl Workbench {
     }
     fn retire_dialog(&mut self, cx: &mut Context<Self>) -> Option<Dialog> {
         let mut dialog = self.dialogs.pop()?;
+        self.password_reveal = None;
         self.marked.abandon();
         crate::ui::clear_hover_tip(cx);
         dialog.closing = true;
@@ -352,6 +353,10 @@ impl Workbench {
             mgr.revealed_password = None;
             mgr.secret_field = mgr.secret_field.presentation();
             mgr.passphrase_field = mgr.passphrase_field.presentation();
+        }
+        if let Some(wizard) = &mut dialog.merge_wizard {
+            wizard.password_field = wizard.password_field.presentation();
+            wizard.verified_password = None;
         }
         self.closing_dialogs.push(dialog);
         fields

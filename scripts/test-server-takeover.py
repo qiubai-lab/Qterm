@@ -56,7 +56,7 @@ async def verify(f):
     command=b'set QTERM_TAKEOVER=survived\recho ready-proof\r' if f.windows else b"export QTERM_TAKEOVER=survived; printf 'ready-%s\\n' proof\r"
     await ws.send(command);await local.output_until(ws,b'ready-proof')
     layout=f.api('/workspace')
-    f.api('/runtime/panes/takeover-proof:local','PUT',{'revision':0,'value':{'content':'unsaved takeover draft'}})
+    f.api('/runtime/panes/takeover-proof:local','PUT',{'operationId':secrets.token_hex(16),'revision':0,'value':{'content':'unsaved takeover draft'}})
     # Copying sessionStorage and Cookie must not give a second document access.
     duplicate=other(f,True)
     occupied=duplicate.api('/access/resume','POST',duplicate.proof())

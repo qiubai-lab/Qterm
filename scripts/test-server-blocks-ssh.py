@@ -76,7 +76,7 @@ async def verify(f):
         for rule,port,kind in rules:await probe(port,target if kind=='socks5' else None)
         # Reattach with new access proof; no password or new SSH process needed.
         ws=await websockets.connect(f'ws://localhost:{f.http_port}/api/v2/runtime/attach',origin=f.origin,extra_headers={'Cookie':f.cookie})
-        await ws.send(json.dumps({**f.proof(),'version':2,'sessionId':net_id}))
+        await ws.send(json.dumps({**f.proof(),'version':2,'sessionId':net_id,'runtimeKey':network['runtimeKey'],'instanceId':f.api('/bootstrap')['instanceId']}))
         ready=await live.receive(ws);assert ready['type']=='ready' and ready['sessionId']==net_id
         await ws.close()
         for rule,port,kind in rules:

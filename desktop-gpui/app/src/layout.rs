@@ -28,7 +28,7 @@ impl Workbench {
                         v.cancel_pointer();
                         cx.notify();
                     } else {
-                        v.track_horizontal(e.position.x, false, cx);
+                        v.track_press(e.position, false, cx);
                     }
                 });
                 cx.stop_propagation();
@@ -40,21 +40,35 @@ impl Workbench {
                 && e.button == MouseButton::Left
                 && release.read(cx).tracking_pointer()
             {
-                release.update(cx, |v, cx| v.track_horizontal(e.position.x, true, cx));
+                release.update(cx, |v, cx| v.track_press(e.position, true, cx));
                 cx.stop_propagation();
+            }
+        });
+        let exit = view.clone();
+        window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture && exit.read(cx).password_reveal.is_some() {
+                exit.update(cx, |v, cx| {
+                    v.password_reveal = None;
+                    cx.notify();
+                });
             }
         });
     }
 
     fn tracking_pointer(&self) -> bool {
-        self.tab_ui.pressed() || self.field_drag.is_some()
+        self.tab_ui.pressed() || self.field_drag.is_some() || self.password_reveal.is_some()
     }
 
-    fn track_horizontal(&mut self, x: Pixels, release: bool, cx: &mut Context<Self>) {
-        if self.tab_ui.pressed() {
-            self.track_tab(x, release, cx);
+    fn track_press(&mut self, position: Point<Pixels>, release: bool, cx: &mut Context<Self>) {
+        if let Some(held) = &self.password_reveal {
+            if release || !held.reveal_bounds().is_some_and(|b| b.contains(&position)) {
+                self.password_reveal = None;
+                cx.notify();
+            }
+        } else if self.tab_ui.pressed() {
+            self.track_tab(position.x, release, cx);
         } else {
-            self.extend_field_selection(x, release, cx);
+            self.extend_field_selection(position.x, release, cx);
         }
     }
 

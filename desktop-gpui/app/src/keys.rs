@@ -11,6 +11,13 @@ use std::time::Instant;
 impl Workbench {
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.last_input = Instant::now();
+        if matches!(
+            e.keystroke.key.as_str(),
+            "tab" | "enter" | "return" | "escape"
+        ) && self.password_reveal.take().is_some()
+        {
+            cx.notify();
+        }
         if self.tab_ui.pressed() && e.keystroke.key == "escape" {
             self.tab_ui.cancel_drag();
             cx.stop_propagation();

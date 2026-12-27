@@ -30,6 +30,15 @@ pub(super) async fn call(
     path: &str,
     body: Value,
 ) -> (StatusCode, Value) {
+    let mut body = body;
+    if method == "PUT"
+        && (path == "/api/v2/workspace" || path.starts_with("/api/v2/runtime/panes/"))
+        && let Some(object) = body.as_object_mut()
+    {
+        object
+            .entry("operationId")
+            .or_insert_with(|| json!(uuid::Uuid::new_v4().to_string()));
+    }
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -325,4 +334,133 @@ async fn bootstrap_reads_existing_connections_without_rewriting_the_catalog() {
             .1
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+}
+
+#[tokio::test]
+async fn conditional_bootstrap_omits_only_confirmed_modules_and_never_sends_draft_text() {
+    use qterm_protocol::bootstrap::{MODULES, REVISION_HEADER};
+    let (_dir, state, token) = fixture();
+    let (_, initial) = call(
+        state.clone(),
+        &token,
+        "GET",
+        "/api/v2/bootstrap",
+        Value::Null,
+    )
+    .await;
+    let read = |instance: Value, revisions: Value| {
+        let state = state.clone();
+        let token = token.clone();
+        async move {
+            let cursor = json!({"instanceId":instance,"revisions":revisions});
+            let request = Request::get("/api/v2/bootstrap")
+                .header("Cookie", format!("qterm={token}"))
+                .header("x-qterm-access", &token)
+                .header("x-qterm-client", "test-client")
+                .header("Origin", "http://localhost:1423")
+                .header(REVISION_HEADER, cursor.to_string())
+                .body(Body::empty())
+                .unwrap();
+            let response = router(state).oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            serde_json::from_slice::<Value>(
+                &response.into_body().collect().await.unwrap().to_bytes(),
+            )
+            .unwrap()
+        }
+    };
+    let instance = initial["instanceId"].clone();
+    let revisions = initial["revisions"].clone();
+    let empty = read(instance.clone(), revisions.clone()).await;
+    assert!(MODULES.iter().all(|m| empty.get(m).is_none()));
+    let cold = read(json!("other-process"), revisions.clone()).await;
+    assert_eq!(cold, initial);
+    let mut partial = revisions.clone();
+    partial.as_object_mut().unwrap().remove("profiles");
+    let profiles = read(instance.clone(), partial).await;
+    assert!(profiles["profiles"].is_array());
+    assert!(profiles.get("sessions").is_none());
+    let (_, written) = call(
+        state.clone(),
+        &token,
+        "PUT",
+        "/api/v2/runtime/panes/notes:local",
+        json!({"revision":0,"value":{"original":"source","content":"unsaved text"}}),
+    )
+    .await;
+    let delta = read(instance, revisions).await;
+    assert_eq!(delta["drafts"]["notes:local"], written["draft"]);
+    assert_eq!(delta["drafts"]["notes:local"]["dirty"], true);
+    assert!(delta.get("profiles").is_none() && delta.get("workspace").is_none());
+    assert!(!delta.to_string().contains("unsaved text"));
+}
+
+#[tokio::test]
+async fn save_receipts_replay_results_but_reject_mismatches_and_stale_draft_incarnations() {
+    let (_dir, state, token) = fixture();
+    let workspace = "/api/v2/workspace";
+    let path = "/api/v2/runtime/panes/notes:local";
+    let (_, mut doc) = call(state.clone(), &token, "GET", workspace, Value::Null).await;
+    let operation = uuid::Uuid::new_v4().to_string();
+    let write =
+        json!({"revision":0,"operationId":operation,"value":{"content":"one","original":null}});
+    let first = call(state.clone(), &token, "PUT", path, write.clone()).await;
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(
+        call(state.clone(), &token, "PUT", path, write.clone()).await,
+        first
+    );
+    let mut bad = write;
+    bad["value"]["content"] = json!("different");
+    let (status, body) = call(state.clone(), &token, "PUT", path, bad).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "operationMismatch");
+    let old_id = first.1["draft"]["draftId"].clone();
+    let edit = json!({"revision":1,"draftId":old_id,"operationId":uuid::Uuid::new_v4().to_string(),
+        "edit":{"offset":3,"remove":0,"insert":"!"}});
+    let a = call(state.clone(), &token, "PUT", path, edit.clone()).await;
+    assert_eq!(a.1["revision"], 2);
+    assert_eq!(call(state.clone(), &token, "PUT", path, edit).await, a);
+    doc["operationId"] = json!(operation);
+    doc["document"]["workspaces"][0]["name"] = json!("updated");
+    let saved = call(state.clone(), &token, "PUT", workspace, doc.clone()).await;
+    assert_eq!(saved.0, StatusCode::OK);
+    assert_eq!(saved.1["removedDrafts"]["notes:local"], old_id);
+    assert_eq!(
+        call(state.clone(), &token, "PUT", workspace, doc.clone()).await,
+        saved
+    );
+    doc["document"]["workspaces"][0]["name"] = json!("wrong");
+    assert_eq!(
+        call(state.clone(), &token, "PUT", workspace, doc).await.1["code"],
+        "operationMismatch"
+    );
+    let (_, new) = call(
+        state.clone(),
+        &token,
+        "PUT",
+        path,
+        json!({"revision":0,"value":{"content":"two"}}),
+    )
+    .await;
+    assert_ne!(old_id, new["draft"]["draftId"]);
+    assert_eq!(
+        call(
+            state.clone(),
+            &token,
+            "PUT",
+            path,
+            json!({"revision":1,"draftId":old_id,"value":null})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let fresh = state.auth.issue().unwrap();
+    let repeat =
+        json!({"revision":0,"operationId":operation,"value":{"content":"one","original":null}});
+    assert_eq!(
+        call(state, &fresh, "PUT", path, repeat).await.0,
+        StatusCode::CONFLICT
+    );
 }

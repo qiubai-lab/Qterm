@@ -90,6 +90,7 @@ pub struct Workbench {
     pub notice_hovered: bool,
     pub selection: Option<Selection>,
     pub(crate) field_drag: Option<crate::dialogs::field_line::FieldDrag>,
+    pub(crate) password_reveal: Option<crate::dialogs::field_line::FieldLayout>,
     pub editor_selection: Option<uuid::Uuid>,
     pub divider: Option<crate::layout::Divider>,
     pub last_input: Instant,
@@ -220,6 +221,7 @@ impl Workbench {
             divider: None,
             selection: None,
             field_drag: None,
+            password_reveal: None,
             editor_selection: None,
             last_input: Instant::now(),
             smoke,
@@ -308,6 +310,7 @@ impl Workbench {
     pub fn cancel_pointer(&mut self) {
         self.tab_ui.cancel_drag();
         self.field_drag = None;
+        self.password_reveal = None;
         self.selection = None;
         self.editor_selection = None;
         self.divider = None;

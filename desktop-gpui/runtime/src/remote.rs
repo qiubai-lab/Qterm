@@ -158,10 +158,6 @@ async fn serve(
                 first
             } else {
                 let session_id = id.as_ref().ok_or(Error::Disconnected)?;
-                if !client.retained_for_retry(session_id, key).await? {
-                    state.fail("后台会话已结束或服务器已重启，请显式重连");
-                    return Ok(());
-                }
                 Open::Attach {
                     session_id: session_id.clone(),
                 }
@@ -206,12 +202,12 @@ async fn serve(
         if !state.active() || state.state.lock().unwrap().phase.ended() {
             return Ok(());
         }
-        if !matches!(result, Ok(()) | Err(Error::Disconnected)) {
-            return result;
-        }
-        if id.is_none() {
-            return Err(Error::Disconnected);
-        }
+        // Only reattach a known session. Never replay creation or input.
+        let minimum_delay = match &result {
+            Err(Error::Busy(delay)) if id.is_some() => *delay,
+            Ok(()) | Err(Error::Disconnected) if id.is_some() => Duration::ZERO,
+            _ => return result,
+        };
         if state.state.lock().unwrap().phase == Phase::Ready {
             retries = 0
         }
@@ -226,7 +222,7 @@ async fn serve(
         tokio::select! {
             _=scope.cancelled()=>return Err(Error::Cancelled),
             _=driver.cancel.recv()=>return Ok(()),
-            _=sleep(client.retry_delay(key, retries))=>{}
+            _=sleep(client.retry_delay(key, retries).max(minimum_delay))=>{}
         }
     }
 }

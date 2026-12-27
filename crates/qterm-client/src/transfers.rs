@@ -26,30 +26,32 @@ const MAX_DOWNLOAD: u64 = 128 * 1024 * 1024;
 
 impl Client {
     async fn while_transferring<T>(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         cancel: &Scope,
-        poll_progress: Option<&Progress>,
+        report_progress: Option<&Progress>,
         scope: &Scope,
         job: impl Future<Output = Result<T>>,
     ) -> Result<T> {
-        let mut ticks = tokio::time::interval(Duration::from_millis(350));
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut subscription = if report_progress.is_some() {
+            Some(self.event_hub()?.transfer(id)?)
+        } else {
+            None
+        };
         tokio::pin!(job);
-        let poll = async {
-            let Some(progress) = poll_progress else {
+        let updates = async {
+            let (Some(progress), Some(watcher)) = (report_progress, &mut subscription) else {
                 return std::future::pending::<()>().await;
             };
-            ticks.tick().await;
-            loop {
-                ticks.tick().await;
-                if let Ok(snapshot) = self.get(&format!("/transfers/{id}/progress")).await {
-                    let sent = snapshot["transferredBytes"].as_u64().unwrap_or(0);
-                    let inbox = snapshot["receivedBytes"].as_u64().unwrap_or(0);
-                    progress(
-                        sent.max(inbox),
-                        snapshot["totalBytes"].as_u64().unwrap_or(0),
-                    );
+            while let Ok(notice) = watcher.next().await {
+                if let qterm_protocol::events::Event::TransferProgress {
+                    transferred_bytes,
+                    received_bytes,
+                    total_bytes,
+                    ..
+                } = &notice.event
+                {
+                    progress((*transferred_bytes).max(*received_bytes), *total_bytes);
                 }
             }
         };
@@ -63,13 +65,13 @@ impl Client {
                 Err(Error::Cancelled)
             }
             value=&mut job=>value,
-            _=poll=>Err(Error::Disconnected),
+            _=updates=>Err(Error::Cancelled),
         }
     }
     /// A clipboard upload submits all regular files as one cancellable batch.
     /// Neither the local basename nor a local directory ever goes on the wire.
     pub async fn stage_clipboard(
-        &self,
+        self: &Arc<Self>,
         op: &Transfer<'_>,
         files: Vec<(File, String)>,
     ) -> Result<Vec<String>> {
@@ -148,7 +150,7 @@ impl Client {
     }
 
     pub async fn upload_entry(
-        &self,
+        self: &Arc<Self>,
         op: &Transfer<'_>,
         relative: &str,
         file: Option<File>,
@@ -192,11 +194,12 @@ impl Client {
         if outcome["completed"] != true || outcome["bytes"].as_u64() != Some(len) {
             return Err(Error::Protocol);
         }
+        (op.progress)(len, len);
         Ok(len)
     }
 
     pub async fn download_to(
-        &self,
+        self: &Arc<Self>,
         op: &Transfer<'_>,
         directory: bool,
         target: &mut (impl AsyncWrite + Unpin),

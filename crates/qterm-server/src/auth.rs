@@ -99,7 +99,11 @@ pub async fn guard(
     let socket_upgrade = *request.method() == axum::http::Method::GET
         && matches!(
             path,
-            "/access" | "/git/events" | "/sessions" | "/local/sessions" | "/runtime/attach"
+            "/access"
+                | qterm_protocol::events::ENDPOINT
+                | "/sessions"
+                | "/local/sessions"
+                | "/runtime/attach"
         )
         && request
             .headers()

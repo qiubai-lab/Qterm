@@ -4,11 +4,13 @@ use crate::{
     state::ServerState,
 };
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
 };
 use qterm_core::domain::profile::AuthPreference;
 use qterm_protocol::{
+    bootstrap::{Cursor, Manifest, REVISION_HEADER},
     profiles::{
         CreateProfileDto, JumpCandidateDto, ProfileDto, ProfileGroupDto, ProfileGroupInputDto,
     },
@@ -148,27 +150,48 @@ pub async fn requirements(
 }
 pub async fn load_workspace(State(state): State<Arc<ServerState>>) -> Result<Json<Value>> {
     let sessions = inventory(&state);
-    workspace(&state, &sessions).map(Json)
+    workspace(&state, &sessions).map(|(document, _)| Json(document))
 }
 
 /// Layout recovery and the returned inventory use the same retained session set.
-pub async fn bootstrap(State(state): State<Arc<ServerState>>) -> Result<Json<Value>> {
+pub async fn bootstrap(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let previous = headers
+        .get(REVISION_HEADER)
+        .and_then(|value| serde_json::from_slice::<Cursor>(value.as_bytes()).ok())
+        .filter(|c| c.instance_id == state.instance_id)
+        .unwrap_or_default();
     tokio::task::spawn_blocking(move || {
-        let sessions = inventory(&state);
-        let document = workspace(&state, &sessions)?;
+        let mut sessions = inventory(&state);
+        sessions.sort_by_cached_key(|s| s.id());
+        let (document, drafts) = workspace(&state, &sessions)?;
         let profiles = state
             .profiles
             .list()?
             .iter()
             .map(ProfileDto::from)
             .collect::<Vec<_>>();
-        Ok(Json(json!({
-            "instanceId":state.instance_id,
-            "workspace":document,
-            "profiles":profiles,
-            "sessions":describe(&state, &sessions),
-            "settings":state.settings.snapshot(),
-        })))
+        let mut reply = json!({"instanceId":state.instance_id,"revisions":{}});
+        // Derive tags from the actual serialized snapshot. This also covers
+        // changes made by other writers, including externally edited settings.
+        for (name, data) in [
+            ("workspace", document),
+            ("profiles", json!(profiles)),
+            ("settings", state.settings.snapshot()),
+            ("sessions", describe(&state, &sessions)),
+            ("drafts", json!(drafts)),
+        ] {
+            use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+            let bytes = serde_json::to_vec(&data).map_err(|_| ApiError::storage())?;
+            let tag = URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &bytes));
+            if previous.revisions.get(name) != Some(&tag) {
+                reply[name] = data;
+            }
+            reply["revisions"][name] = Value::String(tag);
+        }
+        Ok(Json(reply))
     })
     .await
     .map_err(|_| ApiError::storage())?
@@ -177,7 +200,7 @@ pub async fn bootstrap(State(state): State<Arc<ServerState>>) -> Result<Json<Val
 fn workspace(
     state: &ServerState,
     sessions: &[Arc<crate::retained_session::RetainedSession>],
-) -> Result<Value> {
+) -> Result<(Value, Manifest)> {
     let mut revision = state.workspace_revision.lock().unwrap();
     let mut runtime = state.workspace_runtime.lock().unwrap();
     if runtime.document.is_none() {
@@ -197,7 +220,10 @@ fn workspace(
         *revision += 1;
     }
     let document = runtime.document.clone();
-    Ok(json!({"revision":*revision,"document":document}))
+    Ok((
+        json!({"revision":*revision,"document":document}),
+        runtime.manifest(),
+    ))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,9 +233,16 @@ pub struct WorkspaceSave {
 }
 pub async fn save_workspace(
     State(state): State<Arc<ServerState>>,
-    Json(input): Json<WorkspaceSave>,
+    Extension(owner): Extension<crate::auth::Identity>,
+    Json(mut body): Json<Value>,
 ) -> Result<Json<Value>> {
+    let operation = crate::write_receipts::Operation::parse(&owner.0, "workspace", &mut body)?;
+    let input: WorkspaceSave = serde_json::from_value(body).map_err(|_| ApiError::invalid())?;
     let mut revision = state.workspace_revision.lock().unwrap();
+    let mut runtime = state.workspace_runtime.lock().unwrap();
+    if let Some(reply) = runtime.receipts.lookup(&operation)? {
+        return Ok(Json(reply));
+    }
     if input.revision != *revision {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
@@ -217,17 +250,15 @@ pub async fn save_workspace(
             "工作区已在另一页面更新，请刷新后重试",
         ));
     }
-    let unchanged = state
-        .workspace_runtime
-        .lock()
-        .unwrap()
-        .document
-        .as_ref()
-        .is_some_and(|document| {
-            document.clone().into_domain() == input.document.clone().into_domain()
-        });
+    let unchanged = runtime.document.as_ref().is_some_and(|document| {
+        document.clone().into_domain() == input.document.clone().into_domain()
+    });
     if unchanged && input.document.schema_version == 10 {
-        return Ok(Json(json!({"revision":*revision})));
+        return Ok(Json(
+            runtime
+                .receipts
+                .store(operation, json!({"revision":*revision})),
+        ));
     }
     if input.document.schema_version != 10 {
         return Err(ApiError::invalid());
@@ -236,13 +267,20 @@ pub async fn save_workspace(
         .workspaces
         .save(input.document.clone().into_domain())?;
     let keys = crate::workspace_recovery::keys(&input.document);
-    let mut runtime = state.workspace_runtime.lock().unwrap();
-    runtime
-        .panes
-        .retain(|key, _| keys.contains(key.split(':').next().unwrap_or(key)));
+    let mut removed = std::collections::BTreeMap::new();
+    runtime.panes.retain(|key, pane| {
+        let keep = keys.contains(key.split(':').next().unwrap_or(key));
+        if !keep {
+            removed.insert(key.clone(), pane.metadata().draft_id);
+        }
+        keep
+    });
     runtime.document = Some(input.document);
     *revision += 1;
-    Ok(Json(json!({"revision":*revision})))
+    Ok(Json(runtime.receipts.store(
+        operation,
+        json!({"revision":*revision,"removedDrafts":removed}),
+    )))
 }
 
 pub async fn forget_host_key(

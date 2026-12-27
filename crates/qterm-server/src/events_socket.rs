@@ -1,4 +1,4 @@
-//! Multiplexed Git invalidation stream. Payloads remain behind authenticated HTTP.
+//! One dedicated, access-scoped event socket. Long-lived shells use a separate quota.
 use crate::{
     auth::{Identity, check_origin},
     data_access::Permit,
@@ -16,6 +16,7 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
+use qterm_protocol::events::{Command, Event};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -30,12 +31,6 @@ struct Hello {
     #[serde(flatten)]
     access: crate::access::Proof,
     version: u8,
-}
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-enum Control {
-    Subscribe { id: String, target: Target },
-    Unsubscribe { id: String },
 }
 struct Subscription(tokio::task::JoinHandle<()>);
 impl Drop for Subscription {
@@ -52,10 +47,16 @@ pub async fn upgrade(
 ) -> Result<Response> {
     check_origin(&headers, &state.config.origin)?;
     let slot = state
-        .sockets
+        .event_sockets
         .clone()
         .try_acquire_owned()
-        .map_err(|_| ApiError::forbidden())?;
+        .map_err(|_| {
+            ApiError::new(
+                axum::http::StatusCode::TOO_MANY_REQUESTS,
+                "busy",
+                "事件通道繁忙",
+            )
+        })?;
     Ok(ws
         .max_message_size(16 * 1024)
         .on_upgrade(move |socket| async move {
@@ -89,35 +90,55 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
     };
     let (events, mut messages) = tokio::sync::mpsc::channel(32);
     let mut subscriptions = HashMap::<String, Subscription>::new();
+    let mut transfers = HashMap::<String, Option<Event>>::new();
+    let mut ticks = tokio::time::interval(Duration::from_millis(250));
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut catalog = state.catalog_changes.subscribe();
+    catalog.mark_changed();
     let mut changes = state.auth.access.subscribe();
     let mut heartbeat = crate::socket_io::heartbeat();
     let mut seen = Instant::now();
-    loop {
+    'stream: loop {
         if permit.check().is_err() {
             break;
         }
         tokio::select! {
             _=changes.changed()=>{},
+            _=catalog.changed()=>{
+                let changes=*catalog.borrow_and_update();
+                if emit(&permit,&mut socket,&Event::CatalogChanged{changes}).await.is_err(){break;}
+            }
+            _=ticks.tick(),if !transfers.is_empty()=>{
+                for (id,last) in &mut transfers {
+                    let Some(event)=state.transfer_tasks.progress_event(&owner,id) else {continue};
+                    if last.as_ref()==Some(&event){continue;}
+                    if emit(&permit,&mut socket,&event).await.is_err(){break 'stream;}
+                    *last=Some(event);
+                }
+            }
             _=heartbeat.tick()=>{if seen.elapsed()>Duration::from_secs(qterm_protocol::remote::IDLE_SECS)||send(&mut socket,Message::Ping(Vec::new().into())).await.is_err(){break;}},
             Some((id,revision))=messages.recv()=>{
                 if !subscriptions.contains_key(&id){continue;}
-                let message=Message::Text(json!({"type":"repositoryChanged","id":id,"revision":revision}).to_string().into());
-                if permit.run(send(&mut socket,message)).await.is_err(){break;}
+                if emit(&permit,&mut socket,&Event::RepositoryChanged{id,revision}).await.is_err(){break;}
             },
             message=socket.recv()=>{
                 if permit.check().is_err(){break;}
                 seen=Instant::now();
                 match message{
                     Some(Ok(Message::Text(text)))=>{
-                        let result=match serde_json::from_str::<Control>(&text){
-                            Ok(Control::Unsubscribe{id})=>{subscriptions.remove(&id);Ok(())},
-                            Ok(Control::Subscribe{id,target})=>{
+                        let result=match serde_json::from_str::<Command<Target>>(&text){
+                            Ok(Command::Unsubscribe{id})=>{subscriptions.remove(&id);transfers.remove(&id);Ok(())},
+                            Ok(Command::WatchTransfer{id})=>{
+                                if transfers.len()>=32 || uuid::Uuid::parse_str(&id).is_err(){break;}
+                                transfers.insert(id,None);
+                                Ok(())
+                            },
+                            Ok(Command::Subscribe{id,target})=>{
                                 if id.len()>80 || id.is_empty() || subscriptions.len()>=32 {break;}
                                 let feed = match target.normalize().and_then(|target|state.git_observations.subscribe(&state,&owner,target)) {
                                     Ok(feed) => feed,
                                     Err(error) => {
-                                        let message=Message::Text(json!({"type":"subscriptionError","id":id,"error":error}).to_string().into());
-                                        if permit.run(send(&mut socket,message)).await.is_err(){break;}
+                                        if emit(&permit,&mut socket,&Event::SubscriptionError{id,error:json!(error)}).await.is_err(){break;}
                                         continue;
                                     }
                                 };
@@ -152,6 +173,11 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
     drop(subscriptions);
     finish(&mut socket).await;
 }
+async fn emit(permit: &Permit, socket: &mut WebSocket, event: &Event) -> Result<()> {
+    let text = serde_json::to_string(event).map_err(|_| ApiError::invalid())?;
+    permit.run(send(socket, Message::Text(text.into()))).await
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Read {

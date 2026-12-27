@@ -10,6 +10,7 @@ use axum::{
 };
 use qterm_core::domain::files::MAX_TEXT_FILE_BYTES;
 use qterm_protocol::{
+    bootstrap::{DraftMeta, Manifest},
     drafts::{MAX_METADATA, Write},
     workspaces::WorkspaceDocumentDto,
 };
@@ -19,14 +20,40 @@ use std::{collections::HashMap, sync::Arc};
 pub struct Runtime {
     pub document: Option<WorkspaceDocumentDto>,
     pub panes: HashMap<String, Pane>,
+    pub receipts: crate::write_receipts::Receipts,
 }
 
 #[derive(Clone, Default, serde::Serialize)]
 pub struct Pane {
+    #[serde(rename = "draftId", skip_serializing_if = "String::is_empty")]
+    id: String,
     revision: u64,
     value: Value,
     #[serde(skip)]
     bytes: usize,
+}
+
+impl Pane {
+    pub(crate) fn metadata(&self) -> DraftMeta {
+        let content = self.value["content"].as_str().unwrap_or_default();
+        DraftMeta {
+            draft_id: self.id.clone(),
+            revision: self.revision,
+            size: content.len(),
+            dirty: self.value["original"]
+                .as_str()
+                .is_some_and(|s| s != content),
+            cleared: self.value.is_null(),
+        }
+    }
+}
+impl Runtime {
+    pub fn manifest(&self) -> Manifest {
+        self.panes
+            .iter()
+            .map(|(key, pane)| (key.clone(), pane.metadata()))
+            .collect()
+    }
 }
 
 fn limit() -> ApiError {
@@ -84,8 +111,14 @@ pub async fn save_pane(
     State(state): State<Arc<ServerState>>,
     Extension(owner): Extension<Identity>,
     Path(key): Path<String>,
-    Json(input): Json<Write>,
+    Json(mut body): Json<Value>,
 ) -> Result<Json<Value>> {
+    let operation =
+        crate::write_receipts::Operation::parse(&owner.0, &format!("pane/{key}"), &mut body)?;
+    let expected_id = body
+        .as_object_mut()
+        .and_then(|object| object.remove("draftId"));
+    let input: Write = serde_json::from_value(body).map_err(|_| ApiError::invalid())?;
     let _gate = state.vault_gate.lock().await;
     if !state.auth.valid(&owner.0) {
         return Err(ApiError::unauthorized());
@@ -94,9 +127,14 @@ pub async fn save_pane(
         return Err(ApiError::invalid());
     }
     let mut runtime = state.workspace_runtime.lock().unwrap();
+    if let Some(reply) = runtime.receipts.lookup(&operation)? {
+        return Ok(Json(reply));
+    }
     let base = runtime.panes.get(&key);
     let current = base.map_or(0, |p| p.revision);
-    if input.revision() != current {
+    if input.revision() != current
+        || expected_id.as_ref().and_then(Value::as_str) != base.map(|p| p.id.as_str())
+    {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
             "draftConflict",
@@ -117,15 +155,18 @@ pub async fn save_pane(
         return Err(limit());
     }
     let revision = current + 1;
-    runtime.panes.insert(
-        key,
-        Pane {
-            revision,
-            value,
-            bytes,
-        },
-    );
-    Ok(Json(json!({"revision":revision})))
+    let id = base
+        .map(|v| v.id.clone())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let entry = Pane {
+        id,
+        revision,
+        value,
+        bytes,
+    };
+    let reply = json!({"revision":revision,"draft":entry.metadata()});
+    runtime.panes.insert(key, entry);
+    Ok(Json(runtime.receipts.store(operation, reply)))
 }
 
 #[cfg(test)]
@@ -197,14 +238,17 @@ mod tests {
                 &token,
                 "PUT",
                 path,
-                json!({"revision":1,"value":null})
+                json!({"revision":1,"draftId":saved["draftId"],"value":null})
             )
             .await
             .0,
             StatusCode::OK
         );
         let (_, cleared) = call(state.clone(), &token, "GET", path, Value::Null).await;
-        assert_eq!(cleared, json!({"revision":2,"value":null}));
+        assert_eq!(
+            cleared,
+            json!({"revision":2,"draftId":saved["draftId"],"value":null})
+        );
     }
 
     #[tokio::test]
@@ -212,11 +256,10 @@ mod tests {
         let (_dir, state, token) = fixture();
         let path = "/api/v2/runtime/panes/notes:local";
         let full = json!({"revision":0,"value":{"content":"中x","original":null}});
-        assert_eq!(
-            call(state.clone(), &token, "PUT", path, full).await.0,
-            StatusCode::OK
-        );
-        let edit = |offset| json!({"revision":1,"edit":{"offset":offset,"remove":1,"insert":"😀"}});
+        let (status, response) = call(state.clone(), &token, "PUT", path, full).await;
+        assert_eq!(status, StatusCode::OK);
+        let draft_id = &response["draft"]["draftId"];
+        let edit = |offset| json!({"revision":1,"draftId":draft_id,"edit":{"offset":offset,"remove":1,"insert":"😀"}});
         assert_eq!(
             call(state.clone(), &token, "PUT", path, edit(1)).await.0,
             StatusCode::BAD_REQUEST
@@ -232,7 +275,7 @@ mod tests {
         let saved = call(state, &token, "GET", path, Value::Null).await.1;
         assert_eq!(
             saved,
-            json!({"revision":2,"value":{"content":"中😀","original":"中x"}})
+            json!({"revision":2,"draftId":draft_id,"value":{"content":"中😀","original":"中x"}})
         );
     }
 
@@ -242,21 +285,21 @@ mod tests {
         let path = "/api/v2/runtime/panes/big:local";
         let size = super::MAX_TEXT_FILE_BYTES as usize;
         let full = json!({"revision":0,"value":{"content":"\n".repeat(size),"original":"\"".repeat(size)}});
-        assert_eq!(
-            call(state.clone(), &token, "PUT", path, full).await.0,
-            StatusCode::OK
-        );
+        let (status, response) = call(state.clone(), &token, "PUT", path, full).await;
+        assert_eq!(status, StatusCode::OK);
+        let draft_id = &response["draft"]["draftId"];
         for write in [
-            json!({"revision":1,"edit":{"offset":0,"remove":0,"insert":"x"}}),
-            json!({"revision":1,"value":{"content":"x","original":"x".repeat(size+1)}}),
-            json!({"revision":1,"value":{"content":"x","extra":"x".repeat(super::MAX_METADATA)}}),
+            json!({"revision":1,"draftId":draft_id,"edit":{"offset":0,"remove":0,"insert":"x"}}),
+            json!({"revision":1,"draftId":draft_id,"value":{"content":"x","original":"x".repeat(size+1)}}),
+            json!({"revision":1,"draftId":draft_id,"value":{"content":"x","extra":"x".repeat(super::MAX_METADATA)}}),
         ] {
             assert_eq!(
                 call(state.clone(), &token, "PUT", path, write).await.0,
                 StatusCode::PAYLOAD_TOO_LARGE
             );
         }
-        let edit = json!({"revision":1,"edit":{"offset":0,"remove":1,"insert":"x"}});
+        let edit =
+            json!({"revision":1,"draftId":draft_id,"edit":{"offset":0,"remove":1,"insert":"x"}});
         assert_eq!(
             call(state, &token, "PUT", path, edit).await.1["revision"],
             2

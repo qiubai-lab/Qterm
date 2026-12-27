@@ -58,6 +58,8 @@ pub struct ServerState {
     pub transfers: Arc<tokio::sync::Semaphore>,
     pub transfer_tasks: crate::transfer_lifecycle::Transfers,
     pub sockets: Arc<tokio::sync::Semaphore>,
+    pub event_sockets: Arc<tokio::sync::Semaphore>,
+    pub catalog_changes: tokio::sync::watch::Sender<qterm_protocol::events::CatalogChanges>,
     pub access_sockets: Arc<tokio::sync::Semaphore>,
     _data_lock: File,
 }
@@ -131,6 +133,8 @@ impl ServerState {
             owners: Mutex::new(HashMap::new()),
             pending_recovery: Mutex::new(None),
             sockets: Arc::new(tokio::sync::Semaphore::new(32)),
+            event_sockets:Arc::new(tokio::sync::Semaphore::new(2)),
+            catalog_changes:tokio::sync::watch::channel(Default::default()).0,
             access_sockets: Arc::new(tokio::sync::Semaphore::new(8)),
             config,
             _data_lock: lock,

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BINARY = Path(os.environ.get("QTERM_TEST_BINARY", ROOT / "crates/target/debug" / ("qterm-server.exe" if os.name == "nt" else "qterm-server")))
 
 
-ACCESS_HELLO = {"version": 2, "capabilities": ["bootstrap", "ackBytes", "draftSplice"]}
+ACCESS_HELLO = {"version": 2, "capabilities": ["bootstrap", "ackBytes", "draftSplice", "bootstrapDelta", "eventStream", "directAttach", "draftManifest", "writeReceipts"]}
 
 
 class Fixture:

@@ -1,7 +1,11 @@
 //! Activate the platform adapter using scripts/test-gpui-accessibility.ps1.
 //! Inspect the current tree in memory. Do not log tree data or secrets.
-use super::{Workbench, tui, type_text};
-use anyhow::{Result, ensure};
+use super::{
+    Workbench,
+    password::{press, release},
+    tui, type_text,
+};
+use anyhow::{Context, Result, ensure};
 use gpui::{AnyWindowHandle, AsyncApp, WeakEntity};
 use qterm_core::domain::auth::SecretText;
 use std::time::Duration;
@@ -80,13 +84,29 @@ pub(super) async fn exercise(
             ))?,
         "test password was not entered"
     );
-    tree(handle, cx, "password field masked", |json| {
+    let protected = |json: &str| {
         json.contains("\"PasswordInput\"")
-            && json.contains("主密码")
+            && json.contains("按住显示主密码")
             && !json.contains("reader-visible")
             && !json.contains(password.as_str())
-    })
+    };
+    tree(handle, cx, "password field masked", protected).await?;
+    let layout = view.update(cx, |v, _| {
+        v.dialogs.last().unwrap().fields[0].layout.clone()
+    })?;
+    let position = layout
+        .reveal_bounds()
+        .context("missing password eye")?
+        .center();
+    handle.update(cx, |_, w, cx| w.dispatch_event(press(position), cx))?;
+    tree(
+        handle,
+        cx,
+        "visible password omitted from the tree",
+        |json| !layout.is_masked() && protected(json),
+    )
     .await?;
+    handle.update(cx, |_, w, cx| w.dispatch_event(release(position), cx))?;
     type_text(handle, cx, "\r");
     tree(handle, cx, "unlocked terminal restored", visible).await?;
     Ok(())

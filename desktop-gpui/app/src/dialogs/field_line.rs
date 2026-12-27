@@ -1,7 +1,9 @@
 //! A single shaped line drives painting, hit testing and IME geometry.
 use super::Field;
 use crate::{
-    design::{Type, size},
+    design::{Type, Typography, radius, size, space},
+    theme::mono,
+    ui::{HoverTipExt, clear_hover_tip, icon},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -17,6 +19,7 @@ struct Measured {
     origin: Pixels,
     scroll: Pixels,
     caret: Bounds<Pixels>,
+    reveal_bounds: Option<Bounds<Pixels>>,
     masked: bool,
     preedit: Option<(Range<usize>, usize)>,
 }
@@ -24,6 +27,18 @@ struct Measured {
 impl FieldLayout {
     pub fn caret(&self) -> Option<Bounds<Pixels>> {
         Some(self.0.borrow().as_ref()?.caret)
+    }
+
+    pub fn reveal_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.0.borrow().as_ref()?.reveal_bounds
+    }
+
+    pub fn is_masked(&self) -> bool {
+        self.0.borrow().as_ref().is_some_and(|line| line.masked)
+    }
+
+    fn same_field(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
     }
 
     fn hit(&self, x: Pixels, field: &Field, extending: bool) -> Option<usize> {
@@ -127,7 +142,7 @@ impl Workbench {
             return;
         };
         // A replacement input or another focused field must never inherit the drag.
-        if !Rc::ptr_eq(&drag.layout.0, &field.layout.0) {
+        if !drag.layout.same_field(&field.layout) {
             return;
         }
         // The path editor can be narrower than its preview. A stationary
@@ -154,7 +169,6 @@ impl Workbench {
             active,
             placeholder: field.placeholder.unwrap_or_default(),
             centered: false,
-            masked: field.secret,
             height: Type::BODY_SM.line,
             caret_color: self.theme().accent,
             show_caret: active,
@@ -169,7 +183,6 @@ pub(crate) struct FieldLine<'a> {
     active: bool,
     pub placeholder: &'a str,
     pub centered: bool,
-    pub masked: bool,
     pub height: f32,
     pub caret_color: u32,
     pub show_caret: bool,
@@ -187,10 +200,123 @@ fn scroll_for_caret(previous: Pixels, caret: Pixels, width: Pixels, line: Pixels
 }
 
 impl FieldLine<'_> {
-    pub fn render(self, cx: &Context<Workbench>) -> Div {
+    /// Shared frame for form fields, including the lock screen and compact wizard.
+    pub fn input(
+        self,
+        id: impl Into<ElementId>,
+        leading_icon: Option<&'static str>,
+        a11y: bool,
+        cx: &Context<Workbench>,
+    ) -> Stateful<Div> {
         let t = self.view.theme();
         let field = self.field;
-        let masked = self.masked;
+        let active = self.active;
+        div()
+            .id(id.into())
+            .role(if field.secret {
+                Role::PasswordInput
+            } else {
+                Role::TextInput
+            })
+            .aria_label(field.label.clone())
+            .when(a11y && !field.secret, |d| {
+                d.aria_value(field.value().to_owned())
+            })
+            // An outgoing form can still paint its focus ring while the
+            // underlying input has already reclaimed accessibility focus.
+            .when(a11y && active, |d| d.aria_active_descendant())
+            .flex()
+            .items_center()
+            .gap(px(space::MD))
+            .h(px(size::CONTROL_LG))
+            .flex_shrink_0()
+            .px(px(space::MD + space::XXS))
+            .when(field.secret, |d| d.pr(px(space::SM)))
+            .rounded(px(radius::MD))
+            .bg(rgb(t.control_bg()))
+            .border_1()
+            .border_color(rgb(if active { t.focus } else { t.border }))
+            .when(active, |d| d.shadow(t.input_focus_shadow()))
+            .cursor_text()
+            .typo(Type::BODY)
+            .text_color(rgb(t.text_strong))
+            .when_some(leading_icon, |d, name| {
+                d.child(icon(
+                    name,
+                    size::ICON_SM,
+                    if active { t.accent } else { t.muted },
+                ))
+            })
+            .child(self.render(cx))
+    }
+
+    pub fn render(self, cx: &Context<Workbench>) -> Div {
+        let field = self.field;
+        if !field.secret {
+            return self.render_line(false, cx);
+        }
+
+        let t = self.view.theme();
+        let revealed = self
+            .view
+            .password_reveal
+            .as_ref()
+            .is_some_and(|held| held.same_field(&field.layout));
+        let target = field.layout.clone();
+        let measured = target.clone();
+        let button = div()
+            .id("password-reveal")
+            .role(Role::Button)
+            .aria_label(format!("按住显示{}", field.label))
+            .size(px(size::CONTROL_SM))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(radius::SM))
+            .cursor_pointer()
+            .when(revealed, |d| d.bg(rgb(t.accent_bg)))
+            .when(!revealed, |d| {
+                d.hover_tip("按住显示密码，松开隐藏", t)
+                    .hover(move |s| s.bg(rgb(t.hover)))
+            })
+            .child(icon(
+                if revealed { "eyeOff" } else { "eye" },
+                size::ICON_MD,
+                if revealed { t.accent } else { t.icon },
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, _, _, cx| {
+                    cx.stop_propagation();
+                    clear_hover_tip(cx);
+                    v.cancel_pointer();
+                    v.last_input = std::time::Instant::now();
+                    v.password_reveal = Some(target.clone());
+                    cx.notify();
+                }),
+            );
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(space::SM))
+            .child(self.render_line(revealed, cx))
+            .child(button)
+            .on_children_prepainted(move |children, window, _| {
+                if let Some(line) = measured.0.borrow_mut().as_mut() {
+                    line.reveal_bounds = Some(children[1].intersect(&window.content_mask().bounds));
+                }
+            })
+    }
+
+    fn render_line(self, revealed: bool, cx: &Context<Workbench>) -> Div {
+        let t = self.view.theme();
+        let field = self.field;
+        // Only change the painted line. Clipboard, accessibility and exit
+        // snapshots must still treat a visible password as a secret.
+        let masked = field.secret && !revealed;
         let visible = |s: &str| {
             if masked {
                 "•".repeat(s.chars().count())
@@ -231,7 +357,7 @@ impl FieldLine<'_> {
             .view
             .field_drag
             .as_ref()
-            .filter(|d| d.moved && Rc::ptr_eq(&d.layout.0, &layout.0))
+            .filter(|d| d.moved && d.layout.same_field(&layout))
             .map(|d| d.last_x);
         let line = canvas(
             move |bounds, window, cx| {
@@ -314,6 +440,7 @@ impl FieldLine<'_> {
                     origin,
                     scroll,
                     caret: rect,
+                    reveal_bounds: None,
                     masked,
                     preedit,
                 });
@@ -342,6 +469,7 @@ impl FieldLine<'_> {
             .min_w_0()
             .h(px(self.height))
             .overflow_hidden()
+            .when(revealed && !empty, |d| d.font_family(mono()))
             .child(line);
         if self.show_caret {
             let layout = field.layout.clone();

@@ -4,7 +4,16 @@ use serde::{Deserialize, Serialize};
 pub const API: &str = "/api/v2";
 pub const VERSION: u8 = 2;
 pub const RUNTIME: &str = "qterm-server";
-pub const REQUIRED: &[&str] = &["bootstrap", "ackBytes", "draftSplice"];
+pub const REQUIRED: &[&str] = &[
+    "bootstrap",
+    "ackBytes",
+    "draftSplice",
+    "bootstrapDelta",
+    "eventStream",
+    "directAttach",
+    "draftManifest",
+    "writeReceipts",
+];
 pub const OUTPUT_WINDOW: usize = 256 * 1024;
 pub const ACK_BATCH: usize = OUTPUT_WINDOW / 4;
 pub const HEARTBEAT_SECS: u64 = 10;

@@ -3,6 +3,7 @@
 mod access;
 mod device;
 pub use device::DeviceKey;
+mod events;
 mod git;
 mod http;
 pub use git::Changes;
@@ -51,6 +52,7 @@ pub enum Error {
     Cancelled,
     Initialization,
     Disconnected,
+    Busy(Duration),
     Protocol,
     TooLarge,
     LocalFile,
@@ -72,6 +74,7 @@ impl std::fmt::Display for Error {
             Self::Locked => "服务端工作区锁定中",
             Self::Cancelled => "连接已变更，操作已取消",
             Self::Initialization => "网络客户端初始化失败，请检查系统证书库和网络配置",
+            Self::Busy(_) => "服务器连接繁忙，请稍后重试",
             Self::Disconnected => "服务器连接中断",
             Self::Protocol => "服务器协议不兼容或响应无效",
             Self::LocalFile => "本机文件写入失败",
@@ -90,6 +93,7 @@ struct State {
     data: Scope,
     instance: Option<String>,
     recovery: Arc<recovery::Recovery>,
+    events: Option<Arc<events::Hub>>,
     visible: std::collections::HashSet<String>,
 }
 
@@ -99,6 +103,8 @@ pub struct Client {
     client: HttpClient,
     jar: Arc<Jar>,
     state: Mutex<State>,
+    cache: Mutex<workspace::Cache>,
+    bootstrap_gate: tokio::sync::Mutex<()>,
     changes: watch::Sender<Access>,
     vault: watch::Sender<Option<serde_json::Value>>,
     shutdown: Scope,
@@ -132,6 +138,8 @@ impl Client {
             client,
             identity,
             client_id: uuid::Uuid::new_v4().to_string(),
+            cache: Default::default(),
+            bootstrap_gate: Default::default(),
             state: Mutex::new(State {
                 access: Access::Anonymous,
                 key: Default::default(),
@@ -140,6 +148,7 @@ impl Client {
                 data,
                 instance: None,
                 recovery: Default::default(),
+                events: None,
                 visible: Default::default(),
             }),
             changes: watch::channel(Access::Anonymous).0,
@@ -186,9 +195,11 @@ impl Client {
             state.data = self.shutdown.child_token();
         } else {
             state.recovery = Default::default();
+            state.events = None;
             self.vault.send_replace(None);
         }
         if matches!(next, Access::Closed | Access::Expired | Access::Replaced) {
+            *self.cache.lock().unwrap() = Default::default();
             state.key = Default::default();
             state.ticket = Default::default();
             self.shutdown.cancel();

@@ -127,7 +127,8 @@ impl Client {
             }
             Open::Attach { session_id } => (
                 "/runtime/attach",
-                json!({"version":qterm_protocol::remote::VERSION,"sessionId":session_id}),
+                json!({"version":qterm_protocol::remote::VERSION,"sessionId":session_id,
+                "instanceId":self.state.lock().unwrap().instance.as_ref().ok_or(Error::Protocol)?}),
             ),
         };
         body["runtimeKey"] = json!(key);

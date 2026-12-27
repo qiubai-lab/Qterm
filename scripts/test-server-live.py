@@ -260,7 +260,7 @@ async def exercise(f):
     f.login()
     unlock_after_login(f, master)
     terminal = await websockets.connect(f"ws://localhost:{f.http_port}/api/v2/runtime/attach", origin=f.origin, extra_headers={"Cookie":f.cookie})
-    await terminal.send(json.dumps({**f.proof(),"version":2,"sessionId":terminal_id}))
+    await terminal.send(json.dumps({**f.proof(),"version":2,"sessionId":terminal_id,"instanceId":f.api("/bootstrap")["instanceId"]}))
     ready = await receive(terminal)
     assert ready["sessionId"] == terminal_id
     while True:

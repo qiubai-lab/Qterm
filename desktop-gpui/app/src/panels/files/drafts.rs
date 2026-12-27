@@ -2,7 +2,7 @@
 use super::{Editor, Files, Workbench, preview::Preview};
 use crate::{dialogs::Dialog, workspace::model};
 use gpui::Context;
-use qterm_client::{Client, Error};
+use qterm_client::Error;
 use qterm_core::domain::{files::MAX_TEXT_FILE_BYTES, workspace::LayoutNode};
 use qterm_protocol::files::{Entry, Text};
 use serde_json::{Value, json};
@@ -53,8 +53,10 @@ impl Files {
         }
     }
     fn restore(&mut self, revision: u64, value: Value) -> Result<(), String> {
+        let unchanged =
+            self.draft.revision == Some(revision) && self.draft.base.as_deref() == Some(&value);
         if self.unsent() || self.dirty() {
-            if self.draft.revision == Some(revision) {
+            if unchanged {
                 self.draft.loaded = true;
                 return Ok(());
             }
@@ -62,7 +64,7 @@ impl Files {
                 return Err("服务端草稿有新版本。当前草稿仍保留，请先保存文件再处理。".into());
             }
         }
-        if self.draft.revision != Some(revision) {
+        if !unchanged {
             let mut image = None;
             let mut editor = None;
             if !value.is_null() {
@@ -111,16 +113,6 @@ impl Files {
     }
 }
 
-async fn load(c: &Client, path: &str) -> Result<(u64, Value), String> {
-    let mut response = c.get(path).await.map_err(|e| e.to_string())?;
-    let revision = response["revision"].as_u64().ok_or("服务端草稿缺少版本")?;
-    let value = response
-        .get_mut("value")
-        .ok_or("服务端草稿缺少内容")?
-        .take();
-    Ok((revision, value))
-}
-
 impl Workbench {
     pub fn sync_drafts(&mut self, cx: &mut Context<Self>) {
         for env in std::iter::once(&mut self.env).chain(&mut self.parked) {
@@ -154,8 +146,12 @@ impl Workbench {
                     let mut sent = None;
                     let mut sent_base = None;
                     let result = if read {
+                        let read_scope = scope.clone();
                         let job = host.spawn(async move {
-                            load(&client, &format!("/runtime/panes/{key}")).await
+                            client
+                                .load_draft(&read_scope, &key)
+                                .await
+                                .map_err(|e| e.to_string())
                         });
                         job.await
                             .unwrap_or_else(|_| Err("草稿读取失败".into()))

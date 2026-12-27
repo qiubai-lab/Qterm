@@ -18,7 +18,7 @@ spec.loader.exec_module(local)
 
 
 async def channel(f, path, hello):
-    ws = await connect(f"ws://localhost:{f.port}/api/v2{path}", origin=f.origin, extra_headers={"Cookie": f.cookie})
+    ws = await connect(f.origin.replace("http://","ws://") + f"/api/v2{path}", origin=f.origin, extra_headers={"Cookie": f.cookie})
     await ws.send(json.dumps({**f.proof(), **hello}))
     return ws
 
@@ -67,7 +67,7 @@ async def verify(f):
     initialized = await event(control, "vaultStatus")
     assert not initialized["initial"] and initialized["status"]["unlocked"]
     assert set(initialized["status"]) == {"revision", "initialized", "unlocked", "legacy", "reason"}
-    data = await channel(f, "/git/events", {"version": 2})
+    data = await channel(f, "/events", {"version": 2})
     await data.send(json.dumps({"type": "subscribe", "id": "pane-a", "target": target}))
     first = await event(data, "repositoryChanged")
     assert set(first) == {"type", "id", "revision"}
@@ -109,7 +109,7 @@ async def verify(f):
     f.api("/terminal-lock/unlock", "POST", {"masterPassword": master})
     assert not (await event(control, "terminalLock"))["locked"]
     assert (await event(control, "vaultStatus"))["status"]["unlocked"]
-    data = await channel(f, "/git/events", {"version": 2})
+    data = await channel(f, "/events", {"version": 2})
     await data.send(json.dumps({"type": "subscribe", "id": "resumed", "target": target}))
     resumed = await event(data, "repositoryChanged")
     assert any(c["path"] == "while-locked.txt" for c in snapshot(f, target, resumed["revision"])["changes"])

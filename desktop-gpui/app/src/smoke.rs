@@ -20,6 +20,7 @@ pub mod metrics;
 mod motion;
 mod notifications;
 mod parity;
+mod password;
 mod paste;
 mod picker;
 #[cfg(feature = "frame-profile")]
@@ -121,6 +122,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "resize" => Some(resize::exercise(handle, &this, cx).await),
         "server-paste" => Some(paste::exercise(&this, cx).await),
         "server-editor" => Some(server_editor::exercise(handle, &this, cx).await),
+        "password" => Some(password::exercise(handle, &this, cx).await),
         "tui" => Some(tui::exercise(handle, &this, cx).await),
         #[cfg(all(windows, feature = "windows-ime-probe"))]
         "windows-ime" => Some(windows_ime::exercise(handle, &this, cx).await),
