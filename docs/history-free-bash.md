@@ -1,6 +1,6 @@
 # 禁用 Bash 历史记录（实验功能）
 
-在“系统设置 → 高级”开启“禁用 Bash 历史记录”。默认关闭，修改即时保存到设备的 `terminal.json`；只影响之后新建、分屏或重连的终端，已有会话保持原来的行为。持久化字段仍为 `historyFreeBashEnabled`，原有开关值继续有效，无需迁移。
+在“系统设置 → 高级”开启“禁用 Bash 历史记录”。默认关闭，修改即时保存到当前环境（本机为 `device/terminal.json`，服务器为 `data/terminal-settings.json`）。修改只影响之后新建、分屏或重连的终端，已有会话保持原来的行为。持久化字段仍为 `historyFreeBashEnabled`，原有开关值继续有效，无需迁移。
 
 ## 用户环境与历史行为
 

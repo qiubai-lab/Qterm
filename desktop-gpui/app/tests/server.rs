@@ -92,6 +92,15 @@ async fn matching_block_ids_isolate_file_drafts_across_two_origins_and_relogin()
     let b = support::Fixture::start().await;
     seed(&a, "alpha").await;
     seed(&b, "bravo").await;
+    let client = a.login().await;
+    client
+        .put(
+            "/settings/security",
+            json!({"credentialAutoLockAfterSeconds":900}),
+        )
+        .await
+        .unwrap();
+    client.logout().await.unwrap();
     let mut app = Command::new(desktop())
         .arg("--smoke")
         .current_dir(a.tmp.path())
@@ -110,6 +119,13 @@ async fn matching_block_ids_isolate_file_drafts_across_two_origins_and_relogin()
     .unwrap();
     assert!(app.wait().unwrap().success());
     for (fixture, marker) in [(&a, "alpha"), (&b, "bravo")] {
+        assert!(
+            !fixture
+                .tmp
+                .path()
+                .join("data/device/appearance.json")
+                .exists()
+        );
         let c = fixture.login().await;
         let draft = c.get("/runtime/panes/same-files:local").await.unwrap();
         assert_eq!(draft["value"]["content"], format!("draft-{marker}"));

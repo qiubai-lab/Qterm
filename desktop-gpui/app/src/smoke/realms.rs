@@ -1,7 +1,11 @@
 use super::Workbench;
-use crate::theme::SERVER_ICON_PRESETS;
+use crate::{
+    settings::{EnvironmentPreferences, editor::SettingsTab},
+    theme::{FontPreset, SERVER_ICON_PRESETS, current_font_preset},
+};
 use gpui::{AsyncApp, Context, WeakEntity};
 use qterm_client::{Access, Client};
+use qterm_core::domain::settings::AppTheme;
 use qterm_runtime::{
     Phase,
     servers::{Change, Entry},
@@ -10,6 +14,21 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 const FILES: &str = "same-files";
+
+fn check_preferences(v: &Workbench, first_server: bool) {
+    let a = v.app_settings.appearance;
+    assert_eq!(a.theme, AppTheme::Light);
+    assert_eq!(a.terminal_font_size.pixels(), 16);
+    assert_eq!(a.file_browser_font_size.pixels(), 14);
+    assert_eq!(a.git_font_size.pixels(), 12);
+    assert_eq!(current_font_preset(), FontPreset::Studio);
+    let mut expected = EnvironmentPreferences::default();
+    if first_server {
+        expected.security.credential_auto_lock_after_seconds = Some(900);
+        expected.terminal.remote_shell_integration_enabled = false;
+    }
+    assert_eq!(v.env.settings, expected);
+}
 
 fn ready(v: &Workbench, origin: &str) -> Option<String> {
     if v.env.title() != origin || v.env.locked || v.env.active() != FILES {
@@ -113,12 +132,48 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
                     v.close_top_dialog(cx);
                     v.admission(a.clone(), Some(Zeroizing::new(pass_a.to_string())), cx);
                 }
-                1 if ready(v, &a.origin()).is_some() && prepare(v, "alpha", cx) => {
+                1 if first.is_none()
+                    && ready(v, &a.origin()).is_some()
+                    && prepare(v, "alpha", cx) =>
+                {
                     first = Some(v.env.id);
                     retained = ready(v, &a.origin());
+                    v.settings_at(1, cx);
+                    let ed = v
+                        .dialogs
+                        .last_mut()
+                        .unwrap()
+                        .settings_editor
+                        .as_mut()
+                        .unwrap();
+                    ed.theme = AppTheme::Light;
+                    v.apply_settings_appearance(cx);
+                    let ed = v
+                        .dialogs
+                        .last_mut()
+                        .unwrap()
+                        .settings_editor
+                        .as_mut()
+                        .unwrap();
+                    ed.select_tab(SettingsTab::Typography);
+                    ed.font_preset = FontPreset::Studio;
+                    for (i, size) in ["16", "14", "12"].iter().enumerate() {
+                        ed.set_field_value(i, size);
+                    }
+                    v.apply_settings_typography(cx);
+                    v.toggle_osc7_setting(cx);
+                    return;
+                }
+                1 if first.is_some()
+                    && v.settings_queue.is_empty()
+                    && !v.env.settings.terminal.remote_shell_integration_enabled =>
+                {
+                    check_preferences(v, true);
+                    v.close_top_dialog(cx);
                     v.admission(b.clone(), Some(Zeroizing::new(pass_b.to_string())), cx);
                 }
                 2 if ready(v, &b.origin()).is_some() && prepare(v, "bravo", cx) => {
+                    check_preferences(v, false);
                     assert_eq!(
                         v.server_icon_color(&a.origin()),
                         Some(v.theme().server_icon(red))
@@ -151,9 +206,11 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
                     v.leave_server(true, cx);
                 }
                 6 if machine == local && a.access() == Access::Closed => {
+                    check_preferences(v, false);
                     v.admission(again.clone(), Some(Zeroizing::new(pass_a.to_string())), cx);
                 }
                 7 if ready(v, &again.origin()) == retained && edited(v, "draft-alpha") => {
+                    check_preferences(v, true);
                     assert_ne!(first, Some(v.env.id));
                     assert_eq!(
                         v.server_icon_color(&v.env.title()),

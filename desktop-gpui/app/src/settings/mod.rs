@@ -45,7 +45,7 @@ impl AppPreferences {
     pub fn load(host: &Desktop, warning: &mut Option<String>) -> Self {
         let appearance = host.appearance.load();
         let updates = host.updates.load();
-        let font_preset = crate::theme::load_font_preset(&host.root);
+        let font_preset = load_font_preset(&host.root);
         if (appearance.is_err() || updates.is_err() || font_preset.is_err()) && warning.is_none() {
             *warning = Some("部分本机设置读取失败，已使用临时默认值".to_owned());
         }
@@ -56,6 +56,29 @@ impl AppPreferences {
             updates: updates.ok().flatten().unwrap_or_default(),
         }
     }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct FontPresetFile {
+    preset: FontPreset,
+}
+
+fn load_font_preset(root: &std::path::Path) -> std::io::Result<FontPreset> {
+    let path = root.join("device/font-preset-gpui.json");
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice::<FontPresetFile>(&bytes)?.preset),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FontPreset::default()),
+        Err(e) => Err(e),
+    }
+}
+
+fn save_font_preset(root: &std::path::Path, preset: FontPreset) -> std::io::Result<()> {
+    let dir = root.join("device");
+    std::fs::create_dir_all(&dir)?;
+    let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+    serde_json::to_writer(&mut temp, &FontPresetFile { preset })?;
+    temp.persist(dir.join("font-preset-gpui.json"))?;
+    Ok(())
 }
 
 /// Only these settings follow the local or remote session host.
@@ -169,7 +192,7 @@ impl Setting {
                     app.appearance = sizes;
                 }
                 if preset != app.font_preset {
-                    crate::theme::save_font_preset(&host.root, preset)
+                    save_font_preset(&host.root, preset)
                         .map_err(|_| "无法保存字体预设，请检查本机配置目录")?;
                     app.font_preset = preset;
                 }

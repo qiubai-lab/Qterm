@@ -35,6 +35,15 @@ fn only_environment_settings_have_remote_requests() {
 async fn shared_appearance_survives_page_saves_restart_and_backup() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("desktop");
+    let connections = br#"{"schemaVersion":6,"profiles":[
+        {"id":"jump","name":"Gateway","host":"gateway.test","port":22,"username":"dev","authPreference":"privateKey","credentialId":"jump-key"},
+        {"id":"app","name":"App","host":"app.test","port":2222,"username":"dev","authPreference":"privateKey","credentialId":"key-1","jumpProfileIds":["jump"]}
+    ]}"#;
+    let servers = br#"{"schemaVersion":1,"entries":[{"name":"dev","origin":"https://dev.test"}]}"#;
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::create_dir_all(root.join("device")).unwrap();
+    std::fs::write(root.join("data/connections.json"), connections).unwrap();
+    std::fs::write(root.join("device/servers-gpui.json"), servers).unwrap();
     let open = |path| Desktop::open(path, tokio::runtime::Handle::current()).unwrap();
     let host = open(root.clone());
     let mut app = AppPreferences::default();
@@ -74,6 +83,19 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
         let loaded = AppPreferences::load(&host, &mut warning);
         assert!(warning.is_none());
         assert_eq!(loaded, app);
+        let route = host.profiles.route("app").unwrap();
+        assert_eq!(route.len(), 2);
+        assert_eq!(route[0].id().as_str(), "jump");
+        assert_eq!(route[1].credential_id().unwrap().as_str(), "key-1");
+        assert_eq!(host.saved_servers().unwrap()[0].origin, "https://dev.test");
+        assert_eq!(
+            std::fs::read(host.root.join("data/connections.json")).unwrap(),
+            connections
+        );
+        assert_eq!(
+            std::fs::read(host.root.join("device/servers-gpui.json")).unwrap(),
+            servers
+        );
         for local in [true, false] {
             let security =
                 SecuritySettings::new(if local { None } else { Some(900) }, None).unwrap();

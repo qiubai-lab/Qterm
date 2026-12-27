@@ -493,29 +493,6 @@ pub fn set_font_preset(preset: FontPreset) {
     ACTIVE_PRESET.store(preset.as_u8(), std::sync::atomic::Ordering::Relaxed);
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct FontPresetFile {
-    preset: FontPreset,
-}
-
-pub fn load_font_preset(root: &std::path::Path) -> std::io::Result<FontPreset> {
-    let path = root.join("device/font-preset-gpui.json");
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice::<FontPresetFile>(&bytes)?.preset),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FontPreset::default()),
-        Err(e) => Err(e),
-    }
-}
-
-pub fn save_font_preset(root: &std::path::Path, preset: FontPreset) -> std::io::Result<()> {
-    let dir = root.join("device");
-    std::fs::create_dir_all(&dir)?;
-    let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
-    serde_json::to_writer(&mut temp, &FontPresetFile { preset })?;
-    temp.persist(dir.join("font-preset-gpui.json"))?;
-    Ok(())
-}
-
 /// Monospace family for the terminal, paths, hashes and numeric inputs.
 pub fn mono() -> &'static str {
     current_font_preset().mono()

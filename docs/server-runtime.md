@@ -70,7 +70,9 @@ docker compose up -d --no-build --wait --wait-timeout 90
 
 ## 数据与边界
 
-部署目录的 `./data` 绑定到容器 `/data`，其中保留 `data/connections.json`、`data/network-forwards.json`、`data/secrets.vault`、`device/known-hosts.json`、`device/workspaces.json`，主题、安全及终端设置也写入该目录，临时文件在 `cache/`。容器默认以 root 运行，Shell 使用 `/data/home` 作为持久化主目录；内置 UID/GID 10001 的 `qterm` 账户使用 `/data/users/qterm`。容器启动时会为已有数据目录补建这些 HOME。镜像不预装开发工具；按需安装、账户切换与备份细节见 [本地容器部署](container-deployment.md#精简运行环境)。同一数据目录只允许一个服务进程。停止容器后备份宿主机整个 `./data`，恢复到空目录；同时离线保存恢复密钥及登录密码配置文件。升级前先备份，不能让桌面与服务器同时写入同一目录。
+`GET /api/v1/settings` 返回当前环境的安全和终端设置及读取警告。修改分别使用 `PUT /api/v1/settings/security` 和 `PUT /api/v1/settings/terminal`。主题、字体预设和字号由桌面端在本机保存，服务端不再读写旧的 `device/appearance.json` 或提供 `/settings/appearance`。升级时请先更新桌面端，依赖外观字段的旧客户端无法加载新版服务器的工作区。现有连接、凭证和主机信任数据无需迁移。
+
+部署目录的 `./data` 绑定到容器 `/data`，其中保留 `data/connections.json`、`data/network-forwards.json`、`data/secrets.vault`、`device/known-hosts.json`、`device/workspaces.json`，安全及终端设置分别保存在 `data/settings.json` 和 `data/terminal-settings.json`，临时文件在 `cache/`。容器默认以 root 运行，Shell 使用 `/data/home` 作为持久化主目录；内置 UID/GID 10001 的 `qterm` 账户使用 `/data/users/qterm`。容器启动时会为已有数据目录补建这些 HOME。镜像不预装开发工具；按需安装、账户切换与备份细节见 [本地容器部署](container-deployment.md#精简运行环境)。同一数据目录只允许一个服务进程。停止容器后备份宿主机整个 `./data`，恢复到空目录；同时离线保存恢复密钥及登录密码配置文件。升级前先备份，不能让桌面与服务器同时写入同一目录。
 
 登录 Cookie 为 HttpOnly、SameSite=Strict，HTTPS 下使用 Secure / `__Host-` Cookie。单次登录最多有效 8 小时。使用设备密钥重连时，新会话不会超过原有的 24 小时信任期限。主密码解锁仍遵循共享凭证库自动锁定规则。登录限流、Origin 检查、客户端访问凭证与 WebSocket 身份/会话所有权检查均在服务端执行。接管同时阻止旧客户端之后的终端输入、尺寸调整、文件/配置修改和退出请求。已被服务端接受的操作可能完成，不做事务回滚。下载使用短期、一次性且绑定当前访问代次的票据，接管时清除。
 

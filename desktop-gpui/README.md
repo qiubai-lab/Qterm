@@ -51,6 +51,10 @@
 
 窗口置顶支持 macOS、Windows 和 X11。Wayland 下请使用桌面环境的窗口菜单。
 
+「系统设置 → 外观」和「字体」保存到本机当前配置目录。主题和终端、文件管理、Git 的字号保存在 `device/appearance.json`，字体预设保存在 `device/font-preset-gpui.json`，切换动画保存在 `device/workspace-switch-gpui.json`。在任意环境修改后，本机所有环境共用。连接或重新登录服务器不会覆盖本机外观，其他设备也不受影响。
+
+「系统设置 → 安全」中的锁定策略，以及「高级」中的 OSC 7 目录跟踪和禁用 Bash 历史记录，按当前环境分别保存。
+
 「系统设置 → 高级 → 终端通知」分别控制未读与系统通知、系统通知正文。设置对本设备上的所有环境生效。新配置默认隐藏正文，显示正文可能在系统锁屏上暴露终端内容。
 
 没有选区时 Ctrl+C 交给终端。Esc 先退出当前对话框、查找或粘贴操作。终端输入会在正在准备的粘贴之后按顺序发送。
@@ -97,6 +101,8 @@
 可将环境变量 `QTERM_SMOKE_SCENE` 设为 `tui` 再运行 `--smoke`。Windows 用系统目录中的 Microsoft Edit 打开临时文件，验证输入、缩放、保存、退出和返回命令行。Unix 需要 tmux 和 vim.tiny。测试完成后清除此环境变量。
 
 在图形桌面上，先在 `crates/` 构建 `qterm-server`，再在 `desktop-gpui/` 运行 `cargo test --locked -p qterm-desktop --test server terminal_file_paste -- --ignored`。测试使用临时服务器和真实终端，检查路径插入、后续输入顺序和气泡自动消失，不会读写系统剪贴板。
+
+运行 `cargo test --locked -p qterm-desktop --test server matching_block_ids -- --ignored --nocapture` 可用两个临时服务器验证跨环境外观共享、锁定和终端策略隔离、文件草稿隔离及重新登录。
 
 同样准备好服务端和图形桌面后，运行 `cargo test --locked -p qterm-desktop --test server real_window -- --ignored --nocapture`，检查 HTTP 登录、断开、凭设备密钥重连、主密码锁和退出登录。窗口测试使用临时配置和模拟凭据存储。
 
