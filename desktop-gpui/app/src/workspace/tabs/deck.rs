@@ -20,12 +20,36 @@ const PILL_SPRING: SpringConfig = SpringConfig::new(460.0, 38.0, 1.0);
 const SCROLL_SPRING: SpringConfig = SpringConfig::new(360.0, 38.0, 1.0);
 
 const POSITION_EPSILON: f32 = 0.15;
+const EXPANSION_EPSILON: f32 = 0.002;
 
 #[derive(Clone, Copy)]
 pub struct Card {
     pub x: f32,
     pub width: f32,
     pub expanded: bool,
+    // A compact card can already paint at FULL when the overlap is small.
+    // Keep the title's alignment independent of the painted width.
+    pub expansion: f32,
+}
+
+struct CardMotion {
+    x: SpringState,
+    width: SpringState,
+    expansion: SpringState,
+}
+
+impl CardMotion {
+    fn at(card: &Card) -> Self {
+        let resting = |position| SpringState {
+            position,
+            velocity: 0.,
+        };
+        Self {
+            x: resting(card.x),
+            width: resting(card.width),
+            expansion: resting(card.expansion),
+        }
+    }
 }
 
 pub struct Deck {
@@ -117,6 +141,7 @@ impl Deck {
                         (width + OVERLAP).min(FULL)
                     },
                     expanded,
+                    expansion: if expanded { 1. } else { 0. },
                 };
                 x += width + GAP;
                 card
@@ -178,8 +203,8 @@ fn step_with(propagator: [[f32; 2]; 2], state: &mut SpringState, target: f32) {
     state.velocity = propagator[1][0] * displacement + propagator[1][1] * velocity;
 }
 
-fn settle(config: SpringConfig, state: &mut SpringState, target: f32) -> bool {
-    if config.is_settled(*state, target, POSITION_EPSILON) {
+fn settle(config: SpringConfig, state: &mut SpringState, target: f32, epsilon: f32) -> bool {
+    if config.is_settled(*state, target, epsilon) {
         *state = SpringState {
             position: target,
             velocity: 0.0,
@@ -192,7 +217,7 @@ fn settle(config: SpringConfig, state: &mut SpringState, target: f32) -> bool {
 
 #[derive(Default)]
 pub struct Motion {
-    springs: Vec<(SpringState, SpringState)>,
+    springs: Vec<CardMotion>,
     pill_x: SpringState,
     pill_w: SpringState,
     pill_initialized: bool,
@@ -255,22 +280,7 @@ impl Motion {
 
         self.reordering |= deck.dragging;
         if snap || self.springs.len() != deck.cards.len() {
-            self.springs = deck
-                .cards
-                .iter()
-                .map(|c| {
-                    (
-                        SpringState {
-                            position: c.x,
-                            velocity: 0.0,
-                        },
-                        SpringState {
-                            position: c.width,
-                            velocity: 0.0,
-                        },
-                    )
-                })
-                .collect();
+            self.springs = deck.cards.iter().map(CardMotion::at).collect();
         } else if deck.stacked || self.reordering {
             let spring = if self.reordering {
                 REORDER_SPRING
@@ -278,24 +288,20 @@ impl Motion {
                 CARD_SPRING
             };
             let prop = spring.propagator(dt);
-            for (i, ((x, w), card)) in self.springs.iter_mut().zip(&mut deck.cards).enumerate() {
+            for (i, (state, card)) in self.springs.iter_mut().zip(&mut deck.cards).enumerate() {
                 if deck.dragging && i == active {
-                    *x = SpringState {
-                        position: card.x,
-                        velocity: 0.,
-                    };
-                    *w = SpringState {
-                        position: card.width,
-                        velocity: 0.,
-                    };
+                    *state = CardMotion::at(card);
                     continue;
                 }
-                step_with(prop, x, card.x);
-                step_with(prop, w, card.width);
-                moving |= settle(spring, x, card.x);
-                moving |= settle(spring, w, card.width);
-                card.x = x.position;
-                card.width = w.position;
+                for (value, target, epsilon) in [
+                    (&mut state.x, &mut card.x, POSITION_EPSILON),
+                    (&mut state.width, &mut card.width, POSITION_EPSILON),
+                    (&mut state.expansion, &mut card.expansion, EXPANSION_EPSILON),
+                ] {
+                    step_with(prop, value, *target);
+                    moving |= settle(spring, value, *target, epsilon);
+                    *target = value.position;
+                }
             }
         }
 
@@ -314,8 +320,18 @@ impl Motion {
             let prop = PILL_SPRING.propagator(dt);
             step_with(prop, &mut self.pill_x, active_card.x);
             step_with(prop, &mut self.pill_w, active_card.width);
-            moving |= settle(PILL_SPRING, &mut self.pill_x, active_card.x);
-            moving |= settle(PILL_SPRING, &mut self.pill_w, active_card.width);
+            moving |= settle(
+                PILL_SPRING,
+                &mut self.pill_x,
+                active_card.x,
+                POSITION_EPSILON,
+            );
+            moving |= settle(
+                PILL_SPRING,
+                &mut self.pill_w,
+                active_card.width,
+                POSITION_EPSILON,
+            );
         }
 
         if snap || !self.scroll_initialized {
@@ -326,7 +342,12 @@ impl Motion {
             self.scroll_initialized = true;
         } else {
             self.scroll = SCROLL_SPRING.step(self.scroll, target_scroll, dt);
-            moving |= settle(SCROLL_SPRING, &mut self.scroll, target_scroll);
+            moving |= settle(
+                SCROLL_SPRING,
+                &mut self.scroll,
+                target_scroll,
+                POSITION_EPSILON,
+            );
         }
 
         if !moving {
@@ -486,6 +507,53 @@ mod tests {
         assert_eq!(deck.cards[2].width, MIN + OVERLAP);
         assert_eq!(deck.cards[3].x - deck.cards[2].x, MIN + GAP);
         assert!(!Deck::new(259., 2, 1, None).stacked);
+    }
+
+    #[test]
+    fn hover_animates_titles_even_when_compact_cards_already_paint_at_full_width() {
+        for width in [772., 448.] {
+            let mut motion = Motion::default();
+            let mut now = Instant::now();
+            let deck = |preview| Deck::new(width, 6, 0, preview);
+            let mut start = deck(None);
+            assert!(start.stacked);
+            assert_eq!(start.cards[1].width == FULL, width == 772.);
+            assert!(!motion.update(&mut start, 0, 0., false, now));
+
+            let mut previous = 0.;
+            for frame in 0..60 {
+                let mut hover = deck(Some(1));
+                let moving = motion.update(&mut hover, 0, 0., false, now);
+                let progress = hover.cards[1].expansion;
+                assert!((previous..=1.).contains(&progress));
+                match frame {
+                    0 => assert!(moving && progress == 0.),
+                    1 => assert!(progress > 0. && progress < 0.1),
+                    _ => {}
+                }
+                previous = progress;
+                now += Duration::from_millis(16);
+            }
+            assert_eq!(previous, 1.);
+
+            // Switch neighbors, then reverse before the first title has settled.
+            let mut next = deck(Some(2));
+            motion.update(&mut next, 0, 0., false, now);
+            now += Duration::from_millis(32);
+            let mut next = deck(Some(2));
+            motion.update(&mut next, 0, 0., false, now);
+            let mut back = deck(Some(1));
+            assert!(motion.update(&mut back, 0, 0., false, now));
+            for i in [1, 2] {
+                let interrupted = next.cards[i].expansion;
+                assert!(interrupted > 0. && interrupted < 1.);
+                assert!((back.cards[i].expansion - interrupted).abs() < 0.0001);
+            }
+            let mut reduced = deck(Some(1));
+            assert!(!motion.update(&mut reduced, 0, 0., true, now));
+            assert_eq!(reduced.cards[1].expansion, 1.);
+            assert_eq!(reduced.cards[2].expansion, 0.);
+        }
     }
 
     #[test]

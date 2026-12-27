@@ -4,11 +4,30 @@ use super::{
 };
 use crate::{
     design::{Type, Typography, radius, size, space},
+    theme::Theme,
     ui::{HoverTipExt, icon},
     workspace::drag::Item,
 };
 
 const TAB_TONE_SPRING: SpringConfig = SpringConfig::new(420.0, 38.0, 1.0);
+const TITLE_INSET: f32 = size::CONTROL_XS + space::SM;
+const CLOSE_MIN_WIDTH: f32 = 90.;
+
+// Reserve the close slot before the button appears. Narrow cards gradually
+// give that space back to the title, independent of hover or selection.
+fn title_end_inset(width: f32) -> f32 {
+    (TITLE_INSET + width - CLOSE_MIN_WIDTH).clamp(space::SM, TITLE_INSET)
+}
+
+fn tab_icon_color(t: Theme, glyph: &str, custom: Option<u32>, unread: bool, current: bool) -> u32 {
+    match (custom, unread, glyph, current) {
+        (Some(color), ..) => color,
+        (_, true, ..) => t.danger,
+        (_, _, "server", _) => t.signature,
+        (_, _, _, true) => t.tab_indicator_color(),
+        _ => t.dim,
+    }
+}
 
 struct Tab {
     key: TabKey,
@@ -369,17 +388,7 @@ impl Workbench {
             .child(div().absolute().left(px(8.)).child(icon(
                 tab.glyph,
                 13.,
-                if let Some(color) = tab.icon_color {
-                    color
-                } else if tab.unread {
-                    t.danger
-                } else if current {
-                    t.tab_indicator_color()
-                } else if tab.glyph == "server" {
-                    t.signature
-                } else {
-                    t.dim
-                },
+                tab_icon_color(t, tab.glyph, tab.icon_color, tab.unread, current),
             )));
         if let Some(edit) = editing {
             return node
@@ -390,7 +399,8 @@ impl Workbench {
         let select = key.clone();
         let menu = key.clone();
         let drop_key = key.clone();
-        let can_close = !dragging && tab.closable && card.expanded && hovered && card.width >= 90.;
+        let can_close =
+            !dragging && tab.closable && card.expanded && hovered && card.width >= CLOSE_MIN_WIDTH;
         let tooltip = format!("{} · {}", tab.title, tab.origin);
         let muted_text = Hsla::from(rgb(t.muted));
         let strong_text = Hsla::from(rgb(t.text_strong));
@@ -405,6 +415,19 @@ impl Workbench {
                     .with_epsilon(0.01),
                 move |el, phase| el.text_color(phase.interpolate_clamped(muted_text, strong_text)),
             );
+        // Share the free space on either side of the intrinsic text run.
+        // Truncated labels have no free space and stay anchored by the icon.
+        let expansion = card.expansion.clamp(0., 1.);
+        let title = div()
+            .absolute()
+            .left(px(TITLE_INSET))
+            .right(px(title_end_inset(card.width)))
+            .h_full()
+            .flex()
+            .items_center()
+            .child(div().flex_grow(expansion))
+            .child(title_label)
+            .child(div().flex_grow(2. - expansion));
         let mut target = div()
             .id(SharedString::from(format!("{id}-select")))
             .flex_1()
@@ -418,14 +441,7 @@ impl Workbench {
                     && (!card.expanded || card.width < 110. || tab.title.chars().count() > 12),
                 |d| d.hover_tip(tooltip, t),
             )
-            .pl(px(26.))
-            .pr(px(if card.expanded && card.width >= 90. {
-                26.
-            } else {
-                space::SM
-            }))
-            .when(card.expanded, |d| d.justify_center())
-            .child(title_label)
+            .child(title)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, event: &MouseDownEvent, _, cx| {
@@ -527,7 +543,7 @@ impl Workbench {
             .role(Role::TextInput)
             .aria_label("重命名工作区")
             .aria_value(field.value().to_string())
-            .mx(px(26.))
+            .mx(px(TITLE_INSET))
             .h(px(size::CONTROL_XS))
             .flex_1()
             .min_w_0()
@@ -549,5 +565,49 @@ impl Workbench {
                 }),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CLOSE_MIN_WIDTH, TITLE_INSET, Theme, space, tab_icon_color, title_end_inset};
+    use qterm_core::domain::settings::AppTheme;
+
+    #[test]
+    fn revealing_close_does_not_shrink_the_title() {
+        let available = |width| width - TITLE_INSET - title_end_inset(width);
+        let mut last = available(48.);
+        assert_eq!(title_end_inset(48.), space::SM);
+        for step in 1..=800 {
+            let width = 48. + step as f32 / 10.;
+            let next = available(width);
+            assert!((last - 0.001..=last + 0.101).contains(&next));
+            if width >= CLOSE_MIN_WIDTH {
+                assert_eq!(title_end_inset(width), TITLE_INSET);
+            }
+            last = next;
+        }
+    }
+
+    #[test]
+    fn selection_preserves_server_colors_and_unread_indicators() {
+        for theme in [AppTheme::Dark, AppTheme::Light, AppTheme::Cyberpunk] {
+            let base = Theme::from(theme);
+            for t in [base, base.contrasting(base.contrast_palette())] {
+                let custom = t.server_icon(crate::theme::SERVER_ICON_PRESETS[0].1);
+                for current in [false, true] {
+                    let server =
+                        |color, unread| tab_icon_color(t, "server", color, unread, current);
+                    assert_eq!(server(None, false), t.signature);
+                    assert_eq!(server(None, true), t.danger);
+                    assert_eq!(server(Some(custom), false), custom);
+                    assert_eq!(server(Some(custom), true), custom);
+                }
+                assert_eq!(
+                    tab_icon_color(t, "workspace", None, false, true),
+                    t.tab_indicator_color()
+                );
+            }
+        }
     }
 }
