@@ -97,7 +97,7 @@ Qterm 桌面使用 Rust 和 GPUI，发布包提供 **macOS Apple Silicon** 的 Z
 
 按[开发指引](docs/DEVELOPMENT.md)安装 Rust 和平台依赖后，在仓库根目录使用 `make dev` 或 `mise run dev` 启动 Qterm Dev，默认使用独立的 `~/.qterm-gpui-dev` 目录。`make build` 编译开发版，`make package` 打包发布版。也可以在 `desktop-gpui/` 中直接运行 `cargo run --locked -p qterm-desktop`。原生构建无需安装 Node.js。分屏、工作区切换和常用快捷键见[桌面指南](desktop-gpui/README.md#第一次使用)。
 
-在 macOS 上，运行 `make install-local` 即可从源码构建并安装或更新 `/Applications/Qterm GPUI.app`。旧版 `Qterm.app` 和原有配置保持不变。
+在 macOS 和 Windows x64 上，退出安装版后运行 `mise run install-local` 即可[从源码安装或更新](docs/DEVELOPMENT.md#从源码安装和更新)。macOS 默认安装到 `/Applications/Qterm GPUI.app`。Windows 需要 WiX 3，通过 MSI 为当前用户安装 **Qterm GPUI Preview**。安装过程保留原有配置。
 
 官网和模拟工作台使用 React、TypeScript、Vite、xterm.js 和 CodeMirror。先执行 `pnpm install --frozen-lockfile`，再使用 `pnpm dev:demo` 预览。`pnpm check` 检查前端和站点，`make check` 还会检查桌面和共享 Rust 工作区。
 

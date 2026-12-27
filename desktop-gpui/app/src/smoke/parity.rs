@@ -282,3 +282,145 @@ pub(super) async fn file_filter(
     eprintln!("GPUI file filter toggle passed");
     Ok(())
 }
+
+/// Exercise selection and confirmation only inside a fresh disposable directory.
+pub(super) async fn file_selection(
+    handle: AnyWindowHandle,
+    view: &WeakEntity<Workbench>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    std::fs::create_dir(root.join("folder"))?;
+    for name in ["folder/nested", "a.txt", "keep.txt"] {
+        std::fs::write(root.join(name), name)?;
+    }
+    view.update(cx, |v, cx| {
+        v.open_tool_at("files", None, Some(root.to_string_lossy().into_owned()), cx)
+    })?;
+    let mut bounds = None;
+    for _ in 0..30 {
+        frame(cx).await;
+        bounds = view.update(cx, |v, _| {
+            let files = &v.env.tools.get(v.env.active())?.files;
+            let bounds = files.scroll.0.borrow().base_handle.bounds();
+            (bounds.size.height > px(0.) && files.listing.as_ref()?.entries.len() == 3)
+                .then_some(bounds)
+        })?;
+        if bounds.is_some() {
+            break;
+        }
+    }
+    let bounds = bounds.context("temporary file list did not load")?;
+    let key = |name: &'static str, cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_keystroke(Keystroke::parse(name).unwrap(), cx)
+        })
+    };
+    key(
+        if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        },
+        cx,
+    )?;
+    key("f10", cx)?;
+    ensure!(
+        view.update(cx, |v, _| v.popover.as_ref().is_some_and(|p| p
+            .items
+            .iter()
+            .any(|i| i.label == "复制所选名称")
+            && p.items
+                .last()
+                .is_some_and(|i| i.danger && i.icon == "trash")))?,
+        "missing multi-selection actions"
+    );
+    key("up", cx)?;
+    key("up", cx)?;
+    key("enter", cx)?;
+    ensure!(
+        view.update(cx, |v, _| v.env.tools[v.env.active()]
+            .files
+            .selected
+            .is_empty())?,
+        "clear selection did not clear all rows"
+    );
+
+    key("home", cx)?;
+    key("shift-down", cx)?;
+    key("delete", cx)?;
+    ensure!(
+        view.update(cx, |v, _| v
+            .dialogs
+            .last()
+            .is_some_and(|d| d.title.contains("2 项") && d.selected == 0))?,
+        "Delete skipped confirmation"
+    );
+    key("enter", cx)?; // Default action is cancel.
+    frame(cx).await;
+    for (theme, contrast) in [
+        (AppTheme::Dark, false),
+        (AppTheme::Light, false),
+        (AppTheme::Cyberpunk, false),
+        (AppTheme::Cyberpunk, true),
+    ] {
+        view.update(cx, |v, cx| {
+            v.env.settings.appearance.theme = theme;
+            v.display.manual = contrast;
+            v.display.sync(cx);
+            cx.notify();
+        })?;
+        frame(cx).await;
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: bounds.origin + point(px(space::XL), px(size::ROW / 2.)),
+                    button: MouseButton::Right,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            )
+        })?;
+        frame(cx).await;
+        key("up", cx)?;
+        key("enter", cx)?;
+        frame(cx).await;
+        ensure!(
+            view.update(cx, |v, _| {
+                let files = &v.env.tools[v.env.active()].files;
+                files.scroll.0.borrow().base_handle.bounds() == bounds
+                    && files.selected.len() == 2
+                    && v.dialogs.last().is_some_and(|d| d.title.contains("2 项"))
+            })?,
+            "right click lost the selection or moved the list in {theme:?}"
+        );
+        ensure!(root.join("folder/nested").exists() && root.join("a.txt").exists());
+        if !contrast {
+            key("escape", cx)?;
+        }
+    }
+    key("tab", cx)?;
+    key("enter", cx)?;
+    for _ in 0..30 {
+        frame(cx).await;
+        if view.update(cx, |v, _| {
+            let panel = &v.env.tools[v.env.active()];
+            panel.running.is_none()
+                && panel.error.is_none()
+                && panel.files.selected.is_empty()
+                && panel
+                    .files
+                    .listing
+                    .as_ref()
+                    .is_some_and(|dir| dir.entries.len() == 1)
+        })? {
+            ensure!(!root.join("folder").exists() && !root.join("a.txt").exists());
+            ensure!(root.join("keep.txt").exists());
+            eprintln!("GPUI file selection, cancellation and confirmed deletion passed");
+            return Ok(());
+        }
+    }
+    anyhow::bail!("file list did not refresh after deletion")
+}

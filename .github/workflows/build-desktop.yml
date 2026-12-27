@@ -99,6 +99,10 @@ jobs:
           test "$RUNNER_ARCH" = "${{ matrix.arch }}"
           rustc -V
           (cd desktop-gpui && rustc -V)
+      - name: Test local installation and recovery
+        run: |
+          python scripts/test-gpui-install-local.py
+          python scripts/test-gpui-macos.py
       - name: Prepare Metal compiler
         if: runner.os == 'macOS'
         run: |
@@ -146,7 +150,6 @@ jobs:
         env:
           VERIFY_WINDOW: ${{ inputs.desktop_smoke }}
         run: |
-          python scripts/test-gpui-macos.py
           python scripts/test-gpui-signing.py
           args=()
           if [[ "$VERIFY_WINDOW" == true ]]; then args+=(--verify-window); fi

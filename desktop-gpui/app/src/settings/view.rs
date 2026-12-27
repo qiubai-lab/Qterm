@@ -379,9 +379,10 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_col()
-                    .when(tab == SettingsTab::Typography, |page| {
-                        page.flex_1().min_h_0()
-                    })
+                    .when(
+                        matches!(tab, SettingsTab::Typography | SettingsTab::Appearance),
+                        |page| page.flex_1().min_h_0(),
+                    )
                     .gap(px(8.))
                     .child(
                         div()
@@ -421,9 +422,10 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(pages.when(ed.tab == SettingsTab::Typography, |pages| {
-                pages.flex_1().min_h_0()
-            }));
+            .child(pages.when(
+                matches!(ed.tab, SettingsTab::Typography | SettingsTab::Appearance),
+                |pages| pages.flex_1().min_h_0(),
+            ));
 
         div()
             .flex_1()

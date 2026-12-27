@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
+import gpui_windows_installer as windows
+
 
 def require(ok, message):
     if not ok:
@@ -43,6 +45,8 @@ def verify(installer, current, previous, package, profile=None):
         installer("/i", current)
         active = current
         require(link.is_file(), "missing Start menu shortcut")
+        if profile is None:
+            require(windows.registered_folder() == folder, "local installer cannot identify this upgrade target")
         files = ("LICENSE", "README.md", "dependencies.json", "qterm-desktop.exe")
         with ZipFile(package) as archive:
             for name in files:
@@ -129,6 +133,9 @@ def main():
         parser.error("--native requires Windows")
 
     def installer(action, filename, blocked=False):
+        if action == "/i" and filename == current and not blocked:
+            windows.install_msi(filename, windows.install_folder(), timeout=180)
+            return
         code = subprocess.run(["msiexec.exe", action, filename, "/qn", "/norestart"],
                               timeout=180).returncode
         require((code == 1603) if blocked else (code == 0), f"msiexec {action} returned {code}")

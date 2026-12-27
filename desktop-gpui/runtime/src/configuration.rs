@@ -184,6 +184,7 @@ impl Desktop {
                     "notifications.json",
                     "notification-content.json",
                     "window-gpui.json",
+                    "workspace-switch-gpui.json",
                     "onboarding-gpui.json",
                     "servers-gpui.json",
                 ][..],

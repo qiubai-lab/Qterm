@@ -131,16 +131,31 @@ impl Files {
         }
     }
 
+    pub(super) fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.current = None;
+        self.anchor = None;
+    }
+
+    pub(super) fn selected_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.rows
+            .iter()
+            .filter_map(|&row| self.listing.as_ref()?.entries.get(row))
+            .filter(|entry| self.selected.contains(&entry.path))
+    }
+
     pub(super) fn selected_paths(&self) -> String {
-        self.listing.as_ref().map_or_else(String::new, |dir| {
-            self.rows
-                .iter()
-                .map(|&i| &dir.entries[i].path)
-                .filter(|path| self.selected.contains(*path))
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        self.selected_entries()
+            .map(|entry| entry.path.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub(super) fn selected_names(&self) -> String {
+        self.selected_entries()
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
@@ -170,6 +185,9 @@ impl Workbench {
             "c" if cmd && !files.selected.is_empty() => {
                 cx.write_to_clipboard(ClipboardItem::new_string(files.selected_paths()))
             }
+            "delete" if !cmd && !m.alt && !m.shift && !files.selected.is_empty() => {
+                self.confirm_file_delete(id, cx);
+            }
             "f" | "l" if cmd && !m.shift => {
                 let path = dir.path.clone();
                 self.file_command(id, path, if key == "l" { "edit" } else { "search" }, cx);
@@ -178,11 +196,7 @@ impl Workbench {
                 files.filter.clear();
                 files.rebuild();
             }
-            "escape" if !files.selected.is_empty() => {
-                files.selected.clear();
-                files.current = None;
-                files.anchor = None;
-            }
+            "escape" if !files.selected.is_empty() => files.clear_selection(),
             "up" | "down" | "home" | "end" if !files.rows.is_empty() => {
                 let last = files.rows.len() - 1;
                 let current = files.current.as_ref().and_then(|p| files.index(p));
@@ -199,10 +213,19 @@ impl Workbench {
                 );
                 files.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
             }
-            "enter" | "return" | "space" | "f10" | "contextmenu" => {
+            "f10" | "contextmenu" => {
+                let target = files
+                    .selected_entries()
+                    .next()
+                    .or_else(|| files.current_entry())
+                    .cloned();
+                if let Some(entry) = target {
+                    self.file_menu(id, entry, self.last_pointer, cx);
+                }
+            }
+            "enter" | "return" | "space" => {
                 if let Some(entry) = files.current_entry().cloned() {
                     match key {
-                        "f10" | "contextmenu" => self.file_menu(id, entry, self.last_pointer, cx),
                         "space" => files.select(entry.path, cmd, m.shift),
                         _ => self.preview_entry(&id, entry, cx),
                     }
@@ -306,5 +329,28 @@ mod tests {
         f.rebuild();
         assert_eq!(f.selected_paths(), "file2\nFile3");
         assert!(f.anchor.is_none());
+    }
+
+    #[test]
+    fn selection_actions_use_visible_entries_in_order_without_splitting_paths() {
+        let mut f = files();
+        let dir = std::sync::Arc::get_mut(f.listing.as_mut().unwrap()).unwrap();
+        dir.entries[0].path = "/a\nb/file10".into();
+        f.sort_by(Column::Name);
+        f.select("/a\nb/file10".into(), false, false);
+        f.select("folder".into(), true, false);
+        f.select("file2".into(), true, false);
+        f.filter = "file".into();
+        f.rebuild();
+        assert_eq!(f.selected_names(), "file2\nfile10");
+        assert_eq!(f.selected_paths(), "file2\n/a\nb/file10");
+        assert_eq!(
+            f.selected_entries()
+                .map(|e| e.path.as_str())
+                .collect::<Vec<_>>(),
+            ["file2", "/a\nb/file10"]
+        );
+        f.clear_selection();
+        assert!(f.selected.is_empty() && f.anchor.is_none() && f.current.is_none());
     }
 }

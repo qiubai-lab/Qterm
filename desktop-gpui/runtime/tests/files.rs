@@ -77,6 +77,26 @@ async fn exercise(endpoint: &Endpoint, root: &Path) {
         .unwrap();
     assert!(!renamed.exists());
     assert!(root.join("copy.txt").exists());
+
+    // A stale selection between two valid entries must not stop the batch.
+    let batch = root.join("batch");
+    std::fs::create_dir_all(batch.join("folder")).unwrap();
+    for name in ["folder/child", "remove.txt", "gone.txt", "keep.txt"] {
+        std::fs::write(batch.join(name), name).unwrap();
+    }
+    let mut listing = endpoint
+        .list(batch.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    listing.entries.retain(|e| e.name != "keep.txt");
+    listing.entries.sort_by(|a, b| a.name.cmp(&b.name));
+    std::fs::remove_file(batch.join("gone.txt")).unwrap();
+    let error = endpoint.delete_entries(listing.entries).await.unwrap_err();
+    assert!(error.contains("已删除 2 项，1 项失败"));
+    assert!(error.contains("gone.txt"));
+    assert!(!batch.join("folder").exists());
+    assert!(!batch.join("remove.txt").exists());
+    assert!(batch.join("keep.txt").exists());
 }
 
 #[tokio::test]

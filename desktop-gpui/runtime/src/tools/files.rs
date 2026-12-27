@@ -8,7 +8,7 @@ use qterm_core::{
     domain::{files::MAX_TEXT_FILE_BYTES, transfer::RemotePath},
     infrastructure::ssh::client::SessionControlError,
 };
-use qterm_protocol::files::{Directory, Text};
+use qterm_protocol::files::{Directory, Entry, Text};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -191,6 +191,28 @@ impl Endpoint {
         };
         Text::try_from(doc).map_err(|_| failure(FileServiceError::NotUtf8))
     }
+    /// Keep one endpoint for the entire selection. A per-entry failure should
+    /// not prevent deleting the other explicitly confirmed entries.
+    pub async fn delete_entries(&self, entries: Vec<Entry>) -> Result<()> {
+        let total = entries.len();
+        let mut failed = 0;
+        let mut first_error = None;
+        for entry in entries {
+            if let Err(error) = self.mutate(entry.path, Mutation::Delete).await {
+                failed += 1;
+                first_error.get_or_insert_with(|| format!("{} · {error}", entry.name));
+            }
+        }
+        match first_error {
+            Some(error) if total > 1 => Err(format!(
+                "已删除 {} 项，{failed} 项失败 · {error}",
+                total - failed
+            )),
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     pub async fn mutate(&self, path: String, action: Mutation) -> Result<()> {
         self.check(SessionPurpose::Files)?;
         match &self.host {

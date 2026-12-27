@@ -1,4 +1,5 @@
-//! Dual-layer GPUI spring cross-slide & parallax cross-fade for workspace page switching.
+//! Workspace transitions keep live layout and input geometry independent of visual depth.
+mod effect;
 use crate::{
     design,
     terminal::paint::{GridBox, Paint},
@@ -7,9 +8,10 @@ use crate::{
     workbench::{Environment, Workbench},
     workspace::model,
 };
+pub(crate) use effect::{Cascade, SwitchEffect};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SpringConfig, SpringState,
-    Styled, canvas, div, prelude::*, px, relative, rgb,
+    AnyElement, Div, FontWeight, IntoElement, ParentElement, SpringConfig, SpringState, Styled,
+    canvas, div, prelude::*, px, relative, rgb,
 };
 use qterm_core::domain::workspace::{LayoutNode, SplitDirection};
 use qterm_runtime::Phase;
@@ -20,8 +22,6 @@ use uuid::Uuid;
 /// Critically damped silky page-glide spring (~280ms settle, zero text-jitter bounce).
 const STAGE_SPRING: SpringConfig = SpringConfig::new(240.0, 31.0, 1.0);
 const SETTLE_EPSILON: f32 = 0.002;
-const INCOMING_TRAVEL: f32 = 34.0;
-const OUTGOING_PARALLAX: f32 = 22.0;
 
 #[derive(Clone, PartialEq, Eq)]
 struct StageKey {
@@ -61,18 +61,36 @@ struct OutgoingStage {
 
 struct StageTransition {
     outgoing: Option<OutgoingStage>,
-    direction: f32,
-    spring: SpringState,
-    updated: Instant,
+    playback: Playback,
+}
+
+enum Playback {
+    Slide {
+        direction: f32,
+        spring: SpringState,
+        updated: Instant,
+    },
+    Float {
+        started: Instant,
+        wave: Cascade,
+    },
 }
 
 #[derive(Default)]
 pub struct StageMotion {
+    pub(crate) effect: SwitchEffect,
     active: Option<StageKey>,
     transition: Option<StageTransition>,
 }
 
 impl StageMotion {
+    pub fn load(root: &std::path::Path) -> Self {
+        Self {
+            effect: SwitchEffect::load(root),
+            ..Self::default()
+        }
+    }
+
     pub fn cancel(&mut self) {
         self.transition = None;
     }
@@ -99,23 +117,38 @@ impl StageMotion {
             .is_some_and(|prev| prev.env != key.env || prev.workspace != key.workspace);
         if changed {
             let prev = workbench.stage_motion.active.clone().unwrap();
-            let direction = if prev.index <= key.index { 1.0 } else { -1.0 };
             let outgoing = capture_outgoing(workbench, &prev);
-            let carry_velocity = workbench
-                .stage_motion
-                .transition
-                .as_ref()
-                .filter(|tr| (tr.direction - direction).abs() < 0.5)
-                .map_or(0.0, |tr| (tr.spring.velocity * 0.30).clamp(0.0, 2.8));
-            workbench.stage_motion.transition = Some(StageTransition {
-                outgoing,
-                direction,
-                spring: SpringState {
-                    position: 0.0,
-                    velocity: carry_velocity,
+            let playback = match workbench.stage_motion.effect {
+                SwitchEffect::Slide => {
+                    let direction = if prev.index <= key.index { 1. } else { -1. };
+                    let velocity = match workbench
+                        .stage_motion
+                        .transition
+                        .as_ref()
+                        .map(|tr| &tr.playback)
+                    {
+                        Some(Playback::Slide {
+                            direction: last,
+                            spring,
+                            ..
+                        }) if *last == direction => (spring.velocity * 0.30).clamp(0., 2.8),
+                        _ => 0.,
+                    };
+                    Playback::Slide {
+                        direction,
+                        spring: SpringState {
+                            position: 0.,
+                            velocity,
+                        },
+                        updated: now,
+                    }
+                }
+                SwitchEffect::Float => Playback::Float {
+                    started: now,
+                    wave: Cascade::new(0., outgoing.is_some()),
                 },
-                updated: now,
-            });
+            };
+            workbench.stage_motion.transition = Some(StageTransition { outgoing, playback });
             workbench.stage_motion.active = Some(key);
         } else if workbench.stage_motion.active.is_none() {
             workbench.stage_motion.active = Some(key);
@@ -124,58 +157,64 @@ impl StageMotion {
         }
 
         if let Some(tr) = &mut workbench.stage_motion.transition {
-            let dt = now
-                .saturating_duration_since(tr.updated)
-                .as_secs_f32()
-                .min(1.0 / 30.0);
-            tr.updated = now;
-            if dt > 0.0 {
-                tr.spring = STAGE_SPRING.step(tr.spring, 1.0, dt);
-            }
-            if STAGE_SPRING.is_settled(tr.spring, 1.0, SETTLE_EPSILON) {
+            let settled = match &mut tr.playback {
+                Playback::Slide {
+                    spring, updated, ..
+                } => {
+                    let dt = now
+                        .saturating_duration_since(*updated)
+                        .as_secs_f32()
+                        .min(1. / 30.);
+                    *updated = now;
+                    if dt > 0. {
+                        *spring = STAGE_SPRING.step(*spring, 1., dt);
+                    }
+                    STAGE_SPRING.is_settled(*spring, 1., SETTLE_EPSILON)
+                }
+                Playback::Float { started, wave } => {
+                    let progress = now.saturating_duration_since(*started).as_secs_f32()
+                        / design::motion::duration(Cascade::DURATION_MS, false).as_secs_f32();
+                    *wave = Cascade::new(progress, tr.outgoing.is_some());
+                    progress >= 1.
+                }
+            };
+            if settled {
                 workbench.stage_motion.transition = None;
             }
         }
     }
 
-    pub fn wrap(&self, layout: AnyElement, _cx: &mut Context<Workbench>) -> AnyElement {
+    pub fn cascade(&self) -> Option<Cascade> {
+        match self.transition.as_ref()?.playback {
+            Playback::Float { wave, .. } => Some(wave),
+            Playback::Slide { .. } => None,
+        }
+    }
+
+    pub fn wrap(&self, layout: AnyElement) -> AnyElement {
         let Some(tr) = &self.transition else {
             return layout;
         };
-        let p = tr.spring.position.clamp(0.0, 1.0);
-        let remaining = 1.0 - p;
-        let in_x = tr.direction * INCOMING_TRAVEL * remaining;
-        let in_opacity = (0.14 + 0.86 * p.powf(0.68)).clamp(0.0, 1.0);
-        let out_x = -tr.direction * OUTGOING_PARALLAX * p;
-        let out_opacity = (1.0 - p * 1.45).clamp(0.0, 1.0);
-
-        let mut container = div().relative().size_full().overflow_hidden();
-        if let Some(outgoing) = &tr.outgoing
-            && out_opacity > 0.01
-        {
-            container = container.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left(px(out_x))
-                    .size_full()
-                    .opacity(out_opacity)
-                    .child(render_snapshot(
-                        &outgoing.node,
-                        outgoing.theme,
-                        outgoing.font_size,
-                    )),
-            );
-        }
-        container
-            .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .left(px(in_x))
-                    .opacity(in_opacity)
-                    .child(layout),
-            )
+        let snapshot = |wave| {
+            tr.outgoing.as_ref().map(|outgoing| {
+                render_snapshot(&outgoing.node, outgoing.theme, outgoing.font_size, wave)
+            })
+        };
+        let stage = match tr.playback {
+            Playback::Slide {
+                direction, spring, ..
+            } => SwitchEffect::slide(spring.position, direction, layout, || snapshot(None)),
+            Playback::Float { wave, .. } => {
+                let mut stage = div().relative().size_full().overflow_hidden();
+                if wave.has_outgoing()
+                    && let Some(old) = snapshot(Some(wave))
+                {
+                    stage = stage.child(div().absolute().inset_0().child(old));
+                }
+                stage.child(layout)
+            }
+        };
+        stage
             .child(
                 canvas(
                     |_, window, _| window.request_animation_frame(),
@@ -286,7 +325,54 @@ fn snapshot_node(
     }
 }
 
-fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
+impl Cascade {
+    pub fn arrive(
+        self,
+        body: AnyElement,
+        node: &LayoutNode,
+        env: &Environment,
+        t: Theme,
+    ) -> AnyElement {
+        let mut depth = self.incoming();
+        if depth.scale >= 0.999 {
+            return body;
+        }
+        // Keep the actual terminal, caret, scroll state and hit testing at the
+        // destination size. Only the presentation copy travels in depth.
+        // Tool snapshots only contain a header. Bring their actual content
+        // into view during the rise to avoid a blank panel followed by a cut.
+        let live = if matches!(node, LayoutNode::Terminal { .. }) {
+            0.
+        } else {
+            ((depth.scale - 0.90) / 0.09).clamp(0., 1.)
+        };
+        depth.opacity *= 1. - live;
+        let mut layer = div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(div().size_full().opacity(live).child(body));
+        if depth.opacity > 0.01 {
+            let current = model::current(&env.doc);
+            let snapshot = snapshot_node(node, &current.active_block_id, env, t);
+            let content = render_block(
+                &snapshot,
+                t,
+                env.settings.appearance.terminal_font_size.pixels(),
+                depth.scale,
+            );
+            layer = layer.child(depth.overlay(content));
+        }
+        layer.into_any_element()
+    }
+}
+
+fn render_snapshot(
+    node: &SnapshotNode,
+    t: Theme,
+    font_size: u8,
+    wave: Option<Cascade>,
+) -> AnyElement {
     match node {
         SnapshotNode::Split {
             horizontal,
@@ -294,6 +380,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
             first,
             second,
         } => {
+            let (a, b) = Cascade::branches(wave);
             let mut split = div().size_full().overflow_hidden().flex();
             if !horizontal {
                 split = split.flex_col();
@@ -311,7 +398,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                         .overflow_hidden()
                         .flex_shrink_0()
                         .flex_basis(relative(*ratio))
-                        .child(render_snapshot(first, t, font_size)),
+                        .child(render_snapshot(first, t, font_size, a)),
                 )
                 .child(divider)
                 .child(
@@ -320,10 +407,31 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                         .min_w_0()
                         .overflow_hidden()
                         .flex_1()
-                        .child(render_snapshot(second, t, font_size)),
+                        .child(render_snapshot(second, t, font_size, b)),
                 )
                 .into_any_element()
         }
+        _ => {
+            let Some(wave) = wave else {
+                return render_block(node, t, font_size, 1.);
+            };
+            let depth = wave.outgoing();
+            let mut layer = div().relative().size_full();
+            if depth.opacity > 0.01 {
+                layer = layer.child(depth.overlay(render_block(node, t, font_size, depth.scale)));
+            }
+            layer.into_any_element()
+        }
+    }
+}
+
+fn render_block(node: &SnapshotNode, t: Theme, font_size: u8, scale: f32) -> AnyElement {
+    let scaled = |value: f32| px(value * scale);
+    // Keep the glyph atlas bounded across switches with different frame times.
+    // Cell spacing still follows the exact scale to preserve column alignment.
+    let glyph_size = move |value: f32| px((value * scale * 2.).round() * 0.5);
+    match node {
+        SnapshotNode::Split { .. } => unreachable!("only leaves paint a block"),
         SnapshotNode::Terminal {
             title,
             endpoint,
@@ -337,9 +445,9 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
             let trigger_color = if active { t.selection_marker } else { t.text };
             let frame = frame.clone();
             let header = div()
-                .h(px(design::HEADER_HEIGHT))
-                .pl(px(8.))
-                .pr(px(5.))
+                .h(scaled(design::HEADER_HEIGHT))
+                .pl(scaled(8.))
+                .pr(scaled(5.))
                 .bg(t.block_header_background(active))
                 .border_b_1()
                 .border_color(rgb(if active {
@@ -350,22 +458,23 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                 .flex()
                 .items_center()
                 .flex_shrink_0()
-                .gap(px(5.))
+                .gap(scaled(5.))
                 .child(
                     div()
-                        .size(px(6.))
+                        .size(scaled(6.))
                         .rounded_full()
                         .flex_shrink_0()
                         .bg(rgb(*status_dot)),
                 )
                 .child(icon(
                     if *is_ssh { "connect" } else { "terminal" },
-                    13.,
+                    design::size::ICON_XS * scale,
                     trigger_color,
                 ))
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(glyph_size(design::Type::BODY_SM.size))
+                        .line_height(scaled(design::Type::BODY_SM.line))
                         .font_weight(FontWeight::SEMIBOLD)
                         .truncate()
                         .text_color(rgb(trigger_color))
@@ -374,7 +483,8 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                 .child(
                     div()
                         .font_family(mono())
-                        .text_size(px(10.))
+                        .text_size(glyph_size(design::Type::CAPTION.size))
+                        .line_height(scaled(design::Type::CAPTION.line))
                         .truncate()
                         .text_color(rgb(t.dim))
                         .child(endpoint.clone()),
@@ -382,13 +492,13 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                 .when(*osc_badge, |row| {
                     row.child(
                         div()
-                            .px(px(4.))
-                            .py(px(1.))
-                            .rounded(px(3.))
+                            .px(scaled(4.))
+                            .py(scaled(1.))
+                            .rounded(scaled(3.))
                             .border_1()
                             .border_color(rgb(t.osc_tag_border(active)))
-                            .text_size(px(9.))
-                            .line_height(px(10.))
+                            .text_size(glyph_size(design::Type::MICRO.size))
+                            .line_height(scaled(10.))
                             .font_family(mono())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(t.osc_tag_text(active)))
@@ -396,7 +506,13 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                     )
                 });
             let grid = canvas(
-                move |bounds, _, cx| GridBox::new(bounds, font_size, cx),
+                move |bounds, _, cx| {
+                    let mut grid = GridBox::new(bounds, font_size, cx);
+                    grid.advance *= scale;
+                    grid.height *= scale;
+                    grid.font_size = glyph_size(f32::from(font_size));
+                    grid
+                },
                 move |_, grid, window, cx| {
                     if let Some(frame) = &frame {
                         Paint {
@@ -420,7 +536,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                 .overflow_hidden()
                 .flex()
                 .flex_col()
-                .rounded(px(design::BLOCK_RADIUS))
+                .rounded(scaled(design::BLOCK_RADIUS))
                 .border_1()
                 .border_color(rgb(if active {
                     t.block_border_active
@@ -434,8 +550,8 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
                         .flex_1()
                         .min_h_0()
                         .overflow_hidden()
-                        .py(px(5.))
-                        .px(px(design::TERMINAL_PADDING))
+                        .py(scaled(5.))
+                        .px(scaled(design::TERMINAL_PADDING))
                         .child(grid),
                 )
                 .into_any_element()
@@ -451,7 +567,7 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .rounded(px(design::BLOCK_RADIUS))
+            .rounded(scaled(design::BLOCK_RADIUS))
             .border_1()
             .border_color(rgb(if *active {
                 t.block_border_active
@@ -461,17 +577,22 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
             .bg(rgb(t.surface))
             .child(
                 div()
-                    .h(px(design::HEADER_HEIGHT))
-                    .px(px(10.))
+                    .h(scaled(design::HEADER_HEIGHT))
+                    .px(scaled(10.))
                     .bg(t.block_header_background(*active))
                     .border_b_1()
                     .border_color(rgb(t.subtle))
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .text_size(px(11.))
+                    .gap(scaled(6.))
+                    .text_size(glyph_size(design::Type::BODY_SM.size))
+                    .line_height(scaled(design::Type::BODY_SM.line))
                     .text_color(rgb(if *active { t.text_strong } else { t.muted }))
-                    .child(icon(glyph, 13., if *active { t.accent } else { t.icon }))
+                    .child(icon(
+                        glyph,
+                        design::size::ICON_XS * scale,
+                        if *active { t.accent } else { t.icon },
+                    ))
                     .child(*title),
             )
             .into_any_element(),
@@ -480,9 +601,11 @@ fn render_snapshot(node: &SnapshotNode, t: Theme, font_size: u8) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{SETTLE_EPSILON, STAGE_SPRING, StageKey, StageMotion, StageTransition};
+    use super::{
+        Cascade, Playback, SETTLE_EPSILON, STAGE_SPRING, StageKey, StageMotion, StageTransition,
+    };
     use gpui::SpringState;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     use uuid::Uuid;
 
     #[test]
@@ -511,6 +634,7 @@ mod tests {
     #[test]
     fn stage_motion_cancel_drops_active_transition() {
         let mut motion = StageMotion {
+            effect: super::SwitchEffect::Float,
             active: Some(StageKey {
                 env: Uuid::new_v4(),
                 workspace: "ws-1".into(),
@@ -518,9 +642,10 @@ mod tests {
             }),
             transition: Some(StageTransition {
                 outgoing: None,
-                direction: 1.0,
-                spring: SpringState::default(),
-                updated: Instant::now() - Duration::from_millis(16),
+                playback: Playback::Float {
+                    started: Instant::now(),
+                    wave: Cascade::new(0., false),
+                },
             }),
         };
         assert!(motion.is_animating());

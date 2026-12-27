@@ -61,7 +61,7 @@ OSC 7 integration installs temporary session hooks without editing shell startup
 
 Follow the [development guide](docs/DEVELOPMENT.md) for platform prerequisites. Run `make dev` or `mise run dev` from the repository root to start Qterm Dev with its own `~/.qterm-gpui-dev` profile. Use `make build` to compile the development binary and `make package` to package a release build. Alternatively, run `cargo run --locked -p qterm-desktop` from `desktop-gpui/` with the pinned toolchain. Native builds need no Node.js dependencies.
 
-On macOS, run `make install-local` to build and install or update `/Applications/Qterm GPUI.app` from source. The original `Qterm.app` and existing profiles stay in place.
+On macOS or Windows x64, quit the installed app and run `mise run install-local` to [install or update from source](docs/DEVELOPMENT.md#从源码安装和更新). macOS defaults to `/Applications/Qterm GPUI.app`. Windows requires WiX 3 and installs **Qterm GPUI Preview** for the current user via MSI. Existing profiles stay in place.
 
 The website and simulated demo use React, TypeScript, Vite and xterm.js. Run `pnpm install --frozen-lockfile` followed by `pnpm dev:demo`. Use `pnpm check` for frontend and site tests or `make check` to include both Rust workspaces. See [AGENTS.md](AGENTS.md) for contribution conventions.
 

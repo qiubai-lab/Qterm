@@ -180,11 +180,11 @@ impl Workbench {
         let hover_tip = crate::ui::HoverTipOverlay::new(cx);
         let mut view = Self {
             display,
+            stage_motion: crate::workspace::stage::StageMotion::load(&host.root),
             device_store: qterm_runtime::device_trust::DeviceStore::new(&host.root, smoke),
             host,
             tab_ui: Default::default(),
             focus_ring: Default::default(),
-            stage_motion: Default::default(),
             focus,
             access_epoch: 0,
             notifications,

@@ -104,11 +104,13 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "layout_stability" => Some(layout_stability::exercise(handle, &this, cx).await),
         "links" => Some(links::exercise(handle, &this, cx).await),
         "motion" => Some(motion::exercise(handle, &this, cx).await),
+        "workspace-motion" => Some(motion::workspace_switch(handle, &this, cx).await),
         "guide" => Some(guide::exercise(handle, &this, cx).await),
         "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),
         "public-key" => Some(public_key::exercise(handle, &this, cx).await),
         "parity" => Some(parity::exercise(handle, &this, cx).await),
         "file-filter" => Some(parity::file_filter(handle, &this, cx).await),
+        "file-selection" => Some(parity::file_selection(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
         "picker" | "picker-error" => {
             Some(picker::exercise(handle, &this, cx, mode == "picker-error").await)

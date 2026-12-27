@@ -54,9 +54,9 @@ gh run watch RUN_ID --exit-status
 
 ### macOS 安装版图标
 
-CI、`make package` 和 `make install-local` 从 [macos 目录](../desktop-gpui/app/assets/icons/macos/) 复制同一份 `Assets.car` 和 `Qterm.icns`。打包时核对源文件和成品的 SHA-256，缺失或不匹配就停止，避免因构建机的 SDK 版本不同而退回带白边的图标。
+CI、`make package` 和 `mise run install-local` 从 [macos 目录](../desktop-gpui/app/assets/icons/macos/) 复制同一份 `Assets.car` 和 `Qterm.icns`。打包时核对源文件和成品的 SHA-256，缺失或不匹配就停止，避免因构建机的 SDK 版本不同而退回带白边的图标。
 
-只有修改 `desktop-gpui/app/assets/icons/` 下的 `icon-source.png` 或 `macos.icon.json` 时才需重新生成图标。在安装了 Xcode 26 或更新版本的 Mac 上运行 `python3 scripts/gpui_macos_icon.py --rebuild`，再用 `make install-local` 检查 Finder 和 Dock 中的显示效果。确认后将源文件、两份成品和 `macos/sha256.json` 一起提交。
+只有修改 `desktop-gpui/app/assets/icons/` 下的 `icon-source.png` 或 `macos.icon.json` 时才需重新生成图标。在安装了 Xcode 26 或更新版本的 Mac 上运行 `python3 scripts/gpui_macos_icon.py --rebuild`，再用 `mise run install-local` 检查 Finder 和 Dock 中的显示效果。确认后将源文件、两份成品和 `macos/sha256.json` 一起提交。
 
 ## 发布 API 镜像
 

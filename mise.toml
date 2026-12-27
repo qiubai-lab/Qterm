@@ -10,3 +10,10 @@ dir = "desktop-gpui"
 # Let rustup read desktop-gpui/rust-toolchain.toml instead of the root pin.
 env = { RUSTUP_TOOLCHAIN = false }
 run = "cargo run --locked -p qterm-desktop --"
+
+[tasks.install-local]
+description = "Build and install Qterm GPUI from source on macOS or Windows x64"
+# The packaging script runs Cargo in desktop-gpui/ with its own toolchain.
+env = { RUSTUP_TOOLCHAIN = false }
+run = "python3 scripts/gpui_install_local.py"
+run_windows = "python scripts/gpui_install_local.py"

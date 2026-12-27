@@ -14,6 +14,7 @@ use crate::{
     settings::editor::{SettingsEditor, SettingsTab},
     theme::FontPreset,
     workbench::Workbench,
+    workspace::stage::SwitchEffect,
 };
 use gpui::Context;
 use qterm_client::Error;
@@ -100,7 +101,7 @@ impl Preferences {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Setting {
-    Theme(AppTheme),
+    Appearance(AppTheme, SwitchEffect),
     Typography(AppearanceSettings, FontPreset),
     Security(SecuritySettings),
     Terminal(TerminalSettings),
@@ -115,7 +116,9 @@ impl Setting {
             AppTheme::Light => "light",
         };
         Some(match self {
-            Self::Theme(theme) => ("/settings/appearance", json!({"theme": theme_name(theme)})),
+            Self::Appearance(theme, _) => {
+                ("/settings/appearance", json!({"theme": theme_name(theme)}))
+            }
             Self::Typography(a, _) => (
                 "/settings/appearance",
                 json!({
@@ -145,7 +148,7 @@ impl Setting {
 
     fn local(self, h: &Desktop) -> Result<(), String> {
         match self {
-            Self::Theme(theme) => h.appearance.save(AppearanceSettingsPatch {
+            Self::Appearance(theme, _) => h.appearance.save(AppearanceSettingsPatch {
                 theme,
                 ..Default::default()
             }),
@@ -213,7 +216,7 @@ impl Workbench {
                 };
                 match setting {
                     Setting::Terminal(t) => local.settings.terminal = t,
-                    Setting::Theme(theme) => local.settings.appearance.theme = theme,
+                    Setting::Appearance(theme, _) => local.settings.appearance.theme = theme,
                     Setting::Typography(a, _) => local.settings.appearance = a,
                     Setting::Updates(u) => local.settings.updates = u,
                     Setting::Security(s) => {
@@ -241,6 +244,18 @@ impl Workbench {
         saved: Option<Setting>,
         cx: &mut Context<Self>,
     ) {
+        let (message, saved) = if let Some(Setting::Appearance(_, effect)) = saved
+            && effect != self.stage_motion.effect
+        {
+            if effect.save(&self.host.root).is_ok() {
+                self.stage_motion.effect = effect;
+                ("已保存外观设置", saved)
+            } else {
+                ("无法保存切换动画，请检查本机配置目录", None)
+            }
+        } else {
+            (message, saved)
+        };
         if let Some(Setting::Typography(_, preset)) = saved {
             crate::theme::set_font_preset(preset);
             crate::theme::save_font_preset(&self.host.root, preset);
@@ -286,6 +301,7 @@ impl Workbench {
             active_root,
             default_root,
             tab,
+            self.stage_motion.effect,
         );
         self.show(
             Dialog::new("系统设置")
@@ -418,9 +434,14 @@ impl Workbench {
         let Some(ed) = dialog.settings_editor.as_mut() else {
             return;
         };
-        let theme = ed.theme;
+        let setting = Setting::Appearance(ed.theme, ed.switch_effect);
         ed.clear_feedback();
-        self.save_settings(Setting::Theme(theme), cx);
+        if ed.theme == self.env.settings.appearance.theme {
+            // A device-only edit must not send an appearance patch to the server.
+            self.sync_settings_editor("已保存外观设置", Some(setting), cx);
+        } else {
+            self.save_settings(setting, cx);
+        }
     }
 
     pub(crate) fn apply_settings_typography(&mut self, cx: &mut Context<Self>) {
@@ -533,7 +554,9 @@ mod tests {
 
     #[test]
     fn remote_theme_patch_omits_sizes_and_font_preset_stays_local() {
-        let (path, theme) = Setting::Theme(AppTheme::Light).request().unwrap();
+        let (path, theme) = Setting::Appearance(AppTheme::Light, SwitchEffect::Float)
+            .request()
+            .unwrap();
         assert_eq!(path, "/settings/appearance");
         assert_eq!(theme, json!({"theme": "light"}));
         let (path, fonts) = Setting::Typography(Default::default(), FontPreset::Studio)

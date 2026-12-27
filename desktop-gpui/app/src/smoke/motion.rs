@@ -14,6 +14,143 @@ async fn wait(cx: &mut AsyncApp, ms: u64) {
         .await;
 }
 
+/// Exercise the actual appearance picker and two live workspaces on a disposable profile.
+pub(super) async fn workspace_switch(
+    handle: AnyWindowHandle,
+    view: &WeakEntity<Workbench>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    use crate::workspace::{
+        model::Action,
+        stage::{StageMotion, SwitchEffect},
+    };
+    use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, size};
+    use qterm_core::domain::workspace::SplitDirection;
+
+    tui::until(view, cx, "workspace switch", |_| true).await?;
+    handle.update(cx, |_, w, _| w.resize(size(px(768.), px(564.))))?;
+    let (first, scroll) = view
+        .update(cx, |v, cx| {
+            v.env.settings.appearance.theme = match std::env::var("QTERM_SMOKE_THEME").as_deref() {
+                Ok("dark") => AppTheme::Dark,
+                Ok("light") => AppTheme::Light,
+                _ => AppTheme::Cyberpunk,
+            };
+            v.settings_at(1, cx);
+            let ed = v.dialogs.last()?.settings_editor.as_ref()?;
+            Some((
+                v.env.doc.active_workspace_id.clone(),
+                ed.detail_scroll.clone(),
+            ))
+        })?
+        .context("appearance did not open")?;
+    wait(cx, 450).await;
+    let bounds = scroll.bounds();
+    ensure!(bounds.size.height > px(0.) && scroll.max_offset().y == px(0.));
+    let click = |position, cx: &mut AsyncApp| {
+        handle.update(cx, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    position,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    position,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+    };
+    // Hit the bottom of the right-hand card, in the space above the footer
+    // that would be empty if the samples didn't stretch with the detail page.
+    click(
+        point(
+            bounds.left() + bounds.size.width * 0.75,
+            bounds.bottom() - px(24.),
+        ),
+        cx,
+    )?;
+    wait(cx, 600).await;
+    ensure!(
+        view.update(cx, |v, _| {
+            v.stage_motion.effect == SwitchEffect::Slide
+                && v.dialogs
+                    .last()
+                    .and_then(|d| d.settings_editor.as_ref())
+                    .is_some_and(|ed| ed.switch_effect == SwitchEffect::Float)
+        })?,
+        "preview did not preserve the saved animation"
+    );
+    click(
+        point(bounds.right() - px(54.), bounds.bottom() + px(20.)),
+        cx,
+    )?;
+    wait(cx, 260).await;
+    ensure!(
+        view.update(cx, |v, _| {
+            v.stage_motion.effect == SwitchEffect::Float
+                && StageMotion::load(&v.host.root).effect == SwitchEffect::Float
+        })?,
+        "animation was not persisted"
+    );
+    handle.update(cx, |_, w, cx| {
+        w.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)
+    })?;
+    wait(cx, 300).await;
+    let grid = |cx: &mut AsyncApp| {
+        view.update(cx, |v, _| v.env.pane()?.grid.map(|g| g.bounds))?
+            .context("missing live grid")
+    };
+    let single = grid(cx)?;
+    view.update(cx, |v, cx| {
+        v.change(Action::Add, cx);
+        v.split(SplitDirection::Horizontal, cx);
+        v.split(SplitDirection::Vertical, cx);
+    })?;
+    tui::until(view, cx, "second workspace", |_| true).await?;
+    wait(cx, 750).await;
+    let second = view.update(cx, |v, _| v.env.doc.active_workspace_id.clone())?;
+    let split = grid(cx)?;
+    ensure!(first != second && single.size != split.size);
+    for (id, baseline) in [(first.clone(), single), (second, split)] {
+        view.update(cx, |v, cx| v.change(Action::Switch(id), cx))?;
+        wait(cx, 90).await;
+        let bounds = grid(cx)?;
+        ensure!(bounds == baseline, "depth animation moved the live grid");
+        wait(cx, 750).await;
+        ensure!(!view.update(cx, |v, _| v.stage_motion.is_animating())?);
+        ensure!(grid(cx)? == baseline);
+    }
+    view.update(cx, |v, cx| {
+        cx.set_reduce_motion(true);
+        v.change(Action::Switch(first), cx);
+    })?;
+    wait(cx, 100).await;
+    ensure!(view.update(cx, |v, _| !v.stage_motion.is_animating())?);
+
+    // The saved choice must remain visible even at the smallest window size.
+    handle.update(cx, |_, w, _| w.resize(size(px(520.), px(410.))))?;
+    let (effect, scroll) = view
+        .update(cx, |v, cx| {
+            v.settings_at(1, cx);
+            let ed = v.dialogs.last()?.settings_editor.as_ref()?;
+            Some((ed.switch_effect, ed.detail_scroll.clone()))
+        })?
+        .context("appearance did not reopen")?;
+    wait(cx, 260).await;
+    ensure!(effect == SwitchEffect::Float);
+    ensure!(scroll.bounds().size.height > px(0.) && scroll.max_offset().y == px(0.));
+    Ok(())
+}
+
 pub(super) async fn exercise(
     handle: AnyWindowHandle,
     view: &WeakEntity<Workbench>,

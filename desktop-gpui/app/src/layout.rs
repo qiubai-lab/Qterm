@@ -2,7 +2,10 @@ use crate::{
     design::{Type, Typography, radius, size, space},
     ui::tool,
     workbench::Workbench,
-    workspace::model::{self, Action},
+    workspace::{
+        model::{self, Action},
+        stage::Cascade,
+    },
 };
 use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::{LayoutNode as Node, SplitDirection};
@@ -46,11 +49,12 @@ impl Workbench {
     pub fn layout(
         &mut self,
         node: &Node,
+        wave: Option<Cascade>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        match node {
+        let body = match node {
             Node::Split {
                 id,
                 direction,
@@ -62,9 +66,10 @@ impl Workbench {
                 let split = id.clone();
                 let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
                 let measured = bounds.clone();
-                let a = self.layout(first, window, cx);
-                let b = self.layout(second, window, cx);
-                div()
+                let (leading, trailing) = Cascade::branches(wave);
+                let a = self.layout(first, leading, window, cx);
+                let b = self.layout(second, trailing, window, cx);
+                return div()
                     .relative()
                     .size_full()
                     .overflow_hidden()
@@ -88,6 +93,7 @@ impl Workbench {
                         let dragging_this = self.divider.as_ref().is_some_and(|d| d.id == *id);
                         div()
                             .id(SharedString::from(format!("divider-{id}")))
+                            .when_some(trailing, |d, wave| d.opacity(wave.incoming().opacity))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
@@ -126,7 +132,7 @@ impl Workbench {
                             .flex_1()
                             .child(b),
                     )
-                    .into_any_element()
+                    .into_any_element();
             }
             Node::Terminal {
                 block_id,
@@ -162,6 +168,10 @@ impl Workbench {
                 let body = self.auxiliary_panel(node, cx);
                 self.drop_panel(model::key(node), body, cx)
             }
+        };
+        match wave {
+            Some(wave) => wave.arrive(body, node, &self.env, t),
+            None => body,
         }
     }
 
@@ -273,9 +283,9 @@ impl Render for Workbench {
                 now,
             );
             let node = model::current(&self.env.doc).layout.clone();
-            let layout = self.layout(&node, window, cx);
+            let layout = self.layout(&node, self.stage_motion.cascade(), window, cx);
             let layout = self.focus_ring.wrap(layout, self.env.active(), t, cx);
-            let layout = self.stage_motion.wrap(layout, cx);
+            let layout = self.stage_motion.wrap(layout);
             div()
                 .flex_1()
                 .min_w_0()

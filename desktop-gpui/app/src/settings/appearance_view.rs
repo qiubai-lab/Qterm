@@ -1,10 +1,11 @@
-//! Theme presets for Appearance and a live font and size preview for Typography.
+//! Appearance presets and live previews for workspace transitions and typography.
 use super::editor::{FONT_ROWS, SettingsEditor};
 use crate::{
     design::{Type, Typography, radius, size, space},
     theme::{FontPreset, Theme, mono},
     ui::icon,
     workbench::Workbench,
+    workspace::stage::{Cascade, SwitchEffect},
 };
 use gpui::{prelude::*, *};
 use qterm_core::domain::settings::AppTheme;
@@ -21,18 +22,77 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
+        let heading = |label: &'static str| {
+            div()
+                .typo(Type::CAPTION.weight(FontWeight::SEMIBOLD))
+                .text_color(rgb(t.muted))
+                .child(label)
+        };
         div()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h_0()
             .gap(px(space::XS))
+            .child(heading("主题预设"))
+            .child(self.theme_preset_row(ed, cx))
             .child(
                 div()
-                    .typo(Type::CAPTION.weight(FontWeight::SEMIBOLD))
-                    .text_color(rgb(t.muted))
-                    .child("主题预设"),
+                    .mt(px(space::MD))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(heading("工作区标签切换动画"))
+                    .child(div().typo(Type::CAPTION).text_color(rgb(t.dim)).child(
+                        if cx.reduce_motion() {
+                            "减少动态效果已开启"
+                        } else {
+                            "点击预览，保存后生效"
+                        },
+                    )),
             )
-            .child(self.theme_preset_row(ed, cx))
+            .child(self.switch_effect_row(ed, cx))
             .into_any_element()
+    }
+
+    fn switch_effect_row(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let mut row = div().flex().gap(px(space::MD)).flex_1().min_h_0();
+        for (i, (effect, label)) in [
+            (SwitchEffect::Slide, "左右滑动"),
+            (SwitchEffect::Float, "瀑布式浮沉"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = ed.switch_effect == effect;
+            let replay = if selected && !cx.reduce_motion() {
+                ed.switch_preview
+            } else {
+                0
+            };
+            let preview = switch_sample(effect, replay, t);
+            row = row.child(
+                appearance_card(("settings-switch-effect", i), label, selected, preview, t)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(ed) = v
+                            .dialogs
+                            .last_mut()
+                            .and_then(|d| d.settings_editor.as_mut())
+                        {
+                            ed.switch_effect = effect;
+                            ed.switch_preview = if cx.reduce_motion() {
+                                0
+                            } else {
+                                ed.switch_preview + 1
+                            };
+                            ed.clear_feedback();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        row
     }
 
     pub(super) fn settings_typography_stage(
@@ -203,11 +263,6 @@ impl Workbench {
         {
             let sample = Theme::from(theme);
             let selected = ed.theme == theme;
-            let active_border = if t.kind() == AppTheme::Cyberpunk {
-                t.selection_marker
-            } else {
-                t.accent
-            };
             let tab_bar_accent = if theme == AppTheme::Cyberpunk {
                 sample.selection_marker
             } else {
@@ -353,61 +408,8 @@ impl Workbench {
                 );
 
             row = row.child(
-                div()
-                    .id(("settings-theme-card", i))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_selected(selected)
-                    .flex_1()
-                    .min_w_0()
-                    .cursor_pointer()
-                    .rounded(px(9.))
-                    .p(px(6.))
-                    .bg(rgb(if selected {
-                        t.selection_surface
-                    } else {
-                        t.surface
-                    }))
-                    .border_1()
-                    .border_color(rgb(if selected { active_border } else { t.border }))
-                    .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.))
-                    .child(preview)
-                    .child(
-                        div()
-                            .h(px(16.))
-                            .px(px(2.))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .line_height(px(14.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(if selected {
-                                        t.readable(t.text_strong, t.selection_surface)
-                                    } else {
-                                        t.text
-                                    }))
-                                    .child(label),
-                            )
-                            .when(selected, |d| {
-                                d.child(
-                                    div()
-                                        .size(px(14.))
-                                        .rounded_full()
-                                        .bg(rgb(active_border))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(icon("check", 9.5, t.primary_action_contrast)),
-                                )
-                            }),
-                    )
-                    .on_click(cx.listener(move |v, _, _, cx| {
+                appearance_card(("settings-theme-card", i), label, selected, preview, t).on_click(
+                    cx.listener(move |v, _, _, cx| {
                         if let Some(ed) = v
                             .dialogs
                             .last_mut()
@@ -417,7 +419,8 @@ impl Workbench {
                             ed.clear_feedback();
                         }
                         cx.notify();
-                    })),
+                    }),
+                ),
             );
         }
         row
@@ -828,6 +831,203 @@ impl Workbench {
                     .child(preview_body),
             )
     }
+}
+
+fn appearance_card(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    selected: bool,
+    preview: impl IntoElement,
+    t: Theme,
+) -> Stateful<Div> {
+    let accent = if t.kind() == AppTheme::Cyberpunk {
+        t.selection_marker
+    } else {
+        t.accent
+    };
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_selected(selected)
+        .flex_1()
+        .min_w_0()
+        .cursor_pointer()
+        .rounded(px(radius::LG))
+        .p(px(space::SM))
+        .bg(rgb(if selected {
+            t.selection_surface
+        } else {
+            t.surface
+        }))
+        .border_1()
+        .border_color(rgb(if selected { accent } else { t.border }))
+        .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
+        .flex()
+        .flex_col()
+        .gap(px(space::XS))
+        .child(preview)
+        .child(
+            div()
+                .h(px(Type::BODY_SM.line))
+                .flex_shrink_0()
+                .px(px(space::XXS))
+                .flex()
+                .items_center()
+                .justify_between()
+                .typo(Type::LABEL)
+                .text_color(rgb(if selected {
+                    t.readable(t.text_strong, t.selection_surface)
+                } else {
+                    t.text
+                }))
+                .child(label)
+                .when(selected, |d| {
+                    d.child(
+                        div()
+                            .size(px(size::ICON_SM))
+                            .rounded_full()
+                            .bg(rgb(accent))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon("check", Type::MICRO.size, t.primary_action_contrast)),
+                    )
+                }),
+        )
+}
+
+fn switch_sample(effect: SwitchEffect, replay: usize, t: Theme) -> Div {
+    let sample = div().relative().w(relative(0.72)).h(relative(0.72));
+    let id = ("switch-preview", replay);
+    let stage = match (effect, replay) {
+        (SwitchEffect::Slide, 0) => sample.child(slide_sample(t, t.accent)).into_any_element(),
+        (SwitchEffect::Slide, _) => sample
+            .with_spring(id, SwitchEffect::preview_spring(), move |el, p| {
+                el.child(SwitchEffect::slide(
+                    p,
+                    1.,
+                    slide_sample(t, t.accent),
+                    || Some(slide_sample(t, t.muted)),
+                ))
+            })
+            .into_any_element(),
+        (SwitchEffect::Float, 0) => sample.child(cascade_sample(t, 1.)).into_any_element(),
+        (SwitchEffect::Float, _) => sample
+            .with_animation(
+                id,
+                Animation::new(crate::design::motion::duration(Cascade::DURATION_MS, false)),
+                move |el, p| el.child(cascade_sample(t, p)),
+            )
+            .into_any_element(),
+    };
+    div()
+        .flex_1()
+        .min_h_0()
+        .rounded(px(radius::MD))
+        .bg(rgb(t.canvas))
+        .border_1()
+        .border_color(rgb(t.border))
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(effect == SwitchEffect::Slide, |d| {
+            d.typo(Type::TITLE)
+                .font_family(mono())
+                .text_color(rgb(t.muted))
+                .child("←")
+        })
+        .child(stage)
+        .when(effect == SwitchEffect::Slide, |d| d.child("→"))
+}
+
+// Use proportions so the diagrams can follow the available height down to the
+// minimum window size. No fixed-height text or controls inside the panes.
+fn miniature(t: Theme, ink: u32) -> Div {
+    let bar = |w, color| {
+        div()
+            .w(relative(w))
+            .h(relative(0.09))
+            .max_h(px(space::XS))
+            .min_h(px(1.))
+            .rounded_full()
+            .bg(rgb(color))
+    };
+    div()
+        .size_full()
+        .rounded(px(radius::SM))
+        .bg(rgb(t.accent_bg))
+        .border_1()
+        .border_color(rgb(ink))
+        .flex()
+        .flex_col()
+        .justify_evenly()
+        .px(relative(0.12))
+        .child(bar(0.83, ink))
+        .child(bar(0.55, t.muted))
+        .child(bar(0.34, ink))
+}
+
+fn slide_sample(t: Theme, ink: u32) -> AnyElement {
+    div()
+        .relative()
+        .size_full()
+        .child(
+            div()
+                .absolute()
+                .top(relative(0.12))
+                .left(relative(0.07))
+                .w(relative(0.69))
+                .h(relative(0.84))
+                .rounded(px(radius::SM))
+                .border_1()
+                .border_color(rgb(t.dim))
+                .bg(rgb(t.surface)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(relative(0.04))
+                .right(relative(0.07))
+                .w(relative(0.69))
+                .h(relative(0.84))
+                .child(miniature(t, ink)),
+        )
+        .into_any_element()
+}
+
+fn cascade_sample(t: Theme, progress: f32) -> Div {
+    let (left, right) = Cascade::new(progress, true).split();
+    let (upper, lower) = right.split();
+    let pane = |wave: Cascade| {
+        let old = wave.outgoing();
+        let new = wave.incoming();
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .when(old.opacity > 0.01, |d| {
+                d.child(old.overlay(miniature(t, t.muted)))
+            })
+            .child(new.overlay(miniature(t, t.accent)))
+    };
+    div()
+        .size_full()
+        .flex()
+        .gap(px(space::XS))
+        .child(pane(left))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(space::XS))
+                .child(pane(upper))
+                .child(pane(lower)),
+        )
 }
 
 fn preview_file_row(

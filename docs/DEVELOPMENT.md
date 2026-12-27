@@ -27,21 +27,34 @@ cargo run --locked -p qterm-desktop -- --smoke
 cargo test --locked -p qterm-desktop --bin qterm-desktop
 ```
 
-### 在 macOS 上从源码安装
+### 从源码安装和更新
 
-准备好上面的 Rust、Xcode 和 Metal 工具后，在仓库根目录运行 `make install-local`。此命令支持 Xcode 自带的 Python 3.9，也可以通过 `PYTHON` 指定新版解释器。无需安装前端依赖或提供开发者证书。
+macOS 和 Windows x64 使用同一个 mise 任务。准备好上面的 Rust 和平台工具，保存会话并退出安装版，然后从仓库根目录运行以下命令。第一行只检查环境和安装目标，第二行从当前源码构建、校验并安装 Release 版。更新时重复执行相同命令。
 
 ```sh
-make install-local ARGS=--dry-run
-make install-local
-open "/Applications/Qterm GPUI.app"
+mise run install-local -- --dry-run
+mise run install-local
 ```
 
-第一行仅预览目标和检查已有应用。第二行从当前源码构建 Release 版，使用本地临时签名，校验本次构建的应用并安装到 `/Applications/Qterm GPUI.app`。如需在安装前运行窗口测试，使用 `make install-local ARGS=--verify-window`。没有系统目录写权限时，可用 `make install-local ARGS='--applications-dir ~/Applications'` 安装到用户目录。
+需要在安装前运行窗口测试时，用 `mise run install-local -- --verify-window`。测试使用临时配置。安装器只使用本次构建的产物，保留原有用户配置。原来的 `make install-local` 仍可用，支持 `ARGS=--dry-run` 和 `PYTHON` 覆盖。
 
-更新前保存会话并退出 **Qterm GPUI**，然后再次执行相同的安装命令。安装器只替换标识为 `dev.qterm.gpui` 的同名应用，不会关闭进程或改动 `Qterm.app`、`Qterm Dev` 及其配置。替换或校验失败时自动恢复上一个 GPUI 应用。如果恢复也失败，安装器会保留同目录下的 `Qterm GPUI.app.previous` 并提示路径。
+#### Windows x64
 
-可运行 `python3 scripts/test-gpui-macos.py` 在临时目录中检查安装、升级和回滚。
+需要 `python`（3.10 以上）和 WiX 3。直接运行 `mise run install-local`，脚本会依次检查 `WIX`、`PATH`、Program Files 下的 `WiX Toolset v3.*\bin` 和 `%LOCALAPPDATA%\tauri\WixTools3*` 缓存。在同一安装目录或缓存下优先使用较新的完整版本。可用 `mise run install-local -- --dry-run` 查看选中的路径。
+
+如果工具位于其他目录，或要固定版本，可在 PowerShell 或 Git Bash 中用 `--wix-bin` 指定路径。指定的目录必须同时包含 `candle.exe`、`light.exe`、`dark.exe` 和 `WixUIExtension.dll`，缺少文件时会停止安装。
+
+```sh
+mise run install-local -- --wix-bin "C:/Program Files (x86)/WiX Toolset v3.14/bin"
+```
+
+此命令通过 MSI 为当前用户静默安装或更新 `%LOCALAPPDATA%\Qterm GPUI Preview`，可从开始菜单打开 **Qterm GPUI Preview**。它会更新已有的发布版 MSI，允许相同版本号的源码构建覆盖安装。请勿将便携版解压到此目录。安装失败时按提示查看日志。若要降级，先在「已安装的应用」中卸载新版，再安装旧版。
+
+#### 在 macOS 上从源码安装
+
+任务调用 `python3`，支持 Xcode 自带的 Python 3.9。默认使用本地临时签名，安装到 `/Applications/Qterm GPUI.app`，无需开发者证书。没有系统目录写权限时，可用 `mise run install-local -- --applications-dir ~/Applications` 安装到用户目录。
+
+安装器只替换标识为 `dev.qterm.gpui` 的同名应用，不会关闭进程或改动 `Qterm.app`、`Qterm Dev` 及其配置。替换或校验失败时自动恢复上一个 GPUI 应用。如果恢复也失败，安装器会保留同目录下的 `Qterm GPUI.app.previous` 并提示路径。
 
 ### 开发版与安装版并行使用
 
@@ -106,11 +119,13 @@ pnpm dev:demo
 | `pnpm test:demo` | 演示服务与引导的快速回归 |
 | `pnpm test:protocol` | 使用 xterm 对照终端样例，构建并验证服务端画面进程 |
 | `make audit-rust` | 用 cargo-audit 检查两个 Rust 锁文件 |
-| `make install-local` | 在 macOS 构建并安装或更新 Qterm GPUI |
+| `mise run install-local` | 在 macOS 和 Windows x64 上构建并安装或更新 Qterm GPUI |
 | `make package ARGS=--verify-window` | 构建、解包并验证原生桌面，需要图形会话，macOS 支持 Python 3.9+，其他平台使用 3.10+ |
 | `make package-server` | 生成独立的 API 测试包 |
 
 用 `make help` 查看全部入口。打包不会自动发布。当前平台矩阵、分支验证、标签发布与签名见[发布流程](release.md)。
+
+运行 `python scripts/test-gpui-install-local.py` 和 `python scripts/test-gpui-macos.py` 可在临时目录测试安装、升级和失败处理（macOS 可用 `python3`）。仅在全新的 Windows 测试账户中运行 `python scripts/test-gpui-msi.py <MSI 路径> --native`，它会实际安装和卸载预览版，需要同目录下的配套 ZIP。
 
 Rust 单测放在模块旁，集成测试放在各 crate 的 `tests/`。前端测试使用同目录的 `*.test.ts` 或 `*.test.tsx`。回归测试优先覆盖认证、主机信任、持久化、布局、传输及失败处理。源文件行数检查对存量大文件记录上限，缩小时收紧基线，新增逻辑按职责拆分。
 

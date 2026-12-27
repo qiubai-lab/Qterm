@@ -7,7 +7,7 @@ SHELL := /bin/sh
 
 PNPM ?= pnpm
 CARGO ?= cargo
-PYTHON ?= python3
+PYTHON ?= $(if $(filter Windows_NT,$(OS)),python,python3)
 ARGS ?=
 QTERM_LISTEN ?= 127.0.0.1:8080
 QTERM_PUBLIC_ORIGIN ?= http://127.0.0.1:8080
@@ -26,7 +26,7 @@ help: ## Show available commands
 install: ## Install pinned frontend dependencies
 	$(PNPM) install --frozen-lockfile
 
-install-local: ## Build and install Qterm GPUI.app on macOS (ARGS=--dry-run to preview)
+install-local: ## Compatibility entry for mise run install-local on macOS and Windows x64
 	$(PYTHON) scripts/gpui_install_local.py $(ARGS)
 
 dev-gpui: ## Run Qterm Dev with its own desktop profile

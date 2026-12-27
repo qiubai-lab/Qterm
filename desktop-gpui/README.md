@@ -90,7 +90,7 @@
 
 ## 从源码运行
 
-在 macOS 上，退出 Qterm GPUI 后，从仓库根目录执行 `make install-local` 即可构建并安装或更新 `/Applications/Qterm GPUI.app`。它与 `Qterm.app` 并存，默认使用 `~/.qterm-gpui`。安装选项和回退说明见[开发指引](../docs/DEVELOPMENT.md#在-macos-上从源码安装)。
+退出安装版后，在仓库根目录执行 `mise run install-local` 可从源码构建并安装或更新 Release 版。Windows x64 需要 WiX 3，使用与发布版相同的当前用户 MSI 更新 **Qterm GPUI Preview**。macOS 默认安装到 `/Applications/Qterm GPUI.app`，与 `Qterm.app` 并存。两者默认使用 `~/.qterm-gpui`。预览安装计划、指定工具路径和回退说明见[开发指引](../docs/DEVELOPMENT.md#从源码安装和更新)。
 
 进入源码的 `desktop-gpui` 目录。使用这里的 `rust-toolchain.toml`，执行 `cargo run --locked -p qterm-desktop`。可加 `-- --smoke`。打包使用 Python 3.10 以上（macOS 也支持 3.9），从仓库根运行 `python scripts/package-gpui.py --verify-window`。Windows 如需安装包可加 `--msi`，需要 WiX 3。候选包默认输出到 `desktop-gpui/target/candidates`，不会自动安装或发布。
 

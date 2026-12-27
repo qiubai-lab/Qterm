@@ -1,4 +1,5 @@
 mod browser;
+mod deletion;
 mod drafts;
 pub(crate) mod editor;
 mod input;
@@ -133,9 +134,7 @@ fn listed(env: &mut Environment, id: &str, dir: Directory) {
         }
         if files.listing.as_ref().is_none_or(|d| d.path != path) {
             files.filter.clear();
-            files.selected.clear();
-            files.anchor = None;
-            files.current = None;
+            files.clear_selection();
         }
         if files
             .input
@@ -281,11 +280,32 @@ impl Workbench {
         }
         if files.selected.len() > 1 {
             let paths = files.selected_paths();
+            let names = files.selected_names();
+            let block = id.clone();
             let menu = Popover::new(anchor)
                 .title(format!("已选择 {} 项", files.selected.len()))
                 .item("copy", "复制所选路径", move |_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(paths))
-                });
+                })
+                .with_shortcut(if cfg!(target_os = "macos") {
+                    "⌘C"
+                } else {
+                    "Ctrl+C"
+                })
+                .item("file", "复制所选名称", move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(names))
+                })
+                .item("close", "取消选择", move |v, _, _| {
+                    if let Some(state) = v.env.tools.get_mut(&block) {
+                        state.files.clear_selection();
+                    }
+                })
+                .item("trash", "删除所选项…", move |v, _, cx| {
+                    v.confirm_file_delete(id, cx)
+                })
+                .with_shortcut("Delete")
+                .divider()
+                .danger();
             self.open_popover(menu, cx);
             return;
         }
@@ -372,35 +392,11 @@ impl Workbench {
                 sep_added = true;
             }
         }
-        let kind_title = if entry.is_directory {
-            "删除文件夹？"
-        } else if entry.is_symlink {
-            "删除链接？"
-        } else {
-            "删除文件？"
-        };
-        let kind_desc = if entry.is_directory {
-            "文件夹及其中的全部内容将被永久删除，此操作无法撤销。"
-        } else if entry.is_symlink {
-            "只会删除此链接，不会删除链接指向的目标。此操作无法撤销。"
-        } else {
-            "文件将被永久删除，此操作无法撤销。"
-        };
-        let entry_name = entry.name.clone();
         menu = menu
             .item("trash", "删除", move |v, _, cx| {
-                v.show(
-                    Dialog::new(kind_title)
-                        .subtitle(entry_name)
-                        .description(kind_desc)
-                        .footer()
-                        .action("close", "取消", |_, _, _, _| {})
-                        .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
-                            v.file_action(&id, entry.path, Mutation::Delete, cx)
-                        }),
-                    cx,
-                )
+                v.confirm_file_delete(id, cx)
             })
+            .with_shortcut("Delete")
             .danger();
         self.open_popover(menu, cx)
     }

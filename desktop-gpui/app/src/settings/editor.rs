@@ -1,6 +1,6 @@
 //! Pure state machine and validation rules for the redesigned Settings dialog.
 use super::{Preferences, Setting};
-use crate::dialogs::Field;
+use crate::{dialogs::Field, workspace::stage::SwitchEffect};
 use gpui::ScrollHandle;
 use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySettings};
 
@@ -51,9 +51,9 @@ impl SettingsTab {
             Self::Appearance => (
                 "eye",
                 "外观",
-                "主题与对比度",
+                "主题与切换动画",
                 "外观",
-                "选择工作台主题，调整界面对比度。",
+                "选择工作台主题和工作区标签的切换动画。",
             ),
             Self::Typography => (
                 "edit",
@@ -156,6 +156,8 @@ pub struct SettingsEditor {
     pub prev_direction: f32,
     pub pages: crate::ui::transition::Switch<SettingsTab>,
     pub theme: AppTheme,
+    pub switch_effect: SwitchEffect,
+    pub switch_preview: usize,
     pub font_preset: crate::theme::FontPreset,
     /// Fields: 0..3 = font sizes, 3..5 = security lock seconds, 5 = config root path.
     pub fields: Vec<Field>,
@@ -172,6 +174,7 @@ impl SettingsEditor {
         active_root: String,
         default_root: Option<String>,
         tab: SettingsTab,
+        switch_effect: SwitchEffect,
     ) -> Self {
         let a = prefs.appearance;
         let s = prefs.security;
@@ -207,6 +210,8 @@ impl SettingsEditor {
             prev_direction: 0.0,
             pages: Default::default(),
             theme: a.theme,
+            switch_effect,
+            switch_preview: 0,
             font_preset: crate::theme::current_font_preset(),
             fields,
             active_field: None,
@@ -261,6 +266,7 @@ impl SettingsEditor {
         let new_idx = tabs.iter().position(|t| *t == next).unwrap_or(0);
         self.prev_direction = if new_idx >= old_idx { 1.0 } else { -1.0 };
         self.tab = next;
+        self.switch_preview = 0;
         self.active_field = None;
         self.feedback = None;
         self.detail_scroll.set_offset(Default::default());
@@ -370,7 +376,7 @@ impl SettingsEditor {
     // A save can finish after the user has moved to another page. Keep its drafts intact.
     pub(super) fn sync_saved(&mut self, saved: Setting) {
         match saved {
-            Setting::Theme(theme) => self.theme = theme,
+            Setting::Appearance(theme, _) => self.theme = theme,
             Setting::Typography(a, _) => {
                 self.set_field_value(0, &a.terminal_font_size.pixels().to_string());
                 self.set_field_value(1, &a.file_browser_font_size.pixels().to_string());
@@ -464,6 +470,7 @@ mod tests {
             "/tmp/qterm".into(),
             Some("/tmp/qterm".into()),
             SettingsTab::Typography,
+            SwitchEffect::Slide,
         );
         assert_eq!(ed.step_font(0, 1), Some(14));
         assert_eq!(ed.step_font(0, 100), Some(32));
@@ -484,6 +491,7 @@ mod tests {
             "/tmp/qterm".into(),
             None,
             SettingsTab::Appearance,
+            SwitchEffect::Slide,
         );
         ed.cycle_field(false);
         assert!(ed.active_field.is_none());
@@ -509,9 +517,10 @@ mod tests {
             "/data".into(),
             None,
             SettingsTab::Typography,
+            SwitchEffect::Slide,
         );
         ed.set_field_value(1, "21");
-        ed.sync_saved(Setting::Theme(AppTheme::Light));
+        ed.sync_saved(Setting::Appearance(AppTheme::Light, SwitchEffect::Slide));
         assert_eq!(ed.fields[1].value(), "21");
 
         ed.set_field_value(1, "18");
@@ -532,6 +541,7 @@ mod tests {
             "/data".into(),
             None,
             SettingsTab::Appearance,
+            SwitchEffect::Slide,
         );
         assert!(ed.tabs().contains(&SettingsTab::General));
         assert!(!ed.can_edit_root());
