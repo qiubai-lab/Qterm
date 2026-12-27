@@ -5,6 +5,8 @@ pub use contrast::Palette;
 use qterm_core::domain::settings::AppTheme;
 use qterm_terminal::Color;
 
+pub(crate) const CYBER_RED: u32 = 0xff6b75;
+
 /// User-selectable sRGB values, independent of the active UI theme.
 pub(crate) const SERVER_ICON_PRESETS: [(&str, u32); 10] = [
     ("珊瑚红", 0xff6969),
@@ -204,7 +206,7 @@ impl From<AppTheme> for Theme {
                 primary_action_contrast: 0x171500,
                 selection_marker: 0xfcee0a,
                 selection_surface: 0x2b2c12,
-                danger: 0xff6b75,
+                danger: CYBER_RED,
                 danger_bg: 0x35151b,
                 warning: 0xe3a83b,
                 warning_bg: 0x30220f,

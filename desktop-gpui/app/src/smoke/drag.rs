@@ -112,6 +112,45 @@ pub(super) async fn horizontal(
         );
     }
 
+    // After reordering, cancel closing the active tab, then close the inactive one.
+    // Each close icon sits on top of the tab's selection and drag target.
+    for (x, confirm) in [(246., false), (115., true)] {
+        let close = point(px(size::TITLEBAR_BRAND_WIDTH + x), start.y);
+        send(pointer(close - point(px(50.), px(0.)), false), cx)?;
+        wait(cx, 150).await;
+        send(pointer(close, false), cx)?;
+        wait(cx, 250).await;
+        send(press(close), cx)?;
+        wait(cx, 60).await;
+        ensure!(
+            view.update(cx, |v, _| !v.tab_ui.pressed()
+                && v.env.doc.active_workspace_id == first
+                && v.dialogs.is_empty())?,
+            "pressing close changed selection or started a drag"
+        );
+        send(release(close), cx)?;
+        wait(cx, 200).await;
+        ensure!(
+            view.update(cx, |v, _| v.dialogs.len() == 1
+                && v.env.doc.workspaces.len() == 2)?,
+            "tab close did not wait for confirmation"
+        );
+        if confirm {
+            key("tab", cx)?;
+            key("enter", cx)?;
+        } else {
+            key("escape", cx)?;
+        }
+        wait(cx, 250).await;
+        let remaining = if confirm { 1 } else { 2 };
+        ensure!(
+            view.update(cx, |v, _| v.dialogs.is_empty()
+                && v.env.doc.active_workspace_id == first
+                && v.env.doc.workspaces.len() == remaining)?,
+            "unexpected workspace after close confirmation"
+        );
+    }
+
     view.update(cx, |v, cx| {
         v.open_tool_at(
             "files",

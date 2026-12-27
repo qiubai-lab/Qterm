@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     design::{Type, Typography, radius, size, space},
-    theme::Theme,
+    theme::{CYBER_RED, Theme},
     ui::{HoverTipExt, icon},
     workspace::drag::Item,
 };
@@ -495,20 +495,28 @@ impl Workbench {
             node = node.child(
                 div()
                     .id(SharedString::from(format!("{id}-close")))
+                    .group("workspace-tab-close")
                     .role(Role::Button)
                     .aria_label(label.clone())
+                    // The select target underneath would start a drag and capture mouse-up.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .hover_tip(label, t)
                     .absolute()
                     .right(px(space::XXS))
                     .top(px(space::XXS))
                     .size(px(size::CONTROL_XS))
-                    .rounded(px(radius::SM))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .hover(move |s| s.bg(rgb(t.danger_bg)))
-                    .child(icon("close", size::ICON_XS, t.icon))
+                    .child(
+                        svg()
+                            .path("close.svg")
+                            .size(px(size::ICON_XS))
+                            .flex_shrink_0()
+                            .text_color(rgb(t.icon))
+                            .group_hover("workspace-tab-close", |s| s.text_color(rgb(CYBER_RED))),
+                    )
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
                         v.switch(key.env, cx);
