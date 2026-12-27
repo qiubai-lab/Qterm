@@ -80,6 +80,9 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
             if handle
                 .update(cx, |_, window, cx| {
                     if !window.is_visible() {
+                        // A manual draw skips the frame callbacks that normally
+                        // invalidate cached panels during a transition.
+                        window.refresh();
                         window.draw(cx).clear(cx);
                     }
                 })
@@ -105,6 +108,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),
         "public-key" => Some(public_key::exercise(handle, &this, cx).await),
         "parity" => Some(parity::exercise(handle, &this, cx).await),
+        "file-filter" => Some(parity::file_filter(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
         "picker" | "picker-error" => {
             Some(picker::exercise(handle, &this, cx, mode == "picker-error").await)

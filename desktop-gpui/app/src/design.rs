@@ -68,6 +68,8 @@ pub mod size {
 
     pub const ROW: f32 = 26.;
     pub const ROW_DETAIL: f32 = 38.;
+    pub const FILE_TOOLBAR: f32 = ROW + 2. * super::space::XS;
+    pub const FILE_COLUMN_HEADER: f32 = 25.;
     pub const CONNECTION_GROUP: f32 = 27.;
     pub const CONNECTION_GROUP_GAP: f32 = 5.;
     pub const CONNECTION_ROW: f32 = 31.;

@@ -1,7 +1,11 @@
 //! Desktop interaction regression probe, confined to the --smoke window.
-use super::{Workbench, model, tui};
+use super::{AppTheme, Workbench, model, tui};
+use crate::design::{size, space};
 use anyhow::{Context, Result, ensure};
-use gpui::{AnyWindowHandle, AsyncApp, EntityInputHandler, Keystroke, WeakEntity};
+use gpui::{
+    AnyWindowHandle, AsyncApp, EntityInputHandler, Keystroke, MouseButton, MouseDownEvent,
+    MouseUpEvent, PlatformInput, WeakEntity, point, px,
+};
 use qterm_core::domain::workspace::SplitDirection;
 use std::time::Duration;
 
@@ -176,6 +180,18 @@ pub(super) async fn exercise(
     view.update(cx, |v, cx| v.settings(cx))?;
     frame(cx).await;
     key("escape", cx)?;
+    file_filter(handle, view, cx).await?;
+    eprintln!(
+        "GPUI parity: live close, picker, rename, keyboard, connections, settings, files passed"
+    );
+    Ok(())
+}
+
+pub(super) async fn file_filter(
+    handle: AnyWindowHandle,
+    view: &WeakEntity<Workbench>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     view.update(cx, |v, cx| {
         v.open_tool_at(
             "files",
@@ -184,22 +200,85 @@ pub(super) async fn exercise(
             cx,
         )
     })?;
-    let mut listed = false;
+    let mut list = None;
     for _ in 0..30 {
         frame(cx).await;
-        listed = view.update(cx, |v, _| {
-            v.env
-                .tools
-                .get(v.env.active())
-                .is_some_and(|t| t.files.listing.is_some())
+        list = view.update(cx, |v, _| {
+            let files = &v.env.tools.get(v.env.active())?.files;
+            let scroll = files.scroll.0.borrow().base_handle.clone();
+            (scroll.bounds().size.height > px(0.)).then_some(scroll)
         })?;
-        if listed {
+        if list.is_some() {
             break;
         }
     }
-    ensure!(listed, "file browser failed to list the temporary profile");
-    eprintln!(
-        "GPUI parity: live close, picker, rename, keyboard, connections, settings, files passed"
+    let scroll = list.context("file browser failed to list the temporary profile")?;
+    let baseline = scroll.bounds();
+    // In a local panel Search is immediately to the left of Refresh.
+    let position = point(
+        baseline.right() - px(space::SM + 1.5 * size::CONTROL_SM + space::XS),
+        baseline.top() - px(size::FILE_COLUMN_HEADER + size::FILE_TOOLBAR / 2.),
     );
+    let click = |cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            for event in [
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position,
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position,
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+            ] {
+                w.dispatch_event(event, cx);
+            }
+        })
+    };
+    let wait_for_inset = async |cx: &mut AsyncApp, inset: f32| -> Result<()> {
+        for _ in 0..5 {
+            frame(cx).await;
+            let bounds = scroll.bounds();
+            if (bounds.top() - baseline.top() - px(inset)).abs() <= px(1.)
+                && bounds.bottom() == baseline.bottom()
+            {
+                return Ok(());
+            }
+        }
+        anyhow::bail!(
+            "expected {inset}px filter inset: {baseline:?} -> {:?}",
+            scroll.bounds()
+        )
+    };
+    let editing = |cx: &mut AsyncApp| {
+        view.update(cx, |v, _| v.env.tools[v.env.active()].files.editing_text())
+    };
+    for (theme, query) in [
+        (AppTheme::Dark, ""),
+        (AppTheme::Light, "no-matching-entry"),
+        (AppTheme::Cyberpunk, "device"),
+    ] {
+        view.update(cx, |v, cx| {
+            v.env.settings.appearance.theme = theme;
+            cx.notify();
+        })?;
+        click(cx)?;
+        ensure!(editing(cx)?, "file filter did not open in {theme:?}");
+        wait_for_inset(cx, size::ROW + 2. * space::XS).await?;
+        if !query.is_empty() {
+            handle.update(cx, |_, w, cx| {
+                view.update(cx, |v, cx| v.replace_text_in_range(None, query, w, cx))
+            })??;
+            frame(cx).await;
+        }
+        click(cx)?;
+        ensure!(!editing(cx)?, "second click left the file filter focused");
+        wait_for_inset(cx, 0.).await?;
+    }
+    eprintln!("GPUI file filter toggle passed");
     Ok(())
 }

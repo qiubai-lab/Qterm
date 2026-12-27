@@ -6,7 +6,9 @@ mod preview;
 pub(crate) mod transfers;
 mod view;
 use super::{Environment, Workbench, folder_navigation::FolderNavigation};
-use crate::{dialogs::Dialog, popover::Popover, workspace::model::Action};
+use crate::{
+    dialogs::Dialog, popover::Popover, ui::transition::Presence, workspace::model::Action,
+};
 use editor::Editor;
 use gpui::Context;
 use input::{Input, Target};
@@ -36,8 +38,7 @@ pub(super) struct TransferStats {
 pub struct Files {
     pub draft: drafts::Draft,
     transfer_label: String,
-    transfer_motion:
-        crate::ui::transition::Presence<(uuid::Uuid, qterm_runtime::tools::transfers::State)>,
+    transfer_motion: Presence<(uuid::Uuid, qterm_runtime::tools::transfers::State)>,
     pub(super) transfer_stats: TransferStats,
     pub ticket: Option<qterm_runtime::tools::transfers::Ticket>,
     pub listing: Option<Arc<Directory>>,
@@ -46,10 +47,12 @@ pub struct Files {
     pub editor: Option<Editor>,
     navigation: FolderNavigation,
     filter: String,
+    filter_motion: Presence<String>,
+    filter_tag_motion: Presence<String>,
     input: Option<Input>,
     sort: Option<(browser::Column, bool)>,
     rows: Vec<usize>,
-    scroll: gpui::UniformListScrollHandle,
+    pub(crate) scroll: gpui::UniformListScrollHandle,
     pub(crate) scroll_reveal: crate::ui::ScrollReveal,
     pub(crate) editor_scroll_reveal: crate::ui::ScrollReveal,
     anchor: Option<String>,
@@ -105,7 +108,7 @@ impl Files {
         self.draft.loaded.hash(&mut h);
         self.draft.error.hash(&mut h);
         if let Some(input) = &self.input {
-            true.hash(&mut h);
+            std::mem::discriminant(&input.target).hash(&mut h);
             input.field.value().hash(&mut h);
             input.field.cursor.hash(&mut h);
             input.field.anchor.hash(&mut h);
@@ -406,10 +409,7 @@ impl Workbench {
         match op {
             "refresh" => self.browse(&id, path, cx),
             "edit" => self.focus_file_input(&id, Target::Path, path, cx),
-            "search" => {
-                let filter = self.env.tools[&id].files.filter.clone();
-                self.focus_file_input(&id, Target::Filter, filter, cx)
-            }
+            "search" => self.toggle_file_filter(&id, cx),
             _ => {
                 let dir = op == "folderPlus";
                 let mut dialog = Dialog::new(if dir {

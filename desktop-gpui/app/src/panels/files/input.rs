@@ -21,7 +21,25 @@ pub(super) struct Input {
     pub(super) field: Field,
 }
 
+impl Input {
+    pub(super) fn new(target: Target, value: String) -> Self {
+        let label = match target {
+            Target::Path => "路径",
+            Target::Filter => "筛选文件名",
+            Target::Search => "搜索文件内容",
+        };
+        Self {
+            target,
+            field: Field::new(label, value, false),
+        }
+    }
+}
+
 impl Files {
+    pub(super) fn filter_input(&self) -> Option<&Input> {
+        self.input.as_ref().filter(|i| i.target == Target::Filter)
+    }
+
     fn update_input(&mut self) {
         let Some(input) = &self.input else { return };
         let value = input.field.value();
@@ -44,6 +62,17 @@ impl Files {
 }
 
 impl Workbench {
+    pub(super) fn toggle_file_filter(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(state) = self.env.tools.get(id) else {
+            return;
+        };
+        if state.files.filter_input().is_some() {
+            self.finish_input(id, true, false, cx);
+        } else {
+            self.focus_file_input(id, Target::Filter, state.files.filter.clone(), cx);
+        }
+    }
+
     pub(super) fn focus_file_input(
         &mut self,
         id: &str,
@@ -56,16 +85,11 @@ impl Workbench {
         let Some(state) = self.env.tools.get_mut(id) else {
             return;
         };
-        let label = match target {
-            Target::Path => "路径",
-            Target::Filter => "筛选文件名",
-            Target::Search => "搜索文件内容",
-        };
-        let mut field = Field::new(label, value, false);
+        let mut input = Input::new(target, value);
         if target != Target::Path {
-            field.anchor = 0;
+            input.field.anchor = 0;
         }
-        state.files.input = Some(Input { target, field });
+        state.files.input = Some(input);
         cx.notify();
     }
     pub(super) fn file_input_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
@@ -98,7 +122,7 @@ impl Workbench {
                 }
                 return;
             }
-            Target::Filter if cancel => {
+            Target::Filter if cancel && !files.filter.is_empty() => {
                 files.filter.clear();
                 files.rebuild();
             }
@@ -141,6 +165,11 @@ impl Workbench {
         let t = self.theme();
         let field = &input.field;
         let active = self.env.active() == id
+            && self.env.tools[id]
+                .files
+                .input
+                .as_ref()
+                .is_some_and(|i| i.target == input.target)
             && !self.tab_ui.editing()
             && self.dialogs.is_empty()
             && self.popover.is_none()
@@ -251,7 +280,7 @@ impl Workbench {
             .min_w_0()
             .items_center()
             .gap(px(crate::design::space::SM))
-            .h(px(26.))
+            .h(px(crate::design::size::ROW))
             .pl(px(crate::design::space::MD))
             .pr(px(crate::design::space::XS))
             .rounded(px(crate::design::radius::MD))

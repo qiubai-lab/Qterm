@@ -1,7 +1,8 @@
-use super::{Target, Workbench, browser::Column};
+use super::{Input, Target, Workbench, browser::Column};
 use crate::{
+    design::{size, space},
     theme::mono,
-    ui::{HoverTipExt, icon, tool, tool_with_hint},
+    ui::{HoverTipExt, icon, tool, tool_with_hint, transition},
 };
 use gpui::{prelude::*, *};
 use std::ops::Range;
@@ -57,6 +58,74 @@ fn column(key: Column, size: f32) -> Div {
 }
 
 impl Workbench {
+    fn file_filter_view(&self, id: &str, cx: &mut Context<Self>) -> (Div, Pixels) {
+        let files = &self.env.tools[id].files;
+        let input = files.filter_input();
+        let reduced = cx.reduce_motion();
+        let field = files.filter_motion.frame(
+            input.map(|i| i.field.value().to_owned()),
+            transition::PAGE,
+            reduced,
+        );
+        let tag = files.filter_tag_motion.frame(
+            (input.is_none() && !files.filter.is_empty()).then(|| files.filter.clone()),
+            transition::PAGE,
+            reduced,
+        );
+        // Anchor both layers to the list header as they slide under the toolbar.
+        // On Enter the complementary fades interpolate between the two heights.
+        let field_height = size::ROW + 2. * space::XS;
+        let inset = px(field.as_ref().map_or(0., |(_, f)| field_height * f.opacity)
+            + tag
+                .as_ref()
+                .map_or(0., |(_, f)| size::CONTROL_SM * f.opacity));
+        let row = |height: f32| {
+            div()
+                .absolute()
+                .top(inset - px(height))
+                .left_0()
+                .right_0()
+                .h(px(height))
+                .flex_shrink_0()
+        };
+        let mut viewport = div().relative().flex_1().min_h_0().overflow_hidden();
+        if let Some((query, frame)) = field {
+            let editor = match input {
+                Some(input) => self.file_input(id, input, cx),
+                None => self.file_input(id, &Input::new(Target::Filter, query), cx),
+            };
+            viewport = viewport.child(
+                frame.apply(
+                    row(field_height)
+                        .id(SharedString::from(format!("file-filter-{id}")))
+                        .flex()
+                        .p(px(space::XS))
+                        .child(editor),
+                ),
+            );
+        }
+        if let Some((query, frame)) = tag {
+            let key = id.to_owned();
+            let tag = tool(
+                format!("filter-{id}"),
+                "close",
+                format!("筛选 · {query}"),
+                self.theme(),
+                true,
+            )
+            .w_full()
+            .on_click(cx.listener(move |v, _, _, cx| {
+                if let Some(state) = v.env.tools.get_mut(&key) {
+                    state.files.filter.clear();
+                    state.files.rebuild();
+                    cx.notify()
+                }
+            }));
+            viewport = viewport.child(frame.apply(row(size::CONTROL_SM).child(tag)));
+        }
+        (viewport, inset)
+    }
+
     pub fn file_view(&self, id: &str, path: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let state = &self.env.tools[id];
@@ -83,12 +152,12 @@ impl Workbench {
         }
         let block = id.to_owned();
         let mut bar = div()
-            .h(px(34.))
+            .h(px(size::FILE_TOOLBAR))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .px(px(6.))
-            .gap(px(4.))
+            .px(px(space::SM))
+            .gap(px(space::XS))
             .bg(t.block_header_background(false))
             .border_b_1()
             .border_color(rgb(t.subtle))
@@ -101,11 +170,17 @@ impl Workbench {
                 move |v, path, cx| v.browse(&block, path, cx),
             ));
         let size = self.env.settings.appearance.file_browser_font_size.pixels() as f32;
+        let filtering = files.filter_input().is_some();
+        let filter_hint = if filtering {
+            "关闭筛选"
+        } else {
+            "筛选当前目录"
+        };
         for (name, hint) in [
             ("edit", "单击编辑路径"),
             ("filePlus", "创建文件"),
             ("folderPlus", "创建文件夹"),
-            ("search", "筛选当前目录"),
+            ("search", filter_hint),
         ] {
             if name == "edit"
                 && let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Path)
@@ -160,12 +235,7 @@ impl Workbench {
             }
             let block = id.to_owned();
             let folder = path.to_owned();
-            let active = name == "search"
-                && (!files.filter.is_empty()
-                    || files
-                        .input
-                        .as_ref()
-                        .is_some_and(|i| i.target == Target::Filter));
+            let active = name == "search" && (filtering || !files.filter.is_empty());
             bar = bar.child(
                 tool_with_hint(format!("{id}/{name}"), name, "", t, active, hint).on_click(
                     cx.listener(move |v, _, _, cx| {
@@ -210,7 +280,7 @@ impl Workbench {
         );
         let key = id.to_owned();
         let folder = path.to_owned();
-        let mut view = div()
+        let view = div()
             .id(SharedString::from(format!("file-drop-{id}")))
             .relative()
             .flex_1()
@@ -224,41 +294,18 @@ impl Workbench {
                         v.confirm_upload(key.clone(), folder.clone(), paths.paths().to_vec(), cx)
                     }))
             });
-        if let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Filter) {
-            view = view.child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .p_1()
-                    .child(self.file_input(id, input, cx)),
-            );
-        } else if !files.filter.is_empty() {
-            let key = id.to_owned();
-            view = view.child(
-                tool(
-                    format!("filter-{id}"),
-                    "close",
-                    format!("筛选 · {}", files.filter),
-                    t,
-                    true,
-                )
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    if let Some(state) = v.env.tools.get_mut(&key) {
-                        state.files.filter.clear();
-                        state.files.rebuild();
-                        cx.notify()
-                    }
-                })),
-            );
-        }
+        let (viewport, inset) = self.file_filter_view(id, cx);
         let Some(dir) = &files.listing else {
-            return view.children(self.progress_view(id, cx)).into_any_element();
+            return view
+                .child(viewport)
+                .children(self.progress_view(id, cx))
+                .into_any_element();
         };
         let mut head = div()
             .flex()
             .items_center()
             .flex_shrink_0()
-            .h(px(25.))
+            .h(px(size::FILE_COLUMN_HEADER))
             .pl(px(13.))
             .pr(px(9.))
             .gap_2()
@@ -300,24 +347,27 @@ impl Workbench {
                     })),
             );
         }
-        view = view.child(head.child(div().w(px(26.)).flex_shrink_0()));
+        let mut listing = div()
+            .absolute()
+            .inset_0()
+            .top(inset)
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(head.child(div().w(px(26.)).flex_shrink_0()));
         let count = files.rows.len();
         let total = dir.entries.len();
         let selected_count = files.selected.len();
 
         let block = id.to_owned();
         if count == 0 {
-            view = view.child(
-                div()
-                    .flex_1()
-                    .p_4()
-                    .text_color(rgb(t.muted))
-                    .child(if total == 0 {
-                        "空目录"
-                    } else {
-                        "没有匹配的文件"
-                    }),
-            );
+            listing = listing.child(div().flex_1().p_4().text_color(rgb(t.muted)).child(
+                if total == 0 {
+                    "空目录"
+                } else {
+                    "没有匹配的文件"
+                },
+            ));
         } else {
             let list = uniform_list(
                 SharedString::from(format!("listing-{id}")),
@@ -512,7 +562,7 @@ impl Workbench {
             .min_h_0();
             let scroll_block = id.to_owned();
             let reduced = cx.reduce_motion();
-            view = view.child(
+            listing = listing.child(
                 div()
                     .relative()
                     .flex_1()
@@ -545,22 +595,23 @@ impl Workbench {
         } else {
             format!("{folder_count} 个文件夹 · {file_count} 个文件")
         };
-        view.child(
-            div()
-                .h(px(26.))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .px(px(10.))
-                .bg(rgb(t.block_header_bg))
-                .border_t_1()
-                .border_color(rgb(t.subtle))
-                .text_size(px(10.))
-                .text_color(rgb(t.dim))
-                .child(summary),
-        )
-        .children(self.progress_view(id, cx))
-        .into_any_element()
+        view.child(viewport.child(listing))
+            .child(
+                div()
+                    .h(px(26.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .px(px(10.))
+                    .bg(rgb(t.block_header_bg))
+                    .border_t_1()
+                    .border_color(rgb(t.subtle))
+                    .text_size(px(10.))
+                    .text_color(rgb(t.dim))
+                    .child(summary),
+            )
+            .children(self.progress_view(id, cx))
+            .into_any_element()
     }
 }
 
