@@ -25,7 +25,7 @@ const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(530);
 
 pub struct Environment {
     pub id: Uuid,
-    pub settings: crate::settings::Preferences,
+    pub settings: crate::settings::EnvironmentPreferences,
     pub doc: WorkspaceDocument,
     pub panes: HashMap<String, Pane>,
     pub tools: HashMap<String, crate::panels::ToolState>,
@@ -60,6 +60,8 @@ pub struct Workbench {
     pub host: Arc<Desktop>,
     pub device_store: qterm_runtime::device_trust::DeviceStore,
     pub display: crate::platform::display::Preferences,
+    pub app_settings: crate::settings::AppPreferences,
+    pub(crate) settings_queue: std::collections::VecDeque<(Uuid, crate::settings::Setting)>,
     pub env: Environment,
     pub parked: Vec<Environment>,
     pub server_icon_colors: HashMap<String, u32>,
@@ -140,7 +142,7 @@ impl Workbench {
             remote: None,
             last_input: Instant::now(),
             doc,
-            settings: crate::settings::Preferences::local(&host, &mut notice),
+            settings: crate::settings::EnvironmentPreferences::local(&host, &mut notice),
             panes: HashMap::new(),
             tools: HashMap::new(),
             queue,
@@ -170,7 +172,8 @@ impl Workbench {
         });
         let notifications =
             crate::terminal::attention::Notifications::load(&host.root, &mut notice);
-        crate::theme::load_font_preset(&host.root);
+        let app_settings = crate::settings::AppPreferences::load(&host, &mut notice);
+        crate::theme::set_font_preset(app_settings.font_preset);
         Self::start_idle(cx);
         if !smoke {
             Self::start_cursor_blink(cx);
@@ -180,7 +183,9 @@ impl Workbench {
         let hover_tip = crate::ui::HoverTipOverlay::new(cx);
         let mut view = Self {
             display,
-            stage_motion: crate::workspace::stage::StageMotion::load(&host.root),
+            app_settings,
+            settings_queue: Default::default(),
+            stage_motion: Default::default(),
             device_store: qterm_runtime::device_trust::DeviceStore::new(&host.root, smoke),
             host,
             tab_ui: Default::default(),
@@ -238,7 +243,7 @@ impl Workbench {
     }
     pub fn theme(&self) -> Theme {
         self.display
-            .apply(self.env.settings.appearance.theme.into())
+            .apply(self.app_settings.appearance.theme.into())
     }
     pub fn message(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         let message = message.into();

@@ -40,7 +40,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let remote = self.env.remote.is_some();
+        let shared = matches!(ed.tab, SettingsTab::Appearance | SettingsTab::Typography);
+        let remote = !shared && self.env.remote.is_some();
+        let scope = if shared {
+            "本机 · 所有环境".to_owned()
+        } else {
+            self.env.title()
+        };
 
         let header =
             div()
@@ -104,7 +110,7 @@ impl Workbench {
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(rgb(if remote { t.accent } else { t.muted }))
                                         .truncate()
-                                        .child(self.env.title()),
+                                        .child(scope),
                                 ),
                         ),
                 )

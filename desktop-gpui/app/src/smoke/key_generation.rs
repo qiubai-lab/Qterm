@@ -56,7 +56,7 @@ pub(super) async fn exercise(
     ensure!(selection(cx)? == Some(Algorithm::Ed25519));
     for theme in [AppTheme::Cyberpunk, AppTheme::Light, AppTheme::Dark] {
         view.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             cx.notify();
         })?;
         eprintln!("Key options {theme:?}");

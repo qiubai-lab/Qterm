@@ -87,7 +87,7 @@ impl Workbench {
             );
         }
         let block = id.to_owned();
-        let font_px = self.env.settings.appearance.file_browser_font_size.pixels();
+        let font_px = self.app_settings.appearance.file_browser_font_size.pixels();
         doc.sync_scroll(font_px);
         let owner = cx.weak_entity();
         let code_list = list(doc.scroll.clone(), move |i, _, cx| {
@@ -195,7 +195,7 @@ impl Workbench {
                             id,
                             doc.id,
                             t,
-                            f32::from(self.env.settings.appearance.file_browser_font_size.pixels())
+                            f32::from(self.app_settings.appearance.file_browser_font_size.pixels())
                                 + 2.,
                             cx,
                         ),
@@ -257,7 +257,7 @@ impl Workbench {
             && self.env.active() == id
             && self.active
             && self.dialogs.is_empty();
-        let font_px = f32::from(self.env.settings.appearance.file_browser_font_size.pixels()) + 2.;
+        let font_px = f32::from(self.app_settings.appearance.file_browser_font_size.pixels()) + 2.;
         let font_size = px(font_px);
         let row_height = font_size + px(8.);
         let gutter_w = editor_gutter_width(b.lines.len(), font_px);

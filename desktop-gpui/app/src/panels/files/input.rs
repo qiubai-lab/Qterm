@@ -188,7 +188,7 @@ impl Workbench {
         }
         let target = input.target;
         let font_px = if target == Target::Path {
-            self.env.settings.appearance.file_browser_font_size.pixels() as f32
+            self.app_settings.appearance.file_browser_font_size.pixels() as f32
         } else {
             crate::design::Type::BODY_SM.size
         };

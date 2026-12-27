@@ -62,7 +62,7 @@ impl Workbench {
     pub(crate) fn about_dialog_view(&self, d: &Dialog, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let version = env!("CARGO_PKG_VERSION");
-        let auto_check = self.env.settings.updates.auto_check_on_startup;
+        let auto_check = self.app_settings.updates.auto_check_on_startup;
         let is_local = self.env.remote.is_none();
         let root_path = self.host.root.clone();
         let root_display = root_path.display().to_string();
@@ -306,7 +306,7 @@ impl Workbench {
                 row.cursor_pointer()
                     .hover(move |s| s.bg(rgb(t.hover)))
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        let next = !v.env.settings.updates.auto_check_on_startup;
+                        let next = !v.app_settings.updates.auto_check_on_startup;
                         v.save_update_preference(next, cx);
                     }))
             })

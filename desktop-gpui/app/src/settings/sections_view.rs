@@ -335,7 +335,7 @@ impl Workbench {
 
     pub(super) fn settings_about_stage(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
-        let auto_check = self.env.settings.updates.auto_check_on_startup;
+        let auto_check = self.app_settings.updates.auto_check_on_startup;
         let hero = div()
             .rounded(px(9.))
             .bg(t.block_header_background(false))

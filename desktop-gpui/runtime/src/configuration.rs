@@ -179,6 +179,7 @@ impl Desktop {
                     "workspaces.json",
                     "settings.json",
                     "appearance.json",
+                    "font-preset-gpui.json",
                     "terminal.json",
                     "updates.json",
                     "notifications.json",

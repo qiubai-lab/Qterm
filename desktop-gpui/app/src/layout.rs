@@ -170,7 +170,7 @@ impl Workbench {
             }
         };
         match wave {
-            Some(wave) => wave.arrive_tool(body, node, &self.env, t),
+            Some(wave) => wave.arrive_tool(body, node, self, t),
             None => body,
         }
     }
@@ -215,7 +215,7 @@ impl Render for Workbench {
         self.release_images(window, cx);
         #[cfg(target_os = "macos")]
         self.display
-            .sync_window_appearance(self.env.settings.appearance.theme, cx);
+            .sync_window_appearance(self.app_settings.appearance.theme, cx);
         let t = self.theme();
         let mut root = div()
             .id("workbench")

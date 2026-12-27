@@ -634,7 +634,7 @@ impl Workbench {
     ) -> AnyElement {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.env.settings.appearance.theme as u8).hash(&mut h);
+        (self.app_settings.appearance.theme as u8).hash(&mut h);
         self.theme().high_contrast.hash(&mut h);
         crate::theme::current_font_preset().as_u8().hash(&mut h);
         active.hash(&mut h);
@@ -642,8 +642,7 @@ impl Workbench {
             state.running.hash(&mut h);
             match &kind {
                 SurfaceKind::Files(path) => {
-                    self.env
-                        .settings
+                    self.app_settings
                         .appearance
                         .file_browser_font_size
                         .pixels()
@@ -652,8 +651,7 @@ impl Workbench {
                     state.files.render_signature().hash(&mut h);
                 }
                 SurfaceKind::Git => {
-                    self.env
-                        .settings
+                    self.app_settings
                         .appearance
                         .git_font_size
                         .pixels()

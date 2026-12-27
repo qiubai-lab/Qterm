@@ -32,55 +32,60 @@ use qterm_core::{
 use qterm_runtime::Desktop;
 use serde_json::{Value, json};
 
-#[derive(Default, Clone, Copy)]
-pub struct Preferences {
+/// Owned by the workbench, independently of which environment is active.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppPreferences {
     pub appearance: AppearanceSettings,
-    pub security: SecuritySettings,
-    pub terminal: TerminalSettings,
+    pub font_preset: FontPreset,
+    pub switch_effect: SwitchEffect,
     pub updates: UpdateSettings,
 }
 
-impl Preferences {
-    pub fn local(host: &Desktop, warning: &mut Option<String>) -> Self {
-        let a = host.appearance.load();
-        let s = host.security.load();
-        let t = host.terminal.load();
-        let u = host.updates.load();
-        if (a.is_err() || s.is_err() || t.is_err() || u.is_err()) && warning.is_none() {
-            *warning = Some("部分设置读取失败，已使用临时默认值".to_owned());
+impl AppPreferences {
+    pub fn load(host: &Desktop, warning: &mut Option<String>) -> Self {
+        let appearance = host.appearance.load();
+        let updates = host.updates.load();
+        let font_preset = crate::theme::load_font_preset(&host.root);
+        if (appearance.is_err() || updates.is_err() || font_preset.is_err()) && warning.is_none() {
+            *warning = Some("部分本机设置读取失败，已使用临时默认值".to_owned());
         }
         Self {
-            appearance: a.ok().flatten().unwrap_or_default(),
-            security: s.ok().flatten().unwrap_or_default(),
-            terminal: t.ok().flatten().unwrap_or_default(),
-            updates: u.ok().flatten().unwrap_or_default(),
+            appearance: appearance.ok().flatten().unwrap_or_default(),
+            font_preset: font_preset.unwrap_or_default(),
+            switch_effect: SwitchEffect::load(&host.root),
+            updates: updates.ok().flatten().unwrap_or_default(),
+        }
+    }
+}
+
+/// Only these settings follow the local or remote session host.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnvironmentPreferences {
+    pub security: SecuritySettings,
+    pub terminal: TerminalSettings,
+}
+
+impl EnvironmentPreferences {
+    pub fn local(host: &Desktop, warning: &mut Option<String>) -> Self {
+        let security = host.security.load();
+        let terminal = host.terminal.load();
+        if (security.is_err() || terminal.is_err()) && warning.is_none() {
+            *warning = Some("部分环境设置读取失败，已使用临时默认值".to_owned());
+        }
+        Self {
+            security: security.ok().flatten().unwrap_or_default(),
+            terminal: terminal.ok().flatten().unwrap_or_default(),
         }
     }
 
     pub fn parse(root: &Value) -> Result<Self, Error> {
-        let a = &root["appearance"];
         let s = &root["security"];
         let t = &root["terminal"];
-        let theme = match a["theme"].as_str() {
-            Some("light") => AppTheme::Light,
-            Some("dark") => AppTheme::Dark,
-            Some("cyberpunk") => AppTheme::Cyberpunk,
-            _ => return Err(Error::Protocol),
-        };
         let interval = |key: &str| {
             serde_json::from_value(s.get(key).ok_or(Error::Protocol)?.clone())
                 .map_err(|_| Error::Protocol)
         };
         Ok(Self {
-            appearance: AppearanceSettings {
-                theme,
-                terminal_font_size: serde_json::from_value(a["terminalFontSize"].clone())
-                    .map_err(|_| Error::Protocol)?,
-                file_browser_font_size: serde_json::from_value(a["fileBrowserFontSize"].clone())
-                    .map_err(|_| Error::Protocol)?,
-                git_font_size: serde_json::from_value(a["gitFontSize"].clone())
-                    .map_err(|_| Error::Protocol)?,
-            },
             security: SecuritySettings::new(
                 interval("credentialAutoLockAfterSeconds")?,
                 interval("terminalAutoLockAfterSeconds")?,
@@ -94,7 +99,6 @@ impl Preferences {
                     .as_bool()
                     .ok_or(Error::Protocol)?,
             },
-            updates: UpdateSettings::default(),
         })
     }
 }
@@ -110,24 +114,7 @@ pub(crate) enum Setting {
 
 impl Setting {
     fn request(self) -> Option<(&'static str, Value)> {
-        let theme_name = |theme| match theme {
-            AppTheme::Cyberpunk => "cyberpunk",
-            AppTheme::Dark => "dark",
-            AppTheme::Light => "light",
-        };
         Some(match self {
-            Self::Appearance(theme, _) => {
-                ("/settings/appearance", json!({"theme": theme_name(theme)}))
-            }
-            Self::Typography(a, _) => (
-                "/settings/appearance",
-                json!({
-                    "theme": theme_name(a.theme),
-                    "terminalFontSize": a.terminal_font_size,
-                    "fileBrowserFontSize": a.file_browser_font_size,
-                    "gitFontSize": a.git_font_size
-                }),
-            ),
             Self::Security(s) => (
                 "/settings/security",
                 json!({
@@ -142,27 +129,59 @@ impl Setting {
                     "historyFreeBashEnabled": t.history_free_bash_enabled
                 }),
             ),
-            Self::Updates(_) => return None,
+            Self::Appearance(..) | Self::Typography(..) | Self::Updates(_) => return None,
         })
     }
 
-    fn local(self, h: &Desktop) -> Result<(), String> {
+    // Update the in-memory copy only after each corresponding file was committed.
+    fn save_local(self, host: &Desktop, app: &mut AppPreferences) -> Result<(), &'static str> {
+        const FAILED: &str = "设置保存失败，请检查本机配置目录";
         match self {
-            Self::Appearance(theme, _) => h.appearance.save(AppearanceSettingsPatch {
-                theme,
-                ..Default::default()
-            }),
-            Self::Typography(a, _) => h.appearance.save(AppearanceSettingsPatch {
-                theme: a.theme,
-                terminal_font_size: Some(a.terminal_font_size),
-                file_browser_font_size: Some(a.file_browser_font_size),
-                git_font_size: Some(a.git_font_size),
-            }),
-            Self::Security(s) => h.security.save(s),
-            Self::Terminal(t) => h.terminal.save(t),
-            Self::Updates(u) => h.updates.save(u),
+            Self::Appearance(theme, effect) => {
+                if theme != app.appearance.theme {
+                    host.appearance
+                        .save(AppearanceSettingsPatch {
+                            theme,
+                            ..Default::default()
+                        })
+                        .map_err(|_| FAILED)?;
+                    app.appearance.theme = theme;
+                }
+                if effect != app.switch_effect {
+                    effect
+                        .save(&host.root)
+                        .map_err(|_| "无法保存切换动画，请检查本机配置目录")?;
+                    app.switch_effect = effect;
+                }
+            }
+            Self::Typography(mut sizes, preset) => {
+                // A theme save may have completed while this edit was queued.
+                sizes.theme = app.appearance.theme;
+                if sizes != app.appearance {
+                    host.appearance
+                        .save(AppearanceSettingsPatch {
+                            theme: sizes.theme,
+                            terminal_font_size: Some(sizes.terminal_font_size),
+                            file_browser_font_size: Some(sizes.file_browser_font_size),
+                            git_font_size: Some(sizes.git_font_size),
+                        })
+                        .map_err(|_| FAILED)?;
+                    app.appearance = sizes;
+                }
+                if preset != app.font_preset {
+                    crate::theme::save_font_preset(&host.root, preset)
+                        .map_err(|_| "无法保存字体预设，请检查本机配置目录")?;
+                    app.font_preset = preset;
+                }
+            }
+            Self::Security(s) => host.security.save(s).map_err(|_| FAILED)?,
+            Self::Terminal(t) => host.terminal.save(t).map_err(|_| FAILED)?,
+            Self::Updates(u) => {
+                host.updates.save(u).map_err(|_| FAILED)?;
+                app.updates = u;
+            }
         }
-        .map_err(|_| "无法保存设置，请检查配置目录".to_string())
+        Ok(())
     }
 }
 
@@ -187,7 +206,9 @@ impl Workbench {
             self.api(
                 cx,
                 move |client| {
-                    Box::pin(async move { Preferences::parse(&client.put(path, data).await?) })
+                    Box::pin(async move {
+                        EnvironmentPreferences::parse(&client.put(path, data).await?)
+                    })
                 },
                 move |v, next, cx| {
                     v.env.settings = next;
@@ -196,43 +217,58 @@ impl Workbench {
             );
             return;
         }
-        let id = self.env.id;
+        // Both pages patch appearance.json. Serialize local saves across environment switches.
+        self.settings_queue.push_back((self.env.id, setting));
+        if self.settings_queue.len() == 1 {
+            self.save_next_local_setting(cx);
+        }
+    }
+
+    fn save_next_local_setting(&mut self, cx: &mut Context<Self>) {
+        let Some(&(id, setting)) = self.settings_queue.front() else {
+            return;
+        };
         let host = self.host.clone();
-        let job = self
-            .host
-            .handle
-            .spawn_blocking(move || setting.local(&host));
+        let mut app = self.app_settings;
+        let job = self.host.handle.spawn_blocking(move || {
+            let result = setting.save_local(&host, &mut app);
+            (app, result)
+        });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |v, cx| {
-                if !matches!(result, Ok(Ok(()))) {
-                    if v.env.id == id {
-                        v.sync_settings_editor("设置保存失败，请检查配置目录", None, cx);
-                    }
-                    return;
+                v.settings_queue.pop_front();
+                let (app, outcome) = result.unwrap_or((v.app_settings, Err("本机设置保存失败")));
+                if v.app_settings != app {
+                    v.app_settings = app;
+                    crate::theme::set_font_preset(app.font_preset);
+                    cx.notify();
                 }
-                let Some(local) = v.environment(id) else {
-                    return;
-                };
-                match setting {
-                    Setting::Terminal(t) => local.settings.terminal = t,
-                    Setting::Appearance(theme, _) => local.settings.appearance.theme = theme,
-                    Setting::Typography(a, _) => local.settings.appearance = a,
-                    Setting::Updates(u) => local.settings.updates = u,
-                    Setting::Security(s) => {
-                        local.settings.security = s;
-                        match v.host.credentials.reschedule(s) {
-                            Reschedule::Schedule(next) => v.host.schedule_lock(Some(next)),
-                            Reschedule::LockNow => {
-                                v.host.credentials.lock(LockReason::Timeout);
+                if outcome.is_ok()
+                    && let Some(local) = v.environment(id)
+                {
+                    match setting {
+                        Setting::Terminal(t) => local.settings.terminal = t,
+                        Setting::Security(s) => {
+                            local.settings.security = s;
+                            match v.host.credentials.reschedule(s) {
+                                Reschedule::Schedule(next) => v.host.schedule_lock(Some(next)),
+                                Reschedule::LockNow => {
+                                    v.host.credentials.lock(LockReason::Timeout);
+                                }
+                                Reschedule::None => {}
                             }
-                            Reschedule::None => {}
                         }
+                        _ => {}
                     }
                 }
                 if v.env.id == id && !v.env.locked {
-                    v.sync_settings_editor("已保存本机设置", Some(setting), cx);
+                    match outcome {
+                        Ok(()) => v.sync_settings_editor("已保存本机设置", Some(setting), cx),
+                        Err(message) => v.sync_settings_editor(message, None, cx),
+                    }
                 }
+                v.save_next_local_setting(cx);
             });
         })
         .detach();
@@ -244,22 +280,6 @@ impl Workbench {
         saved: Option<Setting>,
         cx: &mut Context<Self>,
     ) {
-        let (message, saved) = if let Some(Setting::Appearance(_, effect)) = saved
-            && effect != self.stage_motion.effect
-        {
-            if effect.save(&self.host.root).is_ok() {
-                self.stage_motion.effect = effect;
-                ("已保存外观设置", saved)
-            } else {
-                ("无法保存切换动画，请检查本机配置目录", None)
-            }
-        } else {
-            (message, saved)
-        };
-        if let Some(Setting::Typography(_, preset)) = saved {
-            crate::theme::set_font_preset(preset);
-            crate::theme::save_font_preset(&self.host.root, preset);
-        }
         if let Some(dialog) = self.dialogs.last_mut()
             && let Some(editor) = dialog.settings_editor.as_mut()
         {
@@ -295,13 +315,13 @@ impl Workbench {
             })
             .flatten();
         let editor = SettingsEditor::new(
-            self.env.settings,
+            self.app_settings,
+            self.env.settings.security,
             local,
             local && self.host.location_managed(),
             active_root,
             default_root,
             tab,
-            self.stage_motion.effect,
         );
         self.show(
             Dialog::new("系统设置")
@@ -436,12 +456,7 @@ impl Workbench {
         };
         let setting = Setting::Appearance(ed.theme, ed.switch_effect);
         ed.clear_feedback();
-        if ed.theme == self.env.settings.appearance.theme {
-            // A device-only edit must not send an appearance patch to the server.
-            self.sync_settings_editor("已保存外观设置", Some(setting), cx);
-        } else {
-            self.save_settings(setting, cx);
-        }
+        self.save_settings(setting, cx);
     }
 
     pub(crate) fn apply_settings_typography(&mut self, cx: &mut Context<Self>) {
@@ -451,17 +466,12 @@ impl Workbench {
         let Some(ed) = dialog.settings_editor.as_mut() else {
             return;
         };
-        let saved = self.env.settings.appearance;
+        let saved = self.app_settings.appearance;
         match ed.parse_typography(saved.theme) {
             Ok(next) => {
                 ed.clear_feedback();
                 let setting = Setting::Typography(next, ed.font_preset);
-                if next == saved {
-                    // The font preset is device-local, even in a remote workspace.
-                    self.sync_settings_editor("已保存字体设置", Some(setting), cx);
-                } else {
-                    self.save_settings(setting, cx);
-                }
+                self.save_settings(setting, cx);
             }
             Err((field_index, message)) => {
                 ed.select_font_tab(field_index);
@@ -549,47 +559,4 @@ impl Workbench {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn remote_theme_patch_omits_sizes_and_font_preset_stays_local() {
-        let (path, theme) = Setting::Appearance(AppTheme::Light, SwitchEffect::Float)
-            .request()
-            .unwrap();
-        assert_eq!(path, "/settings/appearance");
-        assert_eq!(theme, json!({"theme": "light"}));
-        let (path, fonts) = Setting::Typography(Default::default(), FontPreset::Studio)
-            .request()
-            .unwrap();
-        assert_eq!(path, "/settings/appearance");
-        assert_eq!(
-            fonts,
-            json!({
-                "theme": "cyberpunk", "terminalFontSize": 13, "fileBrowserFontSize": 11, "gitFontSize": 11
-            })
-        );
-    }
-
-    #[test]
-    fn server_snapshot_validates_both_timeout_and_panel_sizes() {
-        let mut doc = json!({});
-        for setting in [
-            Setting::Security(Default::default()),
-            Setting::Terminal(Default::default()),
-            Setting::Typography(Default::default(), FontPreset::Modern),
-        ] {
-            let (path, data) = setting.request().expect("remote setting payload");
-            doc[path.rsplit('/').next().unwrap()] = data;
-        }
-        assert_eq!(
-            Preferences::parse(&doc).unwrap().security,
-            SecuritySettings::default()
-        );
-        doc["security"]["terminalAutoLockAfterSeconds"] = json!(59);
-        assert!(Preferences::parse(&doc).is_err());
-        doc["security"]["terminalAutoLockAfterSeconds"] = Value::Null;
-        doc["appearance"]["fileBrowserFontSize"] = json!(23);
-        assert!(Preferences::parse(&doc).is_err());
-    }
-}
+mod tests;

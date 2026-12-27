@@ -498,23 +498,22 @@ struct FontPresetFile {
     preset: FontPreset,
 }
 
-pub fn load_font_preset(root: &std::path::Path) {
+pub fn load_font_preset(root: &std::path::Path) -> std::io::Result<FontPreset> {
     let path = root.join("device/font-preset-gpui.json");
-    if let Ok(bytes) = std::fs::read(path)
-        && let Ok(parsed) = serde_json::from_slice::<FontPresetFile>(&bytes)
-    {
-        set_font_preset(parsed.preset);
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice::<FontPresetFile>(&bytes)?.preset),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FontPreset::default()),
+        Err(e) => Err(e),
     }
 }
 
-pub fn save_font_preset(root: &std::path::Path, preset: FontPreset) {
-    let path = root.join("device/font-preset-gpui.json");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_vec(&FontPresetFile { preset }) {
-        let _ = std::fs::write(path, json);
-    }
+pub fn save_font_preset(root: &std::path::Path, preset: FontPreset) -> std::io::Result<()> {
+    let dir = root.join("device");
+    std::fs::create_dir_all(&dir)?;
+    let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+    serde_json::to_writer(&mut temp, &FontPresetFile { preset })?;
+    temp.persist(dir.join("font-preset-gpui.json"))?;
+    Ok(())
 }
 
 /// Monospace family for the terminal, paths, hashes and numeric inputs.

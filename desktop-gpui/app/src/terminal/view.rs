@@ -146,7 +146,7 @@ impl Workbench {
             .child(actions.children(self.guide_anchor("actions", active)));
 
         let view = cx.weak_entity();
-        let font_size = self.env.settings.appearance.terminal_font_size.pixels();
+        let font_size = self.app_settings.appearance.terminal_font_size.pixels();
         let block = id.to_owned();
         let terminal_focus = focused && search.is_none();
         let marked = if terminal_focus {

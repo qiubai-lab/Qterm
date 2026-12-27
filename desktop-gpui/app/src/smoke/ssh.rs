@@ -82,7 +82,7 @@ async fn exercise(handle: AnyWindowHandle, view: &View, cx: &mut AsyncApp) -> Re
     let stalled = TcpListener::bind(("127.0.0.1", 0))?;
     wait(view, cx, "local ready", |_, s| *s == Phase::Ready).await?;
     let (block, original, id) = view.update(cx, |v, cx| -> Result<_> {
-        v.env.settings.appearance.theme = match std::env::var("QTERM_SMOKE_THEME").as_deref() {
+        v.app_settings.appearance.theme = match std::env::var("QTERM_SMOKE_THEME").as_deref() {
             Ok("dark") => AppTheme::Dark,
             Ok("light") => AppTheme::Light,
             _ => AppTheme::Cyberpunk,

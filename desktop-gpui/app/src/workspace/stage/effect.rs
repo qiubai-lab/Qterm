@@ -21,7 +21,7 @@ const INCOMING_TRAVEL: f32 = 34.;
 const OUTGOING_PARALLAX: f32 = 22.;
 
 impl SwitchEffect {
-    pub(super) fn load(root: &Path) -> Self {
+    pub(crate) fn load(root: &Path) -> Self {
         fs::File::open(root.join("device").join(FILE))
             .ok()
             .and_then(|file| serde_json::from_reader(file.take(4096)).ok())

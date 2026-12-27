@@ -20,10 +20,7 @@ pub(super) async fn workspace_switch(
     view: &WeakEntity<Workbench>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    use crate::workspace::{
-        model::Action,
-        stage::{StageMotion, SwitchEffect},
-    };
+    use crate::workspace::{model::Action, stage::SwitchEffect};
     use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, size};
     use qterm_core::domain::workspace::SplitDirection;
 
@@ -31,7 +28,7 @@ pub(super) async fn workspace_switch(
     handle.update(cx, |_, w, _| w.resize(size(px(768.), px(564.))))?;
     let (first, scroll) = view
         .update(cx, |v, cx| {
-            v.env.settings.appearance.theme = match std::env::var("QTERM_SMOKE_THEME").as_deref() {
+            v.app_settings.appearance.theme = match std::env::var("QTERM_SMOKE_THEME").as_deref() {
                 Ok("dark") => AppTheme::Dark,
                 Ok("light") => AppTheme::Light,
                 _ => AppTheme::Cyberpunk,
@@ -81,7 +78,7 @@ pub(super) async fn workspace_switch(
     wait(cx, 600).await;
     ensure!(
         view.update(cx, |v, _| {
-            v.stage_motion.effect == SwitchEffect::Slide
+            v.app_settings.switch_effect == SwitchEffect::Slide
                 && v.dialogs
                     .last()
                     .and_then(|d| d.settings_editor.as_ref())
@@ -96,8 +93,8 @@ pub(super) async fn workspace_switch(
     wait(cx, 260).await;
     ensure!(
         view.update(cx, |v, _| {
-            v.stage_motion.effect == SwitchEffect::Float
-                && StageMotion::load(&v.host.root).effect == SwitchEffect::Float
+            v.app_settings.switch_effect == SwitchEffect::Float
+                && SwitchEffect::load(&v.host.root) == SwitchEffect::Float
         })?,
         "animation was not persisted"
     );
@@ -201,7 +198,7 @@ pub(super) async fn exercise(
         hover(menu_at, cx)?;
         view.update(cx, |v, cx| {
             cx.set_reduce_motion(false);
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             v.context_menu(cx);
         })?;
         wait(cx, 230).await;

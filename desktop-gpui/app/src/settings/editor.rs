@@ -1,5 +1,5 @@
 //! Pure state machine and validation rules for the redesigned Settings dialog.
-use super::{Preferences, Setting};
+use super::{AppPreferences, Setting};
 use crate::{dialogs::Field, workspace::stage::SwitchEffect};
 use gpui::ScrollHandle;
 use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySettings};
@@ -53,28 +53,28 @@ impl SettingsTab {
                 "外观",
                 "主题与切换动画",
                 "外观",
-                "选择工作台主题和工作区标签的切换动画。",
+                "主题和切换动画在本机所有环境中生效。",
             ),
             Self::Typography => (
                 "edit",
                 "字体",
                 "字体风格与字号",
                 "字体",
-                "选择字体风格，分别调整终端、文件管理和 Git 的字号。",
+                "字体和各面板字号在本机所有环境中生效。",
             ),
             Self::Security => (
                 "lock",
                 "安全",
                 "凭证与终端锁定",
                 "安全",
-                "管理凭证库有效期与终端空闲锁定策略。",
+                "管理当前环境的凭证库和工作区自动锁定策略。",
             ),
             Self::Advanced => (
                 "terminal",
                 "高级",
                 "终端集成",
                 "高级",
-                "管理远程终端集成、Shell 行为与终端通知。",
+                "终端行为仅适用于当前环境，通知设置适用于本机所有环境。",
             ),
             Self::About => (
                 "help",
@@ -168,16 +168,15 @@ pub struct SettingsEditor {
 
 impl SettingsEditor {
     pub fn new(
-        prefs: Preferences,
+        app: AppPreferences,
+        security: SecuritySettings,
         local: bool,
         location_managed: bool,
         active_root: String,
         default_root: Option<String>,
         tab: SettingsTab,
-        switch_effect: SwitchEffect,
     ) -> Self {
-        let a = prefs.appearance;
-        let s = prefs.security;
+        let a = app.appearance;
         let fmt_opt = |v: Option<u32>| v.map(|x| x.to_string()).unwrap_or_default();
         let fields = vec![
             Field::new("终端字号", a.terminal_font_size.pixels().to_string(), false),
@@ -189,12 +188,12 @@ impl SettingsEditor {
             Field::new("Git 面板字号", a.git_font_size.pixels().to_string(), false),
             Field::new(
                 "凭证库自动锁定（秒）",
-                fmt_opt(s.credential_auto_lock_after_seconds),
+                fmt_opt(security.credential_auto_lock_after_seconds),
                 false,
             ),
             Field::new(
                 "工作区空闲锁定（秒）",
-                fmt_opt(s.terminal_auto_lock_after_seconds),
+                fmt_opt(security.terminal_auto_lock_after_seconds),
                 false,
             ),
             Field::new("配置根目录", active_root.clone(), false),
@@ -210,9 +209,9 @@ impl SettingsEditor {
             prev_direction: 0.0,
             pages: Default::default(),
             theme: a.theme,
-            switch_effect,
+            switch_effect: app.switch_effect,
             switch_preview: 0,
-            font_preset: crate::theme::current_font_preset(),
+            font_preset: app.font_preset,
             fields,
             active_field: None,
             feedback: None,
@@ -464,13 +463,13 @@ mod tests {
     #[test]
     fn step_font_clamps_to_panel_limits_and_parses_typography() {
         let mut ed = SettingsEditor::new(
-            Preferences::default(),
+            AppPreferences::default(),
+            SecuritySettings::default(),
             true,
             true,
             "/tmp/qterm".into(),
             Some("/tmp/qterm".into()),
             SettingsTab::Typography,
-            SwitchEffect::Slide,
         );
         assert_eq!(ed.step_font(0, 1), Some(14));
         assert_eq!(ed.step_font(0, 100), Some(32));
@@ -485,13 +484,13 @@ mod tests {
     #[test]
     fn only_the_visible_size_field_receives_keyboard_input() {
         let mut ed = SettingsEditor::new(
-            Preferences::default(),
+            AppPreferences::default(),
+            SecuritySettings::default(),
             true,
             true,
             "/tmp/qterm".into(),
             None,
             SettingsTab::Appearance,
-            SwitchEffect::Slide,
         );
         ed.cycle_field(false);
         assert!(ed.active_field.is_none());
@@ -511,13 +510,13 @@ mod tests {
     #[test]
     fn theme_and_typography_saves_preserve_the_other_pages_draft() {
         let mut ed = SettingsEditor::new(
-            Preferences::default(),
+            AppPreferences::default(),
+            SecuritySettings::default(),
             false,
             false,
             "/data".into(),
             None,
             SettingsTab::Typography,
-            SwitchEffect::Slide,
         );
         ed.set_field_value(1, "21");
         ed.sync_saved(Setting::Appearance(AppTheme::Light, SwitchEffect::Slide));
@@ -535,13 +534,13 @@ mod tests {
     #[test]
     fn tab_navigation_and_security_validation_respect_bounds() {
         let mut ed = SettingsEditor::new(
-            Preferences::default(),
+            AppPreferences::default(),
+            SecuritySettings::default(),
             false,
             false,
             "/data".into(),
             None,
             SettingsTab::Appearance,
-            SwitchEffect::Slide,
         );
         assert!(ed.tabs().contains(&SettingsTab::General));
         assert!(!ed.can_edit_root());

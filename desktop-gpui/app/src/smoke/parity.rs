@@ -263,7 +263,7 @@ pub(super) async fn file_filter(
         (AppTheme::Cyberpunk, "device"),
     ] {
         view.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             cx.notify();
         })?;
         click(cx)?;
@@ -366,7 +366,7 @@ pub(super) async fn file_selection(
         (AppTheme::Cyberpunk, true),
     ] {
         view.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             v.display.manual = contrast;
             v.display.sync(cx);
             cx.notify();

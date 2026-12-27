@@ -124,7 +124,7 @@ pub(super) async fn exercise(
     let preview_height = |lines: f32| px(space::MD * 2. + Type::BODY_SM.line * lines);
     let theme = |theme, cx: &mut AsyncApp| {
         view.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             cx.notify();
         })
     };

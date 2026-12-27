@@ -169,7 +169,7 @@ impl Workbench {
                 cx,
                 move |v, path, cx| v.browse(&block, path, cx),
             ));
-        let size = self.env.settings.appearance.file_browser_font_size.pixels() as f32;
+        let size = self.app_settings.appearance.file_browser_font_size.pixels() as f32;
         let filtering = files.filter_input().is_some();
         let filter_hint = if filtering {
             "关闭筛选"

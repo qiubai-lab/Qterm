@@ -166,7 +166,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
                         "GPUI keyboard and shell ready {}x{}",
                         f.size.columns, f.size.rows
                     );
-                    v.env.settings.appearance.theme =
+                    v.app_settings.appearance.theme =
                         match std::env::var("QTERM_SMOKE_THEME").as_deref() {
                             Ok("dark") => AppTheme::Dark,
                             Ok("light") => AppTheme::Light,

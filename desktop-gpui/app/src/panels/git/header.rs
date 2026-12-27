@@ -269,7 +269,7 @@ impl Workbench {
             return section;
         }
 
-        let font_px = self.env.settings.appearance.git_font_size.pixels() as f32;
+        let font_px = self.app_settings.appearance.git_font_size.pixels() as f32;
         let row_h = (font_px * 2.5 + 2.5).max(34.0);
         let branch_label = if s.head.detached {
             "detached HEAD".to_owned()

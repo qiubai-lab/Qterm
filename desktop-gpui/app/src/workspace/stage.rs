@@ -76,19 +76,11 @@ enum Playback {
 
 #[derive(Default)]
 pub struct StageMotion {
-    pub(crate) effect: SwitchEffect,
     active: Option<StageKey>,
     transition: Option<StageTransition>,
 }
 
 impl StageMotion {
-    pub fn load(root: &std::path::Path) -> Self {
-        Self {
-            effect: SwitchEffect::load(root),
-            ..Self::default()
-        }
-    }
-
     pub fn cancel(&mut self) {
         self.transition = None;
     }
@@ -116,7 +108,7 @@ impl StageMotion {
         if changed {
             let prev = workbench.stage_motion.active.clone().unwrap();
             let outgoing = capture_outgoing(workbench, &prev);
-            let playback = match workbench.stage_motion.effect {
+            let playback = match workbench.app_settings.switch_effect {
                 SwitchEffect::Slide => {
                     let direction = if prev.index <= key.index { 1. } else { -1. };
                     let velocity = match workbench
@@ -233,10 +225,12 @@ fn capture_outgoing(workbench: &Workbench, prev: &StageKey) -> Option<OutgoingSt
         return None;
     }
     let workspace = env.doc.workspaces.iter().find(|w| w.id == prev.workspace)?;
-    let theme = workbench
-        .display
-        .apply(env.settings.appearance.theme.into());
-    let font_size = env.settings.appearance.terminal_font_size.pixels();
+    let theme = workbench.theme();
+    let font_size = workbench
+        .app_settings
+        .appearance
+        .terminal_font_size
+        .pixels();
     let node = snapshot_node(&workspace.layout, &workspace.active_block_id, env, theme);
     Some(OutgoingStage {
         node,
@@ -311,7 +305,7 @@ impl Cascade {
         self,
         body: AnyElement,
         node: &LayoutNode,
-        env: &Environment,
+        workbench: &Workbench,
         t: Theme,
     ) -> AnyElement {
         let mut depth = self.incoming();
@@ -329,12 +323,17 @@ impl Cascade {
             .overflow_hidden()
             .child(div().size_full().opacity(live).child(body));
         if depth.opacity > 0.01 {
+            let env = &workbench.env;
             let current = model::current(&env.doc);
             let snapshot = snapshot_node(node, &current.active_block_id, env, t);
             let content = render_block(
                 &snapshot,
                 t,
-                env.settings.appearance.terminal_font_size.pixels(),
+                workbench
+                    .app_settings
+                    .appearance
+                    .terminal_font_size
+                    .pixels(),
                 depth.scale,
                 1.,
             );
@@ -550,7 +549,6 @@ mod tests {
     #[test]
     fn stage_motion_cancel_drops_active_transition() {
         let mut motion = StageMotion {
-            effect: super::SwitchEffect::Float,
             active: Some(StageKey {
                 env: Uuid::new_v4(),
                 workspace: "ws-1".into(),

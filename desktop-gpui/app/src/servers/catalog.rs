@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
 struct Catalog {
-    settings: crate::settings::Preferences,
+    settings: crate::settings::EnvironmentPreferences,
     document: WorkspaceDocument,
     revision: u64,
     profiles: Vec<ConnectionProfile>,
@@ -35,7 +35,7 @@ async fn load(client: &Arc<Client>) -> Result<Catalog, Error> {
     document.validate().map_err(|_| Error::Protocol)?;
     let (profiles, sessions, raw) =
         tokio::try_join!(profiles(client), client.sessions(), client.get("/settings"))?;
-    let settings = crate::settings::Preferences::parse(&raw)?;
+    let settings = crate::settings::EnvironmentPreferences::parse(&raw)?;
     if scope.is_cancelled() {
         return Err(Error::Cancelled);
     }

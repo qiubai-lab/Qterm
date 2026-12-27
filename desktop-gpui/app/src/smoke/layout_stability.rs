@@ -104,7 +104,7 @@ pub(super) async fn exercise(
     // 4. Switch across all three themes.
     for theme in [AppTheme::Light, AppTheme::Cyberpunk, AppTheme::Dark] {
         let _ = this.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             cx.notify();
         });
         check_bounds!(format!("theme-{theme:?}"));
@@ -138,7 +138,7 @@ pub(super) async fn exercise(
             .chain(FONT_ROWS.iter().enumerate().map(|(i, spec)| (i, spec.max)))
         {
             this.update(cx, |v, cx| -> Result<()> {
-                v.env.settings.appearance.theme = theme;
+                v.app_settings.appearance.theme = theme;
                 let ed = v
                     .dialogs
                     .last_mut()

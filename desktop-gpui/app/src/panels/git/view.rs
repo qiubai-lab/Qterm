@@ -291,7 +291,7 @@ impl Workbench {
             .min_h_0()
             .flex_1()
             .text_size(px(
-                self.env.settings.appearance.git_font_size.pixels() as f32
+                self.app_settings.appearance.git_font_size.pixels() as f32
             ))
             .child(self.git_repository_section(
                 id,
@@ -720,7 +720,7 @@ impl Workbench {
         let t = self.theme();
         let g = &self.env.tools[id].git;
         let s = g.snapshot.as_ref().unwrap();
-        let font_px = self.env.settings.appearance.git_font_size.pixels() as f32;
+        let font_px = self.app_settings.appearance.git_font_size.pixels() as f32;
         let row_h = (font_px + 17.).max(28.);
         let Some(&entry) = g.changes.rows.get(i) else {
             return div().h(px(row_h)).into_any_element();
@@ -1122,7 +1122,7 @@ impl Workbench {
         let t = self.theme();
         let g = &self.env.tools[id].git;
         let s = g.snapshot.as_ref().unwrap();
-        let font_px = self.env.settings.appearance.git_font_size.pixels() as f32;
+        let font_px = self.app_settings.appearance.git_font_size.pixels() as f32;
         let commit_h = (font_px * 2.5 + 18.).max(46.);
         let file_h = (font_px + 13.).max(24.);
         let Some(entry) = entry else {

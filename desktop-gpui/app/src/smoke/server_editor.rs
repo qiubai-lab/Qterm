@@ -50,7 +50,7 @@ pub(super) async fn exercise(
         let mut baseline = None;
         for (selected, validate) in [(None, false), (None, true), (Some(0), false)] {
             view.update(cx, |v, cx| -> Result<()> {
-                v.env.settings.appearance.theme = theme;
+                v.app_settings.appearance.theme = theme;
                 if validate {
                     v.submit_server_manager(false, cx);
                     ensure!(
@@ -212,7 +212,7 @@ pub(super) async fn exercise(
     ] {
         let entry = Entry::new("开发服务器", address).map_err(anyhow::Error::msg)?;
         view.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             let form = ServerManager::open(vec![entry], false, None);
             v.show(Dialog::new("服务器管理").server_manager(form), cx);
             v.submit_server_manager(true, cx);

@@ -49,7 +49,7 @@ pub(super) async fn exercise(
     manager.public_key = Some(("demo".into(), short.clone()));
     let detail = manager.detail_scroll.clone();
     view.update(cx, |v, cx| {
-        v.env.settings.appearance.theme = AppTheme::Cyberpunk;
+        v.app_settings.appearance.theme = AppTheme::Cyberpunk;
         v.show(Dialog::new("凭证管理").credential_manager(manager), cx);
     })?;
     handle.update(cx, |_, window, _| window.resize(size(px(930.), px(740.))))?;
@@ -133,7 +133,7 @@ pub(super) async fn exercise(
     ensure!(feedback(cx)? == Some(("已复制选中内容".to_owned(), false)));
     for theme in [AppTheme::Cyberpunk, AppTheme::Light, AppTheme::Dark] {
         view.update(cx, |v, cx| {
-            v.env.settings.appearance.theme = theme;
+            v.app_settings.appearance.theme = theme;
             cx.notify();
         })?;
         eprintln!("Public output {theme:?}");

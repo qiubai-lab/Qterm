@@ -112,7 +112,7 @@ impl Workbench {
         if empty {
             value = field.label.clone();
         }
-        let font_px = (self.env.settings.appearance.git_font_size.pixels() as f32 - 1.0).max(10.0);
+        let font_px = (self.app_settings.appearance.git_font_size.pixels() as f32 - 1.0).max(10.0);
         let line_h = (font_px * 1.45).ceil().max(16.0);
         let entity = cx.weak_entity();
         let hit = Rc::new(RefCell::new(None));

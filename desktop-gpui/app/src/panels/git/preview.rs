@@ -887,7 +887,7 @@ impl Workbench {
                     .border_color(rgb(t.subtle)),
             );
 
-        let font_px = self.env.settings.appearance.git_font_size.pixels() as f32;
+        let font_px = self.app_settings.appearance.git_font_size.pixels() as f32;
         let row_h = (font_px + 9.).max(20.);
         let diff_body: AnyElement = if preview.loading {
             div()

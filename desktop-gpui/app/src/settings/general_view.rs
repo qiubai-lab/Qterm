@@ -238,12 +238,20 @@ impl Workbench {
         let subpaths = [
             (
                 "核心数据",
-                "连接、网络规则与加密凭证",
+                if ed.local {
+                    "连接、网络规则与加密凭证"
+                } else {
+                    "连接、凭证、安全与终端设置"
+                },
                 join_subpath(&display_root, "data"),
             ),
             (
                 "设备数据",
-                "系统设置、主机信任与 Workspace",
+                if ed.local {
+                    "本机设置、主机信任与工作区"
+                } else {
+                    "主机信任与工作区"
+                },
                 join_subpath(&display_root, "device"),
             ),
             (

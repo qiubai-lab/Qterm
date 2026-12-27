@@ -1,0 +1,108 @@
+use super::*;
+
+#[test]
+fn only_environment_settings_have_remote_requests() {
+    for setting in [
+        Setting::Appearance(AppTheme::Light, SwitchEffect::Float),
+        Setting::Typography(Default::default(), FontPreset::Studio),
+        Setting::Updates(Default::default()),
+    ] {
+        assert!(setting.request().is_none());
+    }
+    let security = SecuritySettings::new(Some(900), None).unwrap();
+    let terminal = TerminalSettings {
+        remote_shell_integration_enabled: false,
+        history_free_bash_enabled: true,
+    };
+    let (path, locks) = Setting::Security(security).request().unwrap();
+    assert_eq!(path, "/settings/security");
+    let (path, shell) = Setting::Terminal(terminal).request().unwrap();
+    assert_eq!(path, "/settings/terminal");
+    let mut doc = json!({"security":locks,"terminal":shell});
+    let expected = EnvironmentPreferences { security, terminal };
+    assert_eq!(EnvironmentPreferences::parse(&doc).unwrap(), expected);
+    // Older servers may return an unrelated or invalid appearance in every response.
+    doc["appearance"] = json!({"theme":"legacy","fileBrowserFontSize":23});
+    assert_eq!(EnvironmentPreferences::parse(&doc).unwrap(), expected);
+    doc["security"]["terminalAutoLockAfterSeconds"] = json!(59);
+    assert!(EnvironmentPreferences::parse(&doc).is_err());
+    doc["security"]["terminalAutoLockAfterSeconds"] = Value::Null;
+    doc["terminal"]["historyFreeBashEnabled"] = json!("false");
+    assert!(EnvironmentPreferences::parse(&doc).is_err());
+}
+
+#[tokio::test]
+async fn shared_appearance_survives_page_saves_restart_and_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("desktop");
+    let open = |path| Desktop::open(path, tokio::runtime::Handle::current()).unwrap();
+    let host = open(root.clone());
+    let mut app = AppPreferences::default();
+    let sizes = AppearanceSettings {
+        terminal_font_size: 22.try_into().unwrap(),
+        file_browser_font_size: 15.try_into().unwrap(),
+        git_font_size: 17.try_into().unwrap(),
+        ..Default::default()
+    };
+    // The font draft was created before the theme save finished.
+    Setting::Appearance(AppTheme::Light, SwitchEffect::Float)
+        .save_local(&host, &mut app)
+        .unwrap();
+    Setting::Typography(sizes, FontPreset::Studio)
+        .save_local(&host, &mut app)
+        .unwrap();
+    assert_eq!(app.appearance.theme, AppTheme::Light);
+    Setting::Appearance(AppTheme::Dark, SwitchEffect::Float)
+        .save_local(&host, &mut app)
+        .unwrap();
+    assert_eq!(
+        app.appearance,
+        AppearanceSettings {
+            theme: AppTheme::Dark,
+            ..sizes
+        }
+    );
+    assert_eq!(app.font_preset, FontPreset::Studio);
+    assert_eq!(app.switch_effect, SwitchEffect::Float);
+    assert!(host.security.load().unwrap().is_none());
+    assert!(host.terminal.load().unwrap().is_none());
+    let backup = host.backup(dir.path()).unwrap();
+    drop(host);
+    for path in [root, backup] {
+        let host = open(path);
+        let mut warning = None;
+        let loaded = AppPreferences::load(&host, &mut warning);
+        assert!(warning.is_none());
+        assert_eq!(loaded, app);
+        for local in [true, false] {
+            let security =
+                SecuritySettings::new(if local { None } else { Some(900) }, None).unwrap();
+            let editor = SettingsEditor::new(
+                loaded,
+                security,
+                local,
+                false,
+                String::new(),
+                None,
+                SettingsTab::Typography,
+            );
+            assert_eq!(
+                editor.parse_typography(editor.theme).unwrap(),
+                app.appearance
+            );
+            assert_eq!(editor.font_preset, app.font_preset);
+            assert_eq!(editor.parse_security().unwrap(), security);
+        }
+    }
+}
+
+#[tokio::test]
+async fn failed_font_preset_write_does_not_activate_it() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Desktop::open(root.path().to_owned(), tokio::runtime::Handle::current()).unwrap();
+    std::fs::create_dir(host.root.join("device/font-preset-gpui.json")).unwrap();
+    let mut app = AppPreferences::default();
+    let setting = Setting::Typography(app.appearance, FontPreset::Classic);
+    assert!(setting.save_local(&host, &mut app).is_err());
+    assert_eq!(app, AppPreferences::default());
+}
