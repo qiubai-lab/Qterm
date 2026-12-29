@@ -5,4 +5,4 @@ members = ["qterm-core", "qterm-protocol", "qterm-server", "qterm-terminal", "qt
 [workspace.package]
 edition = "2024"
 license = "GPL-3.0-only"
-version = "1.0.3"
+version = "1.0.4"

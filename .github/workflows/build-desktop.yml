@@ -57,9 +57,7 @@ jobs:
             exit 1
           fi
       - name: Test release validation
-        run: |
-          python3 scripts/test-gpui-release.py
-          python3 scripts/test-gpui-audit.py
+        run: python3 scripts/test-gpui-release.py
       - uses: Swatinem/rust-cache@v2
         with:
           cache-targets: false
@@ -67,7 +65,7 @@ jobs:
         run: |
           cargo install cargo-audit --version 0.22.2 --locked
           cargo audit --file crates/Cargo.lock
-          python3 scripts/gpui_audit.py
+          cargo audit --file desktop-gpui/Cargo.lock
 
   build:
     name: GPUI (${{ matrix.platform }})

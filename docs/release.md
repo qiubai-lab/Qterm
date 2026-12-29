@@ -26,9 +26,9 @@ gh run watch RUN_ID --exit-status
 - 勾选 `full_checks` 会加跑完整 Rust 检查、API 和远程会话测试，以及 Windows 旧配置迁移。命令行可加 `-f full_checks=true`。在有图形会话的机器上开启 `desktop_smoke` 会执行完整检查并验证真实窗口，Windows 还会检查剪贴板、保存对话框和可用时的 Microsoft Edit。
 - 服务端手动运行会构建并验收镜像，默认不推送。在非 `main` 分支上，即使勾选 `publish_image`，也会跳过 GHCR 登录与推送。
 
-## v1.0.3 依赖审计
+## 依赖审计
 
-共享工作区照常运行完整的 `cargo audit`。桌面工作区由 [gpui_audit.py](../scripts/gpui_audit.py) 检查完整审计报告。只有桌面与服务端均为 1.0.3，唯一漏洞为 crates.io 的 `zbus 5.19.0` 触发的 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)，并且受影响依赖出现在 Linux 桌面而未进入 Windows x64、macOS ARM64/x64 和服务端任何目标的依赖图时，才允许带警告继续。Linux 桌面源码构建仍有 D-Bus 连接中断的风险。更新依赖后应移除此例外。
+两个工作区分别运行 `cargo audit --file crates/Cargo.lock` 和 `cargo audit --file desktop-gpui/Cargo.lock`。从 v1.0.4 开始，Linux 桌面依赖已更新到 `zbus 5.19.1`，不再保留旧版的审计例外。
 
 ## 自动触发范围
 
