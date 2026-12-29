@@ -447,7 +447,7 @@ impl Render for Workbench {
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
                     Self::track_pointer(&view, window);
-                    let caret = view.read(cx).tab_ui.caret().or(view.read(cx).caret);
+                    let caret = view.read(cx).input_caret(None);
                     window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
                     if refresh_input
                         || (caret.is_some()

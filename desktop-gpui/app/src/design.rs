@@ -73,6 +73,8 @@ pub mod size {
     pub const ROW: f32 = 26.;
     pub const ROW_DETAIL: f32 = 38.;
     pub const FILE_TOOLBAR: f32 = ROW + 2. * super::space::XS;
+    /// The path icon, Go and Cancel buttons, and a short visible preedit.
+    pub const FILE_PATH_EDITOR_MIN: f32 = 6. * CONTROL_SM;
     pub const FILE_COLUMN_HEADER: f32 = 25.;
     pub const CONNECTION_GROUP: f32 = 27.;
     pub const CONNECTION_GROUP_GAP: f32 = 5.;
@@ -105,6 +107,15 @@ pub mod size {
     pub const SWITCH_WIDTH: f32 = 30.;
     pub const SWITCH_HEIGHT: f32 = 17.;
     pub const CARET_WIDTH: f32 = 1.;
+
+    pub const SCROLLBAR_EDGE: f32 = 12.;
+    pub const SCROLLBAR_SLIM: f32 = 3.5;
+    pub const SCROLLBAR_EXPANDED: f32 = 8.;
+    pub const SCROLLBAR_MIN_THUMB: f32 = 24.;
+
+    pub fn git_commit_height(font_px: f32) -> f32 {
+        (font_px * 2.5 + 18.).max(46.)
+    }
 }
 
 /// Motion durations in milliseconds. Animate opacity, color or transform only.
@@ -114,6 +125,8 @@ pub mod motion {
     pub const TOOLTIP: u64 = 120;
     pub const TOOLTIP_EXIT: u64 = 80;
     pub const FAST: u64 = 130;
+    pub const SCROLLBAR_EXPAND: u64 = 150;
+    pub const SCROLLBAR_HOLD: u64 = 900;
     pub const POPOVER: u64 = 150;
     pub const POPOVER_EXIT: u64 = 110;
     pub const BANNER: u64 = 180;

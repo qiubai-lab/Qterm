@@ -5,7 +5,7 @@ use crate::{
     workspace::model::Action,
 };
 use gpui::{prelude::*, *};
-use std::{rc::Rc, time::Duration};
+use std::rc::Rc;
 
 impl Workbench {
     pub fn editor_view(&self, id: &str, doc: &Editor, cx: &mut Context<Self>) -> AnyElement {
@@ -167,10 +167,8 @@ impl Workbench {
             })
             .child({
                 let scroll_block = id.to_owned();
-                let reduced = cx.reduce_motion();
                 let editor_reveal = self.env.tools[id].files.editor_scroll_reveal;
-                let editor_scroll = doc.scroll.clone();
-                let is_code = doc.markdown.is_none();
+                let editor_scroll = doc.markdown.as_ref().map_or(&doc.scroll, |md| &md.scroll);
                 div()
                     .relative()
                     .flex()
@@ -201,15 +199,12 @@ impl Workbench {
                         ),
                         None => code_list.into_any_element(),
                     })
-                    .when(is_code, |d| {
-                        d.child(crate::ui::overlay_scrollbar(
-                            format!("editor-{id}"),
-                            crate::ui::ScrollMetrics::List(editor_scroll),
-                            editor_reveal,
-                            t,
-                            reduced,
-                        ))
-                    })
+                    .child(crate::ui::overlay_scrollbar(
+                        format!("editor-{}-{}", doc.id, doc.markdown.is_some()),
+                        crate::ui::ScrollMetrics::List(editor_scroll.clone()),
+                        editor_reveal,
+                        t,
+                    ))
             })
             .when(doc.markdown.is_none(), |d| {
                 d.child(
@@ -250,16 +245,13 @@ impl Workbench {
         let t = self.theme();
         let current = b.row() == index;
         let focused = e.editing
-            && !self.tab_ui.editing()
-            && self.popover.is_none()
             && self.env.tools[id].files.input.is_none()
             && current
-            && self.env.active() == id
-            && self.active
-            && self.dialogs.is_empty();
-        let font_px = f32::from(self.app_settings.appearance.file_browser_font_size.pixels()) + 2.;
+            && self.panel_input_focused(id);
+        let browser_font = self.app_settings.appearance.file_browser_font_size.pixels();
+        let font_px = f32::from(browser_font) + crate::design::space::XXS;
         let font_size = px(font_px);
-        let row_height = font_size + px(8.);
+        let row_height = Editor::line_height(browser_font);
         let gutter_w = editor_gutter_width(b.lines.len(), font_px);
         let line = b.line(index);
         // Bound shaping work for a minified document on a single line.
@@ -296,41 +288,28 @@ impl Workbench {
         let layout = styled.layout().clone();
         let caret_index = cursor + marked;
         let caret_layout = layout.clone();
-        let reduced_motion = cx.reduce_motion();
         let caret_overlay = focused.then(|| {
             let weak = cx.weak_entity();
             let caret_color = t.file_active_marker;
-            let blink_id = SharedString::from(format!(
-                "editor-caret-{id}-{index}-{}-{}",
-                e.buffer.cursor, e.buffer.version
-            ));
-            div()
-                .absolute()
-                .inset_0()
-                .child(
-                    canvas(
-                        move |bounds, _, cx| {
-                            let pos = caret_layout
-                                .position_for_index(caret_index)
-                                .unwrap_or(bounds.origin);
-                            let rect = Bounds::new(pos, size(px(2.), row_height));
-                            let _ = weak.update(cx, |v, _| v.caret = Some(rect));
-                            rect
-                        },
-                        move |_, caret, w, _| {
+            let visible = self.cursor_blink_visible(cx);
+            div().absolute().inset_0().child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let pos = caret_layout
+                            .position_for_index(caret_index)
+                            .unwrap_or(bounds.origin);
+                        let rect = Bounds::new(pos, size(px(2.), row_height));
+                        let _ = weak.update(cx, |v, _| v.caret = Some(rect));
+                        rect
+                    },
+                    move |_, caret, w, _| {
+                        if visible {
                             w.paint_quad(fill(caret, rgb(caret_color)));
-                        },
-                    )
-                    .size_full(),
-                )
-                .with_animation(
-                    blink_id,
-                    Animation::new(Duration::from_millis(1060)).repeat(),
-                    move |el, delta| {
-                        let visible = reduced_motion || delta < 0.54;
-                        el.opacity(if visible { 1.0 } else { 0.0 })
+                        }
                     },
                 )
+                .size_full(),
+            )
         });
         let position = Rc::new(move |pt: Point<Pixels>| {
             let offset = layout.index_for_position(pt).unwrap_or_else(|at| at);

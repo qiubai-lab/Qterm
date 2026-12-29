@@ -28,7 +28,7 @@ struct PreviewTip {
 }
 
 impl Render for PreviewTip {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         // Leave room for the anchor and show whole lines at either end.
         let line = px(Type::CAPTION.line);
         let lines = (window.viewport_size().height * 0.4 / line).floor().max(1.);
@@ -51,7 +51,6 @@ impl Render for PreviewTip {
                     ..Default::default()
                 },
                 self.theme,
-                cx.reduce_motion(),
             ))
     }
 }

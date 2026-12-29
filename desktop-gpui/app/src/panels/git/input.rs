@@ -22,7 +22,7 @@ impl Workbench {
         let Some(state) = self.env.tools.get_mut(&id) else {
             return false;
         };
-        if !state.git.commit_focused {
+        if !state.git.editing_text() {
             return false;
         }
         state.git.commit_message.insert(text);
@@ -35,7 +35,7 @@ impl Workbench {
         let Some(state) = self.env.tools.get_mut(&id) else {
             return false;
         };
-        if !state.git.commit_focused {
+        if !state.git.editing_text() {
             return false;
         }
         let m = e.keystroke.modifiers;
@@ -93,12 +93,7 @@ impl Workbench {
         let t = self.theme();
         let state = &self.env.tools[id].git;
         let field = &state.commit_message;
-        let active = state.commit_focused
-            && self.env.active() == id
-            && !self.tab_ui.editing()
-            && self.dialogs.is_empty()
-            && self.popover.is_none()
-            && self.active;
+        let active = state.editing_text() && self.panel_input_focused(id);
         let font_px = (self.app_settings.appearance.git_font_size.pixels() as f32 - 1.0).max(10.0);
         let line_h = (font_px * 1.45).ceil().max(16.0);
         let mut line = self.field_line(field, active);
@@ -139,7 +134,7 @@ impl Workbench {
                         |v| {
                             let id = v.env.active().to_owned();
                             let git = &mut v.env.tools.get_mut(&id)?.git;
-                            git.commit_focused.then_some(&mut git.commit_message)
+                            git.editing_text().then_some(&mut git.commit_message)
                         },
                         cx,
                     );

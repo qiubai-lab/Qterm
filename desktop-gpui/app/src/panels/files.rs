@@ -100,11 +100,7 @@ impl Files {
         self.transfer_stats.total.hash(&mut h);
         (self.transfer_stats.speed_bps as u64).hash(&mut h);
         self.scroll_reveal.visible.hash(&mut h);
-        self.scroll_reveal.fading.hash(&mut h);
-        self.scroll_reveal.fade_seq.hash(&mut h);
         self.editor_scroll_reveal.visible.hash(&mut h);
-        self.editor_scroll_reveal.fading.hash(&mut h);
-        self.editor_scroll_reveal.fade_seq.hash(&mut h);
         self.image.is_some().hash(&mut h);
         self.draft.loaded.hash(&mut h);
         self.draft.error.hash(&mut h);

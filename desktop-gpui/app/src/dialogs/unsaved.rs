@@ -195,7 +195,6 @@ impl Workbench {
 
 impl SaveFailure {
     fn details(&self, t: crate::theme::Theme, cx: &mut Context<Workbench>) -> Div {
-        let reduced = cx.reduce_motion();
         let line = |id, value: &ReadOnlyText, text: Stateful<Div>| {
             div()
                 .relative()
@@ -208,7 +207,6 @@ impl SaveFailure {
                         ..Default::default()
                     },
                     t,
-                    reduced,
                 ))
         };
         let reason = self

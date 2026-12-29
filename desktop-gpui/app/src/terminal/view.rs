@@ -169,12 +169,26 @@ impl Workbench {
             if f.history == 0 {
                 return None;
             }
-            let rows = f.size.rows as f32;
-            let history = f.history as f32;
-            Some(crate::ui::ScrollMetrics::Fractional {
-                ratio: rows / (history + rows),
-                progress: 1.0 - (f.offset as f32 / history),
-                active: f.offset > 0,
+            let generation = self.env.panes.get(id)?.generation()?;
+            let block = id.to_owned();
+            let workbench = cx.weak_entity();
+            Some(crate::ui::ScrollMetrics::Terminal {
+                rows: f.size.rows,
+                history: f.history,
+                offset: f.offset,
+                seek: std::rc::Rc::new(move |offset, cx| {
+                    let _ = workbench.update(cx, |v, _| {
+                        if !v.env.locked
+                            && v.dialogs.is_empty()
+                            && let Some(pane) = v.env.panes.get_mut(&block)
+                            && let Some(session) = &pane.session
+                            && session.generation == generation
+                        {
+                            pane.scroll = 0.;
+                            session.edit(qterm_runtime::Edit::ScrollTo(offset));
+                        }
+                    });
+                }),
             })
         });
         let measuring = self.smoke && active;
@@ -252,7 +266,6 @@ impl Workbench {
                     metrics,
                     scroll_reveal,
                     t,
-                    reduced,
                 ))
             })
             .on_scroll(cx.listener(move |v, e, _, cx| v.wheel(&block, e, cx)));

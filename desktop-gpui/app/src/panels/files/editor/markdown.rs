@@ -214,7 +214,8 @@ impl Document {
         let (blocks, text) = parse(source)?;
         Some(Self {
             text: Buffer::new(text),
-            scroll: ListState::new(blocks.len(), ListAlignment::Top, px(160.)),
+            scroll: ListState::new(blocks.len(), ListAlignment::Top, px(160.))
+                .with_uniform_item_height(px(crate::design::size::ROW)),
             blocks: Rc::new(blocks),
         })
     }

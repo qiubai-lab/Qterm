@@ -23,6 +23,7 @@ use uuid::Uuid;
 enum SurfaceKind {
     Files(String),
     Git,
+    GitChanges,
 }
 
 /// Cached child Entity isolating Files and Git panel rendering from high-frequency
@@ -43,7 +44,8 @@ impl Render for PanelSurface {
         let kind = self.kind.clone();
         let content = workbench.update(cx, |v, cx| match &kind {
             SurfaceKind::Files(path) => v.file_view(&block_id, path, cx),
-            SurfaceKind::Git => v.git_view(&block_id, cx),
+            SurfaceKind::Git => v.git_view(&block_id, None, cx),
+            SurfaceKind::GitChanges => v.git_changes_list(&block_id, cx),
         });
         div()
             .id(SharedString::from(format!(
@@ -330,6 +332,15 @@ impl Workbench {
         Phase::Ready
     }
 
+    pub(crate) fn panel_input_focused(&self, id: &str) -> bool {
+        self.active
+            && !self.env.locked
+            && self.env.active() == id
+            && !self.tab_ui.editing()
+            && self.dialogs.is_empty()
+            && self.popover.is_none()
+    }
+
     pub fn auxiliary_panel(&mut self, node: &LayoutNode, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let id = model::key(node);
@@ -611,9 +622,19 @@ impl Workbench {
                     .into_any_element();
             }
         }
+        // A cached subtree can skip both the text update and caret measurement
+        // on a Workbench frame. Keep the active input in this render pass, even
+        // when a dialog temporarily hides its caret. The Git list stays cached.
         let content_elem = match node {
+            LayoutNode::Files { path, .. } if active && state.files.editing_text() => {
+                self.file_view(id, path, cx)
+            }
             LayoutNode::Files { path, .. } => {
                 self.cached_panel_surface(id, SurfaceKind::Files(path.clone()), active, cx)
+            }
+            LayoutNode::Git { .. } if active && state.git.editing_text() => {
+                let list = self.cached_panel_surface(id, SurfaceKind::GitChanges, active, cx);
+                self.git_view(id, Some(list), cx)
             }
             LayoutNode::Git { .. } => self.cached_panel_surface(id, SurfaceKind::Git, active, cx),
             LayoutNode::Network { profile_id, .. } => self.network_view(id, profile_id, cx),
@@ -650,18 +671,18 @@ impl Workbench {
                     path.hash(&mut h);
                     state.files.render_signature().hash(&mut h);
                 }
-                SurfaceKind::Git => {
+                SurfaceKind::Git | SurfaceKind::GitChanges => {
                     self.app_settings
                         .appearance
                         .git_font_size
                         .pixels()
                         .hash(&mut h);
-                    state.git.render_signature().hash(&mut h);
+                    state
+                        .git
+                        .render_signature(kind == SurfaceKind::GitChanges)
+                        .hash(&mut h);
                 }
             }
-        }
-        if active {
-            self.marked.to_string().hash(&mut h);
         }
         let sig = h.finish();
 
@@ -670,10 +691,11 @@ impl Workbench {
         let surface = match &state.surface {
             Some(existing) if existing.read(cx).kind == kind => {
                 if existing.read(cx).last_sig != sig {
-                    existing.update(cx, |s, cx| {
-                        s.last_sig = sig;
-                        cx.notify();
-                    });
+                    existing.update(cx, |s, _| s.last_sig = sig);
+                    // Notify after parent render so even the last wheel timeout
+                    // or an async file load schedules a fresh panel frame.
+                    let panel = existing.entity_id();
+                    cx.defer(move |cx| cx.notify(panel));
                 }
                 existing.clone()
             }

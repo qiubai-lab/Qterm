@@ -7,7 +7,7 @@ use crate::{
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
-use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Default)]
@@ -172,7 +172,6 @@ impl Workbench {
             height: Type::BODY_SM.line,
             caret_color: self.theme().accent,
             show_caret: active,
-            blink: None,
         }
     }
 }
@@ -186,7 +185,6 @@ pub(crate) struct FieldLine<'a> {
     pub height: f32,
     pub caret_color: u32,
     pub show_caret: bool,
-    pub blink: Option<SharedString>,
 }
 
 // Keep the previous viewport until the caret actually crosses an edge.
@@ -483,15 +481,7 @@ impl FieldLine<'_> {
             )
             .absolute()
             .inset_0();
-            if let Some(id) = self.blink.filter(|_| !cx.reduce_motion()) {
-                content = content.child(caret.with_animation(
-                    id,
-                    Animation::new(Duration::from_millis(1060)).repeat(),
-                    |el, delta| el.opacity(if delta < 0.54 { 1. } else { 0. }),
-                ));
-            } else {
-                content = content.child(caret);
-            }
+            content = content.child(caret);
         }
         content
     }

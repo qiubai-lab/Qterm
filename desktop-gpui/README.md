@@ -18,6 +18,10 @@
 
 在本目录执行 `QTERM_SMOKE_SCENE=parity cargo run --locked -p qterm-desktop -- --smoke` 可检查真实本机终端的关闭保护、取消后会话保留、连接搜索、标签重命名、快捷键和工具面板。该场景需要图形桌面。
 
+在图形桌面执行 `QTERM_SMOKE_SCENE=panel-ime cargo run --locked -p qterm-desktop -- --smoke` 可检查 Git 提交框、文件路径、文件名筛选、正文编辑和文内搜索。测试使用临时仓库，通过 GPUI 输入接口模拟拼音预编辑和中文上屏，核对每次输入和工作台重绘后的光标与候选窗定位。
+
+在图形桌面执行 `QTERM_SMOKE_SCENE=scrollbar cargo run --locked -p qterm-desktop -- --smoke` 可检查终端回滚、文件列表和编辑器的滚动条。测试使用临时目录，覆盖边缘悬停、点击轨道、跨区域拖动和松手。
+
 在图形桌面执行 `QTERM_SMOKE_SCENE=links cargo run --locked -p qterm-desktop -- --smoke` 可检查链接悬停、跨行网址、拖选、取消和确认。测试在临时目录记录浏览器请求，不访问网址或系统剪贴板。
 
 ## 第一次使用

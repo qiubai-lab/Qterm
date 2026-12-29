@@ -170,6 +170,12 @@ impl Workbench {
                 move |v, path, cx| v.browse(&block, path, cx),
             ));
         let size = self.app_settings.appearance.file_browser_font_size.pixels() as f32;
+        let mut path_editor = None;
+        let mut actions = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(space::XS));
         let filtering = files.filter_input().is_some();
         let filter_hint = if filtering {
             "关闭筛选"
@@ -185,7 +191,7 @@ impl Workbench {
             if name == "edit"
                 && let Some(input) = files.input.as_ref().filter(|i| i.target == Target::Path)
             {
-                bar = bar.child(self.file_input(id, input, cx));
+                path_editor = Some(self.file_input(id, input, cx));
                 continue;
             }
             if name == "edit" {
@@ -261,7 +267,7 @@ impl Workbench {
             let block = id.to_owned();
             let folder = path.to_owned();
             let active = name == "search" && (filtering || !files.filter.is_empty());
-            bar = bar.child(
+            actions = actions.child(
                 tool_with_hint(format!("{id}/{name}"), name, "", t, active, hint).on_click(
                     cx.listener(move |v, _, _, cx| {
                         v.file_command(block.clone(), folder.clone(), name, cx)
@@ -273,7 +279,7 @@ impl Workbench {
         let key = id.to_owned();
         let folder = path.to_owned();
         if upload {
-            bar = bar.child(
+            actions = actions.child(
                 tool_with_hint(
                     format!("upload-{id}"),
                     "upload",
@@ -290,7 +296,7 @@ impl Workbench {
         }
         let refresh_id = id.to_owned();
         let refresh_path = path.to_owned();
-        bar = bar.child(
+        actions = actions.child(
             tool_with_hint(
                 format!("refresh-{id}"),
                 "refresh",
@@ -303,6 +309,36 @@ impl Workbench {
                 v.file_command(refresh_id.clone(), refresh_path.clone(), "refresh", cx)
             })),
         );
+        // Keep the text origin aligned with the path preview. In a narrow
+        // split, give the editor the trailing tools' space until Enter/Escape.
+        bar = if let Some(editor) = path_editor {
+            let tools_width = (if upload { 5. } else { 4. }) * (size::CONTROL_SM + space::XS);
+            bar.child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let mut row = div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::XS))
+                            .child(editor)
+                            .when(
+                                bounds.size.width >= px(size::FILE_PATH_EDITOR_MIN + tools_width),
+                                |d| d.child(actions),
+                            )
+                            .into_any_element();
+                        row.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                        row
+                    },
+                    |_, mut row, window, cx| row.paint(window, cx),
+                )
+                .flex_1()
+                .min_w_0()
+                .h(px(size::ROW)),
+            )
+        } else {
+            bar.child(actions)
+        };
         let key = id.to_owned();
         let folder = path.to_owned();
         let view = div()
@@ -586,7 +622,6 @@ impl Workbench {
             .flex_1()
             .min_h_0();
             let scroll_block = id.to_owned();
-            let reduced = cx.reduce_motion();
             listing = listing.child(
                 div()
                     .relative()
@@ -604,10 +639,9 @@ impl Workbench {
                     .child(list)
                     .child(crate::ui::overlay_scrollbar(
                         format!("files-{id}"),
-                        crate::ui::ScrollMetrics::UniformList(files.scroll.clone()),
+                        crate::ui::ScrollMetrics::uniform_list(&files.scroll),
                         files.scroll_reveal,
                         t,
-                        reduced,
                     )),
             );
         }

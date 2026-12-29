@@ -88,7 +88,7 @@ pub struct Git {
     history_loading: Option<String>,
     observation_error: bool,
     pub(super) uninitialized_path: Option<String>,
-    pub(super) changes_scroll: gpui::UniformListScrollHandle,
+    pub(crate) changes_scroll: gpui::UniformListScrollHandle,
     pub(crate) changes_scroll_reveal: crate::ui::ScrollReveal,
     pub(super) graph_list: gpui::ListState,
     pub(crate) graph_scroll_reveal: crate::ui::ScrollReveal,
@@ -119,17 +119,17 @@ impl Default for Git {
 
 impl Git {
     pub fn editing_text(&self) -> bool {
-        self.commit_focused
+        self.commit_focused && !self.sections.changes_collapsed
     }
 
-    pub(crate) fn render_signature(&self) -> u64 {
+    pub(crate) fn commit_field(&self) -> &Field {
+        &self.commit_message
+    }
+
+    pub(super) fn render_signature(&self, changes_only: bool) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.snapshot.as_ref().map(Arc::as_ptr).hash(&mut h);
-        Arc::as_ptr(&self.graph).hash(&mut h);
-        self.sections.repository_collapsed.hash(&mut h);
-        self.sections.changes_collapsed.hash(&mut h);
-        self.sections.graph_collapsed.hash(&mut h);
         self.changes.rows.len().hash(&mut h);
         self.changes.collapsed.hash(&mut h);
         self.changes.selected.len().hash(&mut h);
@@ -139,6 +139,14 @@ impl Git {
             acc ^ sh.finish()
         });
         selected_xor.hash(&mut h);
+        self.changes_scroll_reveal.visible.hash(&mut h);
+        if changes_only {
+            return h.finish();
+        }
+        Arc::as_ptr(&self.graph).hash(&mut h);
+        self.sections.repository_collapsed.hash(&mut h);
+        self.sections.changes_collapsed.hash(&mut h);
+        self.sections.graph_collapsed.hash(&mut h);
         self.commit_focused.hash(&mut h);
         self.commit_message.value().hash(&mut h);
         self.commit_message.cursor.hash(&mut h);
@@ -148,12 +156,7 @@ impl Git {
         self.observation_error.hash(&mut h);
         self.uninitialized_path.hash(&mut h);
         self.last_diff.hash(&mut h);
-        self.changes_scroll_reveal.visible.hash(&mut h);
-        self.changes_scroll_reveal.fading.hash(&mut h);
-        self.changes_scroll_reveal.fade_seq.hash(&mut h);
         self.graph_scroll_reveal.visible.hash(&mut h);
-        self.graph_scroll_reveal.fading.hash(&mut h);
-        self.graph_scroll_reveal.fade_seq.hash(&mut h);
         h.finish()
     }
     fn update_snapshot(&mut self, next: Arc<Snapshot>) {
@@ -187,6 +190,11 @@ impl Git {
             });
         if !unchanged {
             self.changes.reset(&next.changes);
+        }
+        if self.commit_focused
+            && !Primary::derive(&next, self.commit_message.value(), false).show_message
+        {
+            self.commit_focused = false;
         }
         self.graph = Arc::new(graph::build_graph_rows(&next.commits));
         self.snapshot = Some(next);
@@ -571,6 +579,23 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_the_message_keeps_the_changes_list_cached() {
+        let mut git = Git {
+            commit_focused: true,
+            ..Default::default()
+        };
+        let list = git.render_signature(true);
+        let full = git.render_signature(false);
+        git.commit_message.insert("修复输入");
+        assert_eq!(git.render_signature(true), list);
+        assert_ne!(git.render_signature(false), full);
+        git.changes.selected.insert(0);
+        assert_ne!(git.render_signature(true), list);
+        git.sections.toggle_graph();
+        assert!(!git.editing_text());
+    }
 
     #[test]
     fn recents_are_bound_to_the_target_host() {

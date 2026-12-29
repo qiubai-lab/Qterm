@@ -525,19 +525,19 @@ impl Theme {
         }
     }
 
-    /// Sleek overlay scrollbar thumb tint for all workspace blocks.
-    pub fn scrollbar_thumb(&self, active: bool) -> Rgba {
+    /// Match terminal scrollback on every surface, including at either end.
+    pub fn scrollbar_thumb(&self) -> Rgba {
         if self.high_contrast {
-            return with_alpha(if active { self.accent } else { self.border }, 0xff);
+            return rgb(self.accent);
         }
-        match (self.kind(), active) {
-            (AppTheme::Cyberpunk, true) => rgba(0x00ddebcc),
-            (AppTheme::Cyberpunk, false) => rgba(0x88a2b899),
-            (AppTheme::Dark, true) => rgba(0x75e6cfcc),
-            (AppTheme::Dark, false) => rgba(0x94a3ad8c),
-            (AppTheme::Light, true) => rgba(0x167b69bf),
-            (AppTheme::Light, false) => rgba(0x5c6e6680),
-        }
+        with_alpha(
+            self.accent,
+            if self.kind() == AppTheme::Light {
+                0xbf
+            } else {
+                0xcc
+            },
+        )
     }
 
     /// Elevated sliding thumb for segmented controls across all three themes.
@@ -625,7 +625,12 @@ mod tests {
             assert!(!t.tooltip_shadow().is_empty());
             assert!(!t.block_active_shadow().is_empty());
             assert!(t.scrim_bg().a > 0.);
+            let thumb = t.scrollbar_thumb();
+            let accent = rgb(t.accent);
+            assert_eq!((thumb.r, thumb.g, thumb.b), (accent.r, accent.g, accent.b));
+            assert!(thumb.a > 0.);
             let hc = t.contrasting(t.contrast_palette());
+            assert_eq!(hc.scrollbar_thumb(), rgb(hc.accent));
             assert!(hc.floating_shadow().is_empty());
             assert!(hc.tooltip_shadow().is_empty());
             assert!(hc.block_active_shadow().is_empty());

@@ -349,6 +349,7 @@ impl Workbench {
                     self.pasting = None;
                     self.cancel_pointer();
                     self.marked.abandon();
+                    self.caret = None;
                 }
                 if before != self.env.active() {
                     if let Some(old) = self.env.panes.get(&before) {
@@ -522,6 +523,8 @@ impl Workbench {
     }
 
     fn start_cursor_blink(cx: &mut Context<Self>) {
+        // Keep blinking independent of the display refresh rate. In particular,
+        // an uncached file editor need not rebuild every frame to blink.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(CURSOR_BLINK_INTERVAL).await;
@@ -531,7 +534,13 @@ impl Workbench {
                         && view.dialogs.is_empty()
                         && view.popover.is_none()
                         && !cx.reduce_motion()
-                        && (view.tab_ui.editing() || view.env.pane().is_some())
+                        && (view.tab_ui.editing()
+                            || view.env.pane().is_some()
+                            || view
+                                .env
+                                .tools
+                                .get(view.env.active())
+                                .is_some_and(|t| t.files.editing_text()))
                     {
                         cx.notify();
                     }
@@ -583,36 +592,17 @@ impl Workbench {
         };
         let seq = reveal.trigger();
         cx.notify();
-        let fade_ms = if cx.reduce_motion() {
-            1
-        } else {
-            crate::design::motion::SLOW
-        };
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(std::time::Duration::from_millis(900))
-                .await;
-            let should_finish = this
-                .update(cx, |v, cx| {
-                    if let Some(r) = v.scroll_reveal_mut(env_id, &block_id, slot)
-                        && r.begin_fade(seq)
-                    {
-                        cx.notify();
-                        return true;
-                    }
-                    false
-                })
-                .unwrap_or(false);
-            if !should_finish {
-                return;
-            }
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(fade_ms))
+                .timer(std::time::Duration::from_millis(
+                    crate::design::motion::SCROLLBAR_HOLD,
+                ))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let Some(r) = v.scroll_reveal_mut(env_id, &block_id, slot)
-                    && r.finish_fade(seq)
+                    && r.seq == seq
                 {
+                    r.visible = false;
                     cx.notify();
                 }
             });

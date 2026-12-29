@@ -56,6 +56,8 @@ pub enum Alert {
 
 pub enum Edit {
     Scroll(i32),
+    /// Absolute distance from the live bottom, in scrollback lines.
+    ScrollTo(usize),
     Bottom,
     Select(Position, SelectionKind),
     Extend(Position),
@@ -450,6 +452,15 @@ impl Shared {
         let mut screen = self.screen.lock().unwrap();
         match edit {
             Edit::Scroll(lines) => screen.scroll(lines),
+            Edit::ScrollTo(offset) => {
+                // Apply the whole seek under the same lock. Consecutive pointer
+                // events can arrive before the UI has seen the previous frame.
+                let moved = screen.live();
+                if offset == 0 {
+                    return moved;
+                }
+                screen.scroll(i32::try_from(offset).unwrap_or(i32::MAX));
+            }
             Edit::Bottom => return screen.live(),
             Edit::Select(pos, kind) => screen.select(pos, kind),
             Edit::Extend(pos) => screen.extend(pos),
@@ -463,6 +474,20 @@ impl Shared {
         }
         true
     }
+}
+
+#[test]
+fn scrollbar_seeks_are_absolute_and_clamped_to_history() {
+    let (session, _driver) = Session::create(Role::Desktop, Size::new(80, 24)).unwrap();
+    let shared = &session.shared;
+    shared.live_bytes(&b"line\r\n".repeat(100), 0);
+    let history = session.try_frame().unwrap().history;
+    assert!(history > 30);
+    for (target, expected) in [(30, 30), (10, 10), (10, 10), (usize::MAX, history), (0, 0)] {
+        shared.edit(Edit::ScrollTo(target));
+        assert_eq!(session.try_frame().unwrap().offset, expected);
+    }
+    assert!(!shared.edit(Edit::ScrollTo(0)));
 }
 
 #[cfg(test)]

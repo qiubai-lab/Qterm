@@ -430,7 +430,6 @@ impl Workbench {
         }
 
         let scroll_block = id.to_owned();
-        let reduced = cx.reduce_motion();
         div()
             .flex_1()
             .min_h_0()
@@ -457,7 +456,6 @@ impl Workbench {
                         crate::ui::ScrollMetrics::Handle(ed.scroll.clone()),
                         ed.scroll_reveal,
                         t,
-                        reduced,
                     )),
             )
             .into_any_element()

@@ -20,7 +20,7 @@ pub struct Editor {
     pub buffer: Buffer,
     language: syntax::Language,
     pub(super) revision: String,
-    pub(super) scroll: ListState,
+    pub(crate) scroll: ListState,
     measured_version: Cell<u64>,
     measured_font: Cell<u8>,
     pub(super) search: String,
@@ -106,6 +106,10 @@ impl Editor {
         format!("{} / {}", self.matches.0, self.matches.1)
     }
 
+    fn line_height(font_px: u8) -> gpui::Pixels {
+        px(f32::from(font_px) + crate::design::space::XXS + crate::design::space::MD)
+    }
+
     pub(super) fn sync_scroll(&self, font_px: u8) {
         let desired = self.buffer.lines.len();
         let current = self.scroll.item_count();
@@ -119,7 +123,11 @@ impl Editor {
             self.measured_version.set(self.buffer.version);
             self.measured_font.set(font_px);
         } else if self.measured_font.get() != font_px {
-            self.scroll.remeasure();
+            // Unmeasured lines otherwise count as zero until scrolled into view.
+            let top = self.scroll.logical_scroll_top();
+            self.scroll
+                .reset_with_uniform_height(desired, Self::line_height(font_px));
+            self.scroll.scroll_to(top);
             self.measured_font.set(font_px);
         } else if self.measured_version.get() != self.buffer.version {
             if desired > 0 {

@@ -33,6 +33,12 @@ pub const SCRIM: Timing = Timing::new(motion::SCRIM, motion::DIALOG_EXIT, 0., 0.
 pub const MENU: Timing = Timing::new(motion::POPOVER, motion::POPOVER_EXIT, 4., 3.);
 pub const PICKER: Timing = Timing::new(motion::PICKER, motion::POPOVER_EXIT, 4., 3.);
 pub const DRAWER: Timing = Timing::new(motion::PICKER, motion::DRAWER_EXIT, 8., 6.);
+// Let the thumb return to its slim width before the longer fade finishes.
+pub const SCROLLBAR: Timing = Timing::new(motion::FAST, motion::SLOW, 0., 0.);
+pub const SCROLLBAR_EXPANSION: Timing = Timing {
+    enter_curve: motion::ease_in_out_cubic,
+    ..Timing::new(motion::SCROLLBAR_EXPAND, motion::FAST, 0., 0.)
+};
 pub const TIP: Timing = Timing::new(motion::TOOLTIP, motion::TOOLTIP_EXIT, 2., 2.);
 pub const TOAST: Timing = Timing::new(motion::TOAST, motion::TOAST_EXIT, 6., 4.);
 pub const BANNER: Timing = Timing::new(motion::BANNER, motion::BANNER_EXIT, 5., 4.);
@@ -278,14 +284,24 @@ impl<K: Clone + PartialEq + std::fmt::Debug> Switch<K> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BANNER, DIALOG, DRAWER, Duration, Instant, MENU, PAGE, PICKER, Presence, SCRIM, Switch,
-        TIP, TOAST, Transition,
+        BANNER, DIALOG, DRAWER, Duration, Instant, MENU, PAGE, PICKER, Presence, SCRIM, SCROLLBAR,
+        SCROLLBAR_EXPANSION, Switch, TIP, TOAST, Transition,
     };
 
     #[test]
     fn reversal_preserves_position_and_opacity_in_both_directions() {
         for timing in [
-            DIALOG, SCRIM, MENU, PICKER, DRAWER, TIP, TOAST, BANNER, PAGE,
+            DIALOG,
+            SCRIM,
+            MENU,
+            PICKER,
+            DRAWER,
+            TIP,
+            TOAST,
+            BANNER,
+            PAGE,
+            SCROLLBAR,
+            SCROLLBAR_EXPANSION,
         ] {
             let state = Transition::default();
             let start = Instant::now();

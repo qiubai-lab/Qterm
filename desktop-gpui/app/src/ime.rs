@@ -19,6 +19,29 @@ fn byte_index(text: &str, utf16: usize) -> usize {
     text.len()
 }
 
+impl Workbench {
+    /// Use the same anchor for platform queries and coordinate invalidation.
+    /// Inline fields keep their measured caret even between Workbench paints.
+    pub(crate) fn input_caret(&self, fallback: Option<Bounds<Pixels>>) -> Option<Bounds<Pixels>> {
+        let id = self.env.active();
+        if self.panel_input_focused(id)
+            && let Some(tool) = self.env.tools.get(id)
+        {
+            if tool.git.editing_text() {
+                return tool.git.commit_field().layout.caret();
+            }
+            if let Some(field) = tool.files.input_field() {
+                return field.layout.caret();
+            }
+            if tool.files.editing_text() {
+                // The virtualized editor only measures the caret on a visible line.
+                return self.caret;
+            }
+        }
+        self.tab_ui.caret().or(self.caret).or(fallback)
+    }
+}
+
 impl EntityInputHandler for Workbench {
     fn text_for_range(
         &mut self,
@@ -126,7 +149,7 @@ impl EntityInputHandler for Workbench {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        self.tab_ui.caret().or(self.caret).or(Some(bounds))
+        self.input_caret(Some(bounds))
     }
     fn character_index_for_point(
         &mut self,

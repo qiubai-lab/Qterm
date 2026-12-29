@@ -20,6 +20,7 @@ mod links;
 pub mod metrics;
 mod motion;
 mod notifications;
+mod panel_ime;
 mod parity;
 mod password;
 mod paste;
@@ -112,6 +113,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),
         "public-key" => Some(public_key::exercise(handle, &this, cx).await),
         "parity" => Some(parity::exercise(handle, &this, cx).await),
+        "panel-ime" => Some(panel_ime::exercise(handle, &this, cx).await),
         "file-filter" => Some(parity::file_filter(handle, &this, cx).await),
         "file-selection" => Some(parity::file_selection(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
@@ -120,6 +122,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         }
         "accessibility" => Some(accessibility::exercise(handle, &this, cx).await),
         "drag" => Some(drag::exercise(handle, &this, cx).await),
+        "scrollbar" => Some(drag::scrollbar(handle, &this, cx).await),
         "horizontal-drag" => Some(drag::horizontal(handle, &this, cx).await),
         "resize" => Some(resize::exercise(handle, &this, cx).await),
         "server-paste" => Some(paste::exercise(&this, cx).await),

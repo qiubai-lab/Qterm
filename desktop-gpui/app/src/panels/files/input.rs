@@ -35,6 +35,10 @@ impl Input {
 }
 
 impl Files {
+    pub(crate) fn input_field(&self) -> Option<&Field> {
+        Some(&self.input.as_ref()?.field)
+    }
+
     pub(super) fn filter_input(&self) -> Option<&Input> {
         self.input.as_ref().filter(|i| i.target == Target::Filter)
     }
@@ -168,16 +172,12 @@ impl Workbench {
     pub(super) fn file_input(&self, id: &str, input: &Input, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let field = &input.field;
-        let active = self.env.active() == id
+        let active = self.panel_input_focused(id)
             && self.env.tools[id]
                 .files
                 .input
                 .as_ref()
-                .is_some_and(|i| i.target == input.target)
-            && !self.tab_ui.editing()
-            && self.dialogs.is_empty()
-            && self.popover.is_none()
-            && self.active;
+                .is_some_and(|i| i.target == input.target);
         let target = input.target;
         let font_px = if target == Target::Path {
             self.app_settings.appearance.file_browser_font_size.pixels() as f32
@@ -189,11 +189,7 @@ impl Workbench {
         line.placeholder = &field.label;
         line.height = line_h;
         line.caret_color = t.file_active_marker;
-        line.blink = Some(SharedString::from(format!(
-            "file-input-caret-{id}-{}-{}",
-            field.cursor,
-            field.value().len()
-        )));
+        line.show_caret = active && self.cursor_blink_visible(cx);
         let block = id.to_owned();
         let button_key = id.to_owned();
         let mut bar = div()

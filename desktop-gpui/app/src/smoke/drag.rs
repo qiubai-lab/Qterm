@@ -42,6 +42,24 @@ fn pointer(position: Point<Pixels>, down: bool) -> PlatformInput {
     })
 }
 
+fn press(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseDown(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    })
+}
+
+fn release(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseUp(MouseUpEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    })
+}
+
 /// Exercise the real hitboxes, including a frame between press and release
 /// where the path preview has been replaced by its editable control.
 pub(super) async fn horizontal(
@@ -50,22 +68,6 @@ pub(super) async fn horizontal(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let send = |event, cx: &mut AsyncApp| handle.update(cx, |_, w, cx| w.dispatch_event(event, cx));
-    let press = |position| {
-        PlatformInput::MouseDown(MouseDownEvent {
-            position,
-            button: MouseButton::Left,
-            click_count: 1,
-            ..Default::default()
-        })
-    };
-    let release = |position| {
-        PlatformInput::MouseUp(MouseUpEvent {
-            position,
-            button: MouseButton::Left,
-            click_count: 1,
-            ..Default::default()
-        })
-    };
     let key = |key, cx: &mut AsyncApp| {
         handle.update(cx, |_, w, cx| {
             w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx)
@@ -272,12 +274,7 @@ async fn drag(
         .ok_or_else(|| anyhow::anyhow!("unmeasured drag target"))?;
     for event in [
         pointer(start, false),
-        PlatformInput::MouseDown(MouseDownEvent {
-            position: start,
-            button: MouseButton::Left,
-            click_count: 1,
-            ..Default::default()
-        }),
+        press(start),
         pointer(start + point(px(16.), px(0.)), true),
         pointer(end - point(px(2.), px(0.)), true),
         pointer(end, true),
@@ -295,17 +292,7 @@ async fn drag(
         })??;
         wait(cx, 650).await;
     }
-    handle.update(cx, |_, w, cx| {
-        w.dispatch_event(
-            PlatformInput::MouseUp(MouseUpEvent {
-                position: end,
-                button: MouseButton::Left,
-                click_count: 1,
-                ..Default::default()
-            }),
-            cx,
-        )
-    })?;
+    handle.update(cx, |_, w, cx| w.dispatch_event(release(end), cx))?;
     wait(cx, 350).await;
     Ok(())
 }
@@ -371,4 +358,221 @@ pub(super) async fn exercise(
     })
     .await?;
     Ok(())
+}
+
+/// Exercise the three scroll backends with real pointer dispatch and redraws.
+pub(super) async fn scrollbar(
+    handle: AnyWindowHandle,
+    view: &View,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    use super::AppTheme;
+    let send = |event, cx: &mut AsyncApp| handle.update(cx, |_, w, cx| w.dispatch_event(event, cx));
+    let dir = tempfile::tempdir()?;
+    let path = dir.path();
+    std::fs::write(
+        path.join("lines.txt"),
+        "sample\n".repeat(600) + "last-line\n",
+    )?;
+    for i in 0..120 {
+        std::fs::write(path.join(format!("row-{i}")), "")?;
+    }
+    tui::until(view, cx, "initial shell", |_| true).await?;
+    view.update(cx, |v, cx| {
+        v.reconnect(
+            qterm_runtime::Target::Local {
+                directory: Some(path.to_owned()),
+            },
+            cx,
+        )
+    })?;
+    tui::until(view, cx, "scrollbar shell", |_| true).await?;
+    let command = if cfg!(windows) { "type" } else { "cat" };
+    view.update(cx, |v, _| {
+        v.terminal()
+            .unwrap()
+            .write(format!("{command} lines.txt\r"))
+    })?
+    .map_err(anyhow::Error::msg)?;
+    tui::until(view, cx, "scrollback", |f| {
+        f.history > 500 && (0..f.size.rows).any(|r| f.text(r).trim() == "last-line")
+    })
+    .await?;
+    wait(cx, 300).await;
+    let grid = view.update(cx, |v, _| v.env.pane().unwrap().grid.unwrap().bounds)?;
+    let edge = point(grid.right() + px(4.), grid.center().y);
+    send(pointer(edge, false), cx)?;
+    wait(cx, 100).await;
+    ensure!(
+        view.update(cx, |v, _| v
+            .env
+            .pane()
+            .unwrap()
+            .frame
+            .as_ref()
+            .unwrap()
+            .offset
+            == 0)?,
+        "edge hover scrolled the terminal"
+    );
+    // Reverse halfway through the expansion, then re-enter mid-fade.
+    send(pointer(grid.center(), false), cx)?;
+    wait(cx, 65).await;
+    send(pointer(edge, false), cx)?;
+    wait(cx, 200).await;
+    send(press(edge), cx)?;
+    tui::until(view, cx, "track press", |f| {
+        f.offset.abs_diff(f.history / 2) < 3
+    })
+    .await?;
+    let top = point(grid.center().x, grid.top());
+    send(pointer(top, true), cx)?;
+    tui::until(view, cx, "drag outside edge", |f| f.offset == f.history).await?;
+    let bottom = point(top.x, grid.bottom());
+    send(pointer(edge, true), cx)?;
+    send(pointer(top, true), cx)?;
+    send(release(bottom), cx)?;
+    tui::until(view, cx, "release at live output", |f| {
+        f.offset == 0 && f.selection.is_none()
+    })
+    .await?;
+    ensure!(view.update(cx, |v, _| v.selection.is_none()
+        && v.env.pane().unwrap().grid.unwrap().bounds == grid)?);
+
+    view.update(cx, |v, cx| {
+        v.open_tool_at("files", None, Some(path.to_string_lossy().into_owned()), cx)
+    })?;
+    let mut list = None;
+    for _ in 0..50 {
+        wait(cx, 100).await;
+        list = view.update(cx, |v, _| {
+            let files = &v.env.tools.get(v.env.active())?.files;
+            let h = files.scroll.0.borrow().base_handle.clone();
+            (h.max_offset().y > px(0.)).then_some(h)
+        })?;
+        if list.is_some() {
+            break;
+        }
+    }
+    let list = list.context("scrollable directory did not load")?;
+    wait(cx, 350).await;
+    let bounds = list.bounds();
+    for dy in [-60., 60.] {
+        send(
+            PlatformInput::Scroll(gpui::ScrollEvent {
+                position: bounds.center(),
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(dy))),
+                ..Default::default()
+            }),
+            cx,
+        )?;
+        wait(cx, 140).await;
+        ensure!(
+            view.update(cx, |v, _| v.env.tools[v.env.active()]
+                .files
+                .scroll_reveal
+                .visible)?,
+            "wheel did not reveal the slim file scrollbar"
+        );
+    }
+    let first = point(bounds.right() - px(3.), bounds.top() + px(10.));
+    let last = point(first.x, bounds.bottom() - px(10.));
+    for (theme, contrast, down) in [
+        (AppTheme::Dark, false, true),
+        (AppTheme::Light, false, false),
+        (AppTheme::Cyberpunk, false, true),
+        (AppTheme::Cyberpunk, true, false),
+    ] {
+        view.update(cx, |v, cx| {
+            v.app_settings.appearance.theme = theme;
+            v.display.manual = contrast;
+            v.display.sync(cx);
+            cx.notify();
+        })?;
+        let (from, to) = if down { (first, last) } else { (last, first) };
+        let end = point(
+            bounds.center().x,
+            if down { bounds.bottom() } else { bounds.top() },
+        );
+        for event in [
+            pointer(from, false),
+            press(from),
+            pointer(to, true),
+            release(end),
+        ] {
+            send(event, cx)?;
+            wait(cx, 80).await;
+        }
+        let expected = if down { -list.max_offset().y } else { px(0.) };
+        ensure!(
+            (list.offset().y - expected).abs() < px(1.) && list.bounds() == bounds,
+            "file list drag failed in {theme:?}: {:?} vs {expected:?}",
+            list.offset()
+        );
+        ensure!(
+            view.update(cx, |v, _| v.env.tools[v.env.active()]
+                .files
+                .selected
+                .is_empty()
+                && v.popover.is_none())?,
+            "scrollbar activated a file row"
+        );
+    }
+
+    let files_id = view.update(cx, |v, cx| {
+        let id = v.env.active().to_owned();
+        let file = v.env.tools[&id]
+            .files
+            .listing
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .find(|e| e.name == "lines.txt")
+            .unwrap()
+            .clone();
+        v.open_entry(&id, file, cx);
+        id
+    })?;
+    for _ in 0..50 {
+        wait(cx, 100).await;
+        if let Some(editor) = view.update(cx, |v, _| {
+            v.env.tools[&files_id]
+                .files
+                .editor
+                .as_ref()
+                .map(|e| e.scroll.clone())
+        })? && editor.viewport_bounds().size.height > px(0.)
+        {
+            let bounds = editor.viewport_bounds();
+            let start = point(bounds.right() - px(3.), bounds.top() + px(10.));
+            let end = point(bounds.center().x, bounds.bottom());
+            for event in [
+                pointer(start, false),
+                press(start),
+                pointer(end, true),
+                release(end),
+            ] {
+                send(event, cx)?;
+                wait(cx, 80).await;
+            }
+            ensure!(
+                editor.logical_scroll_top().item_ix > 500
+                    && editor.bounds_for_item(600).is_some()
+                    && !editor.is_scrollbar_dragging(),
+                "editor drag did not reach the last page"
+            );
+            eprintln!("GPUI scrollbar passed for terminal, files, editor and theme changes");
+            return Ok(());
+        }
+    }
+    let status = view.update(cx, |v, _| {
+        let tool = &v.env.tools[&files_id];
+        (
+            tool.running.is_some(),
+            tool.error.clone(),
+            tool.files.editor.is_some(),
+        )
+    })?;
+    anyhow::bail!("scrollable document did not load (busy, error, open) = {status:?}")
 }

@@ -278,7 +278,12 @@ fn build_graph_list(g: &Git, s: &Snapshot) -> Vec<GraphListRow> {
 }
 
 impl Workbench {
-    pub(crate) fn git_view(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn git_view(
+        &self,
+        id: &str,
+        cached_changes: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let state = &self.env.tools[id].git;
         let Some(s) = state.snapshot.as_ref() else {
             return self.git_empty_view(id, cx);
@@ -300,7 +305,7 @@ impl Workbench {
                 busy,
                 cx,
             ))
-            .child(self.git_changes_section(id, s, &primary, busy, cx))
+            .child(self.git_changes_section(id, s, &primary, busy, cached_changes, cx))
             .child(self.git_graph_section(id, s, cx));
         view.into_any_element()
     }
@@ -311,6 +316,7 @@ impl Workbench {
         s: &Snapshot,
         primary: &Primary,
         busy: bool,
+        cached_changes: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
@@ -647,25 +653,29 @@ impl Workbench {
             })
             .child(action_row);
 
-        section = section.child(commit_box);
+        section
+            .child(commit_box)
+            .child(cached_changes.unwrap_or_else(|| self.git_changes_list(id, cx)))
+    }
 
-        // Changes list or clean state
+    pub(crate) fn git_changes_list(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.theme();
+        let state = &self.env.tools[id].git;
         let row_count = state.changes.rows.len();
         if row_count == 0 {
-            return section.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(space::SM))
-                    .p(px(space::XL))
-                    .typo(Type::BODY_SM)
-                    .text_color(rgb(t.dim))
-                    .child(icon("checkCircle", size::ICON_MD, t.accent))
-                    .child("工作区干净"),
-            );
+            return div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(space::SM))
+                .p(px(space::XL))
+                .typo(Type::BODY_SM)
+                .text_color(rgb(t.dim))
+                .child(icon("checkCircle", size::ICON_MD, t.accent))
+                .child("工作区干净")
+                .into_any_element();
         }
 
         let key = id.to_owned();
@@ -681,39 +691,36 @@ impl Workbench {
         .min_h_0();
 
         let scroll_block = id.to_owned();
-        let reduced = cx.reduce_motion();
-        section.child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .on_scroll(cx.listener(move |v, _, _, cx| {
-                    v.poke_scroll(
-                        scroll_block.clone(),
-                        crate::workbench::ScrollSlot::GitChanges,
-                        cx,
-                    )
-                }))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .mx(px(space::MD))
-                        .mb(px(7.))
-                        .child(list),
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .on_scroll(cx.listener(move |v, _, _, cx| {
+                v.poke_scroll(
+                    scroll_block.clone(),
+                    crate::workbench::ScrollSlot::GitChanges,
+                    cx,
                 )
-                .child(crate::ui::overlay_scrollbar(
-                    format!("git-changes-{id}"),
-                    crate::ui::ScrollMetrics::UniformList(state.changes_scroll.clone()),
-                    state.changes_scroll_reveal,
-                    t,
-                    reduced,
-                )),
-        )
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .mx(px(space::MD))
+                    .mb(px(7.))
+                    .child(list),
+            )
+            .child(crate::ui::overlay_scrollbar(
+                format!("git-changes-{id}"),
+                crate::ui::ScrollMetrics::uniform_list(&state.changes_scroll),
+                state.changes_scroll_reveal,
+                t,
+            ))
+            .into_any_element()
     }
 
     fn git_change_line(&self, id: &str, i: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -1063,7 +1070,10 @@ impl Workbench {
         }
 
         if state.graph_list.item_count() != rows.len() {
-            state.graph_list.reset(rows.len());
+            let font_px = f32::from(self.app_settings.appearance.git_font_size.pixels());
+            state
+                .graph_list
+                .reset_with_uniform_height(rows.len(), px(size::git_commit_height(font_px)));
         }
         let list_state = state.graph_list.clone();
         let graph_metrics = crate::ui::ScrollMetrics::List(state.graph_list.clone());
@@ -1077,7 +1087,6 @@ impl Workbench {
         .min_h_0();
 
         let scroll_block = id.to_owned();
-        let reduced = cx.reduce_motion();
         section.child(
             div()
                 .relative()
@@ -1107,7 +1116,6 @@ impl Workbench {
                     graph_metrics,
                     state.graph_scroll_reveal,
                     t,
-                    reduced,
                 )),
         )
     }
@@ -1123,7 +1131,7 @@ impl Workbench {
         let g = &self.env.tools[id].git;
         let s = g.snapshot.as_ref().unwrap();
         let font_px = self.app_settings.appearance.git_font_size.pixels() as f32;
-        let commit_h = (font_px * 2.5 + 18.).max(46.);
+        let commit_h = size::git_commit_height(font_px);
         let file_h = (font_px + 13.).max(24.);
         let Some(entry) = entry else {
             return div().h(px(commit_h)).flex_shrink_0().into_any_element();
