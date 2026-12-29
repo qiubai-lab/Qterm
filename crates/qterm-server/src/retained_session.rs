@@ -5,6 +5,8 @@ use crate::{
 };
 use axum::extract::ws::Message;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use qterm_core::domain::session::TerminalSize;
+use qterm_protocol::remote::TerminalPalette;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, watch};
@@ -38,9 +40,10 @@ impl RetainedSession {
         runtime_key: Option<String>,
         kind: &str,
         profile_id: Option<String>,
-        columns: u32,
-        rows: u32,
+        size: TerminalSize,
+        palette: Option<TerminalPalette>,
     ) -> Result<Arc<Self>> {
+        let TerminalSize { columns, rows } = size;
         if runtime_key.as_ref().is_some_and(|s| {
             s.is_empty() || s.len() > 128 || s.chars().any(|c| c.is_control() || c.is_whitespace())
         }) || columns == 0
@@ -58,7 +61,8 @@ impl RetainedSession {
                 })
                 .flatten()
                 .map(|pty| json!({"backend":pty.backend,"buildNumber":pty.build_number}));
-            crate::screen_worker::create(&worker, &screen_id, columns, rows, windows_pty)?;
+            // The first shell prompt can query colors before a viewer attaches.
+            crate::screen_worker::create(&worker, &screen_id, size, windows_pty, palette)?;
         }
         let (output, _) = broadcast::channel(128);
         Ok(Arc::new(Self {
@@ -126,18 +130,7 @@ impl RetainedSession {
                     if let Some(cwd) = result["cwd"].as_str() {
                         state.cwd = Some(cwd.into());
                     }
-                    // Only the server answers terminal queries. Browser-generated responses
-                    // are filtered by the transport; user keystrokes remain unchanged.
-                    if let Some(replies) = result["responses"].as_array() {
-                        for reply in replies.iter().filter_map(Value::as_str) {
-                            if state.id.is_empty() {
-                                state.replies.push(reply.as_bytes().to_vec());
-                            } else {
-                                let _ =
-                                    self.control.write_now(&state.id, reply.as_bytes().to_vec());
-                            }
-                        }
-                    }
+                    self.deliver_replies(&mut state, &result);
                 }
                 Err(error) => {
                     state.failure = Some(
@@ -184,8 +177,48 @@ impl RetainedSession {
             }
         })
     }
-    pub fn attach(&self) -> Result<(u64, Value, Vec<u8>, broadcast::Receiver<Message>)> {
+    // The worker is the only reply owner. Keep bursts of OSC queries together
+    // so enumerating 256 colors cannot exhaust the SSH input queue.
+    fn deliver_replies(&self, state: &mut Inner, result: &Value) {
+        let Some(replies) = result["responses"].as_array().filter(|r| !r.is_empty()) else {
+            return;
+        };
+        let text: String = replies.iter().filter_map(Value::as_str).collect();
+        for chunk in text.as_bytes().chunks(32 * 1024) {
+            if state.id.is_empty() {
+                state.replies.push(chunk.to_vec());
+            } else {
+                let _ = self.control.write_now(&state.id, chunk.to_vec());
+            }
+        }
+    }
+
+    fn apply_palette(&self, state: &mut Inner, palette: TerminalPalette) -> Result<()> {
+        if matches!(self.kind.as_str(), "terminal" | "local") {
+            let result = self
+                .worker
+                .call(json!({"op":"palette","id":self.screen_id,"palette":palette}))?;
+            self.deliver_replies(state, &result);
+        }
+        Ok(())
+    }
+
+    pub fn set_palette(&self, viewer: u64, palette: TerminalPalette) -> Result<()> {
+        let mut state = self.inner.lock().unwrap();
+        if !self.writable(viewer) {
+            return Err(ApiError::invalid());
+        }
+        self.apply_palette(&mut state, palette)
+    }
+
+    pub fn attach(
+        &self,
+        palette: Option<TerminalPalette>,
+    ) -> Result<(u64, Value, Vec<u8>, broadcast::Receiver<Message>)> {
         let mut s = self.inner.lock().unwrap();
+        if let Some(colors) = palette {
+            self.apply_palette(&mut s, colors)?;
+        }
         let receiver = self.output.subscribe(); // Same lock as output parsing: snapshot and tail cannot overlap.
         let data = if !matches!(self.kind.as_str(), "terminal" | "local") {
             Vec::new()
@@ -202,15 +235,7 @@ impl RetainedSession {
             {
                 s.failure = None;
             }
-            if let Some(replies) = snapshot["responses"].as_array() {
-                for reply in replies.iter().filter_map(Value::as_str) {
-                    if s.id.is_empty() {
-                        s.replies.push(reply.as_bytes().to_vec());
-                    } else {
-                        let _ = self.control.write_now(&s.id, reply.as_bytes().to_vec());
-                    }
-                }
-            }
+            self.deliver_replies(&mut s, &snapshot);
             let mut bytes = snapshot["data"]
                 .as_str()
                 .ok_or_else(ApiError::invalid)?
@@ -293,18 +318,19 @@ mod tests {
             Some("files-block".into()),
             "files",
             Some("profile".into()),
-            80,
-            24,
+            TerminalSize::new(80, 24).unwrap(),
+            None,
         )
         .unwrap();
-        let old = session.attach().unwrap().0;
+        let old = session.attach(None).unwrap().0;
         let mut changes = session.viewer_changes();
-        let new = session.attach().unwrap().0;
+        let new = session.attach(None).unwrap().0;
         assert!(changes.has_changed().unwrap());
         assert_eq!(*changes.borrow_and_update(), Some(new));
         session.detach(old);
         assert!(!changes.has_changed().unwrap());
         assert!(!session.writable(old));
+        assert!(session.set_palette(old, [[0; 3]; 19]).is_err());
         assert!(session.writable(new));
         session.detach(new);
         assert!(!session.writable(new));

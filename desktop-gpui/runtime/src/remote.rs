@@ -5,14 +5,30 @@ use crate::{
     session::{Control, Driver, Grid, Shared},
 };
 use qterm_client::{Channel, Client, Error, Open, Packet, Result};
-use qterm_terminal::{Role, Screen, Size};
+use qterm_terminal::{Palette, Role, Screen, Size};
 use serde_json::Value;
-use std::{sync::Arc, time::Duration};
+use std::{fmt::Write, sync::Arc, time::Duration};
 use tokio::{
     runtime::Handle,
     sync::oneshot,
     time::{sleep, timeout},
 };
+
+/// Older servers answer queries themselves and honor explicit OSC overrides.
+/// Return printable shell text for the user to review. Never send this as input
+/// on open or attach: the foreground process may not even be a shell.
+pub fn legacy_palette_command(palette: Palette) -> String {
+    let mut cmd = String::from(r"printf '\033]%s;#%s\007'");
+    for (i, [r, g, b]) in palette.rgb().into_iter().enumerate() {
+        if i < 16 {
+            write!(cmd, " '4;{i}'").unwrap();
+        } else {
+            write!(cmd, " {}", 10 + i - 16).unwrap();
+        }
+        write!(cmd, " {r:02x}{g:02x}{b:02x}").unwrap();
+    }
+    cmd
+}
 
 impl Session {
     pub fn remote(
@@ -22,8 +38,19 @@ impl Session {
         open: Open,
         size: Size,
     ) -> std::io::Result<Self> {
+        Self::remote_with_palette(handle, client, block, open, size, Palette::default())
+    }
+
+    pub fn remote_with_palette(
+        handle: &Handle,
+        client: Arc<Client>,
+        block: String,
+        open: Open,
+        size: Size,
+        palette: Palette,
+    ) -> std::io::Result<Self> {
         let size = Size::new(size.columns.min(500), size.rows.min(300));
-        let (mut session, driver) = Self::create(Role::Viewer, size)?;
+        let (mut session, driver) = Self::create_with_palette(Role::Viewer, size, palette)?;
         let (close, request) = oneshot::channel::<crate::session::StopResult>();
         session.remote_close = Some(close);
         let scope = client.scope().map_err(std::io::Error::other)?;
@@ -72,7 +99,9 @@ impl Shared {
                 // after restoration must compare against that grid, not the
                 // dimensions passed to open (which attach does not negotiate).
                 let size = Size::new(columns as _, rows as _);
-                *self.screen.lock().unwrap() = Screen::new(Role::Viewer, size);
+                let palette = *self.palette.borrow();
+                let screen = Screen::with_palette(Role::Viewer, size, palette);
+                *self.screen.lock().unwrap() = screen;
                 self.change(|s| {
                     s.phase = Phase::Connecting("正在恢复画面".into());
                     s.requested_size = size;
@@ -162,8 +191,10 @@ async fn serve(
                     session_id: session_id.clone(),
                 }
             };
+            let mut colors = state.palette.subscribe();
+            let palette = colors.borrow_and_update().rgb();
             let mut ch = client
-                .open(key, open, size.columns as _, size.rows as _)
+                .open_with_palette(key, open, size.columns as _, size.rows as _, Some(palette))
                 .await?;
             // New opens can be registered *after* the user closes the panel.
             // Read the exact id before acknowledging that close. Never delete a
@@ -191,7 +222,7 @@ async fn serve(
             tokio::select! {
                 biased;
                 _=driver.cancel.recv()=>Ok(()),
-                result=pump(&mut ch, driver)=>result,
+                result=pump(&mut ch, driver, colors)=>result,
             }
         };
         let result = tokio::select! {
@@ -227,16 +258,38 @@ async fn serve(
     }
 }
 
-async fn pump(channel: &mut Channel, driver: &Driver) -> Result<()> {
+async fn send_palette(
+    channel: &mut Channel,
+    colors: &mut tokio::sync::watch::Receiver<Palette>,
+) -> Result<()> {
+    let palette = colors.borrow_and_update().rgb();
+    channel.set_palette(palette).await
+}
+
+async fn pump(
+    channel: &mut Channel,
+    driver: &Driver,
+    mut colors: tokio::sync::watch::Receiver<Palette>,
+) -> Result<()> {
     let mut pending = None;
     let restore_timeout = sleep(Duration::from_secs(60));
     tokio::pin!(restore_timeout);
     while driver.shared.active() {
         let packet = tokio::select! {
             _=&mut restore_timeout, if !channel.restored()=>return Err(Error::Disconnected),
+            changed=colors.changed(),if channel.restored()=>{
+                changed.map_err(|_| Error::Cancelled)?;
+                send_palette(channel, &mut colors).await?;
+                continue;
+            }
             result=channel.receive()=>result?,
             control=driver.next(&mut pending),if channel.restored()=>{
                 let command=control.map_err(|_|Error::Cancelled)?;
+                // If both branches became ready, a command launching a TUI
+                // must reach the server after the latest theme.
+                if colors.has_changed().map_err(|_| Error::Cancelled)? {
+                    send_palette(channel, &mut colors).await?;
+                }
                 match command{
                     Control::Resize(size)=>channel.resize(size.columns as _,size.rows as _).await?,
                     Control::Input(bytes,_permit)=>{

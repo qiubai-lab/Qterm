@@ -228,8 +228,14 @@ mod tests {
             check(t.selection_foreground, t.selection);
             check(t.text, t.hover);
             check(t.accent, t.accent_bg);
+            let mut screen = qterm_terminal::Screen::new(
+                qterm_terminal::Role::Desktop,
+                qterm_terminal::Size::new(2, 1),
+            );
+            screen.set_palette(t.terminal_palette());
+            let colors = screen.frame().colors;
             for n in 0..=255 {
-                let fg = t.color(qterm_terminal::Color::Palette(n), t.foreground);
+                let fg = colors.resolve(qterm_terminal::Color::Palette(n), t.foreground);
                 for bg in [t.canvas, t.selection, 0x777777, 0x8d4120] {
                     let converted = t.readable(fg, bg);
                     check(converted, bg);

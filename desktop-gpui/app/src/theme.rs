@@ -3,7 +3,7 @@ mod contrast;
 mod materials;
 pub use contrast::Palette;
 use qterm_core::domain::settings::AppTheme;
-use qterm_terminal::Color;
+use qterm_terminal::Palette as TerminalPalette;
 
 pub(crate) const CYBER_RED: u32 = 0xff6b75;
 
@@ -79,7 +79,7 @@ impl From<AppTheme> for Theme {
             AppTheme::Dark => Self {
                 high_contrast: false,
                 chrome: 0x151619,
-                canvas: 0x090a0c,
+                canvas: TerminalPalette::DARK.background,
                 surface: 0x111316,
                 raised: 0x191b1f,
                 hover: 0x22252a,
@@ -120,14 +120,11 @@ impl From<AppTheme> for Theme {
                 file_selection_secondary_fg: 0x747b86,
                 file_selection_marker: 0x5fb3ff,
                 git_graph_lanes: [0x68cbd6, 0xead797, 0xff9b96, 0x9fc5fa, 0xd9a8f3, 0x9bf5bd],
-                foreground: 0xf1f3f5,
-                cursor: 0x74e6d1,
+                foreground: TerminalPalette::DARK.foreground,
+                cursor: TerminalPalette::DARK.cursor,
                 selection: 0x2a5550,
                 selection_foreground: 0xf1f3f5,
-                ansi: [
-                    0x15171a, 0xff7770, 0x74e6a5, 0xd4bd79, 0x79aef2, 0xc58ae8, 0x68cbd6, 0xd5d9dd,
-                    0x707780, 0xff9b96, 0x9bf5bd, 0xead797, 0x9fc5fa, 0xd9a8f3, 0x91e1e8, 0xffffff,
-                ],
+                ansi: TerminalPalette::DARK.ansi,
             },
             AppTheme::Light => Self {
                 high_contrast: false,
@@ -240,17 +237,12 @@ impl From<AppTheme> for Theme {
 }
 
 impl Theme {
-    pub fn color(&self, color: Color, default: u32) -> u32 {
-        match color {
-            Color::Default => default,
-            Color::Rgb(value) => value,
-            Color::Palette(n @ 0..=15) => self.ansi[usize::from(n)],
-            Color::Palette(n @ 16..=231) => {
-                let i = n - 16;
-                let step = |x: u8| if x == 0 { 0 } else { 55 + u32::from(x) * 40 };
-                step(i / 36) << 16 | step((i / 6) % 6) << 8 | step(i % 6)
-            }
-            Color::Palette(n) => (8 + u32::from(n - 232) * 10) * 0x010101,
+    pub fn terminal_palette(&self) -> TerminalPalette {
+        TerminalPalette {
+            ansi: self.ansi,
+            foreground: self.foreground,
+            background: self.canvas,
+            cursor: self.cursor,
         }
     }
 }

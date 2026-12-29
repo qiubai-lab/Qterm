@@ -29,6 +29,7 @@ struct Open {
     input: SessionConnectDto,
     #[serde(rename = "runtimeKey")]
     runtime_key: Option<String>,
+    palette: Option<qterm_protocol::remote::TerminalPalette>,
 }
 pub async fn upgrade(
     State(state): State<Arc<ServerState>>,
@@ -92,7 +93,7 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
             return;
         }
         drop(gate);
-        crate::retained_socket::attach(socket, state, owner, existing).await;
+        crate::retained_socket::attach(socket, state, owner, existing, open.palette).await;
         return;
     }
     if state.retained.lock().unwrap().len() >= 32 {
@@ -126,8 +127,8 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
         open.runtime_key,
         &open.purpose,
         profile,
-        columns,
-        rows,
+        qterm_core::domain::session::TerminalSize { columns, rows },
+        open.palette,
     );
     let session = match session {
         Ok(s) => s,
@@ -171,5 +172,5 @@ async fn run(mut socket: WebSocket, state: Arc<ServerState>, owner: String) {
         return;
     }
     drop(gate);
-    crate::retained_socket::attach(socket, state, owner, session).await;
+    crate::retained_socket::attach(socket, state, owner, session, None).await;
 }

@@ -1,6 +1,6 @@
 //! The viewer credits only consumed bytes, including during snapshot replay.
 use crate::{Client, Error, Result, socket::Socket};
-use qterm_protocol::remote::ACK_BATCH;
+use qterm_protocol::remote::{ACK_BATCH, TerminalPalette};
 use qterm_protocol::sessions::SessionAuthDto;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -66,6 +66,7 @@ pub struct Channel {
     socket: Socket,
     session_id: Option<String>,
     restored: bool,
+    palette_supported: bool,
     unacked: usize,
     pending: usize,
     deadline: Option<Instant>,
@@ -85,6 +86,17 @@ impl Client {
             .map(|_| ())
     }
     pub async fn open(&self, key: &str, open: Open, columns: u32, rows: u32) -> Result<Channel> {
+        self.open_with_palette(key, open, columns, rows, None).await
+    }
+
+    pub async fn open_with_palette(
+        &self,
+        key: &str,
+        open: Open,
+        columns: u32,
+        rows: u32,
+        palette: Option<TerminalPalette>,
+    ) -> Result<Channel> {
         let scope = self.scope()?;
         if key.is_empty()
             || key.len() > 128
@@ -132,11 +144,17 @@ impl Client {
             ),
         };
         body["runtimeKey"] = json!(key);
+        // Older endpoints reject unknown fields even on attach.
+        let palette_supported = self.supports_terminal_palette();
+        if palette_supported && let Some(colors) = palette {
+            body["palette"] = json!(colors);
+        }
         let socket = self.socket(path, body, scope).await?;
         Ok(Channel {
             socket,
             session_id: None,
             restored: false,
+            palette_supported,
             unacked: 0,
             pending: 0,
             deadline: None,
@@ -264,6 +282,18 @@ impl Channel {
             .send(Message::Binary(bytes.to_vec().into()))
             .await
     }
+    pub async fn set_palette(&mut self, palette: TerminalPalette) -> Result<()> {
+        if !self.palette_supported {
+            return Ok(());
+        }
+        if !self.restored {
+            return Err(Error::InvalidRequest);
+        }
+        self.socket
+            .json(json!({"type":"palette","palette":palette}))
+            .await
+    }
+
     pub async fn resize(&mut self, columns: u32, rows: u32) -> Result<()> {
         if !self.restored {
             return Err(Error::InvalidRequest);

@@ -141,6 +141,21 @@ impl Workbench {
             false
         }
     }
+    pub(crate) fn sync_terminal_palette(&mut self, palette: qterm_terminal::Palette) {
+        if self.terminal_palette == palette {
+            return;
+        }
+        self.terminal_palette = palette;
+        for env in std::iter::once(&mut self.env).chain(&mut self.parked) {
+            for pane in env.panes.values_mut() {
+                if let Some(session) = &pane.session {
+                    session.set_palette(palette);
+                    pane.damaged = true;
+                }
+            }
+        }
+    }
+
     pub fn start(&mut self, id: &str, target: Target, size: Size, cx: &mut Context<Self>) {
         self.start_for(
             id,
@@ -171,7 +186,11 @@ impl Workbench {
             grid: previous,
             ..Default::default()
         };
-        match self.env.open_for(&self.host, id, target, size, purpose) {
+        let palette = self.theme().terminal_palette();
+        match self
+            .env
+            .open_for(&self.host, id, target, size, purpose, palette)
+        {
             Ok(session) => {
                 session.set_notifications(self.notifications.preferences.enabled);
                 let updates = session.updates();

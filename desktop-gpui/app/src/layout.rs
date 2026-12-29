@@ -272,6 +272,7 @@ impl Render for Workbench {
         self.display
             .sync_window_appearance(self.app_settings.appearance.theme, cx);
         let t = self.theme();
+        self.sync_terminal_palette(t.terminal_palette());
         let mut root = div()
             .id("workbench")
             .role(Role::Application)

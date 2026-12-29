@@ -3,6 +3,12 @@ use serde::{Deserialize, Serialize};
 
 pub const API: &str = "/api/v2";
 pub const PASSWORD: &str = "/auth/password";
+
+/// ANSI 0..15, foreground, background and cursor. Fixed-size RGB triplets
+/// reject out-of-range channels and unbounded arrays at deserialization.
+pub type TerminalPalette = [[u8; 3]; 19];
+pub const TERMINAL_PALETTE: &str = "terminalPalette";
+
 pub const CHANGE_LOGIN_PASSWORD: &str = "changeLoginPassword";
 
 #[derive(Serialize, Deserialize)]
@@ -62,7 +68,7 @@ impl Ready {
             capabilities: REQUIRED
                 .iter()
                 .copied()
-                .chain([CHANGE_LOGIN_PASSWORD])
+                .chain([CHANGE_LOGIN_PASSWORD, TERMINAL_PALETTE])
                 .map(str::to_owned)
                 .collect(),
             instance_id,
@@ -91,9 +97,15 @@ mod tests {
                 .iter()
                 .any(|name| name == CHANGE_LOGIN_PASSWORD)
         );
+        assert!(
+            ready
+                .capabilities
+                .iter()
+                .any(|name| name == TERMINAL_PALETTE)
+        );
         ready
             .capabilities
-            .retain(|name| name != CHANGE_LOGIN_PASSWORD);
+            .retain(|name| name != CHANGE_LOGIN_PASSWORD && name != TERMINAL_PALETTE);
         assert!(ready.supported());
         ready.capabilities.push("extra".into());
         assert!(ready.supported());
@@ -102,5 +114,20 @@ mod tests {
         ready.protocol_version = VERSION;
         ready.capabilities.remove(0);
         assert!(!ready.supported());
+    }
+
+    #[test]
+    fn terminal_palette_requires_exactly_nineteen_rgb_triplets() {
+        let mut colors = vec![[0_u16, 128, 255]; 19];
+        let decode = |colors: &[[u16; 3]]| {
+            serde_json::from_value::<TerminalPalette>(serde_json::json!(colors))
+        };
+        assert!(decode(&colors).is_ok());
+        assert!(decode(&colors[..18]).is_err());
+        colors[1][2] = 256;
+        assert!(decode(&colors).is_err());
+        colors[1][2] = 255;
+        colors.push([0; 3]);
+        assert!(decode(&colors).is_err());
     }
 }

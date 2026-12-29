@@ -1,6 +1,7 @@
 //! Private stdio worker. The API server keeps the PTYs and the recovery log.
 use super::process::MAX_REPLY;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use qterm_protocol::remote::TerminalPalette;
 use qterm_terminal::{Effect, Role, Screen, Size};
 use serde_json::{Value, json};
 use std::{
@@ -42,7 +43,14 @@ impl Engine {
                 } else {
                     request
                 };
-                let mut screen = Screen::new(Role::Server, size(state)?);
+                let palette =
+                    serde_json::from_value::<Option<TerminalPalette>>(state["palette"].clone())
+                        .ok()?;
+                let mut screen = Screen::with_palette(
+                    Role::Server,
+                    size(state)?,
+                    palette.map(Into::into).unwrap_or_default(),
+                );
                 if op == "restore" {
                     let pending = STANDARD
                         .decode(state["pending"].as_str().unwrap_or_default())
@@ -54,6 +62,16 @@ impl Engine {
                     );
                 }
                 self.0.insert(id.to_owned(), screen);
+            }
+            "palette" => {
+                let colors: TerminalPalette =
+                    serde_json::from_value(request["palette"].clone()).ok()?;
+                let screen = self.0.get_mut(id)?;
+                let mut replies = Vec::new();
+                if let Some(Effect::Reply(report)) = screen.set_palette(colors.into()) {
+                    replies.push(report);
+                }
+                return Some(json!({"ok":true,"responses":replies}));
             }
             "write" => {
                 let screen = self.0.get_mut(id)?;
@@ -77,7 +95,7 @@ impl Engine {
                 let size = screen.size();
                 let data = screen.snapshot()?;
                 return Some(json!({"ok":true,"columns":size.columns,"rows":size.rows,
-                    "cwd":screen.cwd(),"data":data,"pending":STANDARD.encode(screen.pending())}));
+                    "palette":screen.palette().rgb(),"cwd":screen.cwd(),"data":data,"pending":STANDARD.encode(screen.pending())}));
             }
             _ => return None,
         }

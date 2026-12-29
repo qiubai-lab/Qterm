@@ -156,6 +156,7 @@ impl Workbench {
         };
         let cursor_visible = !terminal_focus || self.cursor_blink_visible(cx);
         let cursor = frame.as_ref().and_then(|f| f.cursor);
+        let background = frame.as_ref().map_or(t.canvas, |f| f.colors.background);
         // Only materialize rendered cells when the platform has an active
         // accessibility client. No scrollback, unfocused panes or dialogs.
         let accessible_value =
@@ -285,7 +286,7 @@ impl Workbench {
                 t.block_border
             }))
             .when(static_ring, |d| d.shadow(t.block_active_shadow()))
-            .bg(rgb(t.canvas))
+            .bg(rgb(background))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(t.focus)))
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, _, cx| {
                 v.change(Action::Focus(paste_id.clone()), cx);

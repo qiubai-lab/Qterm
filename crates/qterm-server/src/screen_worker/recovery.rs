@@ -38,9 +38,9 @@ impl Screen {
         }
     }
     pub fn record(&mut self, request: Value, delivered: bool) {
-        if !matches!(request["op"].as_str(), Some("write" | "resize"))
+        if !matches!(request["op"].as_str(), Some("write" | "resize" | "palette"))
             || self.lost
-            || (!delivered && request["op"] == "resize")
+            || (!delivered && request["op"] != "write")
         {
             return;
         }

@@ -89,8 +89,8 @@ async fn retained_host_key_details_survive_the_following_generic_failure() {
         Some("files-block".into()),
         "files",
         Some("profile".into()),
-        80,
-        24,
+        qterm_core::domain::session::TerminalSize::new(80, 24).unwrap(),
+        None,
     )
     .unwrap();
     session.ready("files-session".into(), None);
@@ -99,5 +99,5 @@ async fn retained_host_key_details_survive_the_following_generic_failure() {
     event(changed.clone());
     event(json!({"type":"failed","code":"hostKeyChanged","message":"连接已阻断"}));
     event(json!({"type":"stateChanged","state":"failed"}));
-    assert_eq!(session.attach().unwrap().1["failure"], changed);
+    assert_eq!(session.attach(None).unwrap().1["failure"], changed);
 }

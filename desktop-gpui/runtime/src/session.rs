@@ -1,7 +1,7 @@
 //! One handle per connection attempt. Dropping it invalidates the entire generation,
 //! including late handshakes. Producers never call into GPUI.
 use async_channel::{Receiver, Sender};
-use qterm_terminal::{Effect, Frame, Position, Role, Screen, SelectionKind, Size};
+use qterm_terminal::{Effect, Frame, Palette, Position, Role, Screen, SelectionKind, Size};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -66,6 +66,7 @@ pub enum Edit {
 }
 
 pub(crate) enum Grid {
+    Palette,
     Data(Vec<u8>),
     Remote(qterm_client::Packet, tokio::sync::oneshot::Sender<()>),
     Resize {
@@ -91,6 +92,7 @@ pub(crate) enum Control {
 pub(crate) struct Shared {
     pub state: Mutex<Status>,
     pub screen: Mutex<Screen>,
+    pub palette: tokio::sync::watch::Sender<Palette>,
     pub active: AtomicBool,
     pub dirty: Sender<()>,
     alerts: Sender<(u64, Alert)>,
@@ -119,13 +121,24 @@ pub struct Session {
     pub(crate) remote_close: Option<tokio::sync::oneshot::Sender<StopResult>>,
 }
 impl Session {
+    #[cfg(test)]
     pub(crate) fn create(role: Role, size: Size) -> std::io::Result<(Self, Driver)> {
+        Self::create_with_palette(role, size, Palette::default())
+    }
+
+    pub(crate) fn create_with_palette(
+        role: Role,
+        size: Size,
+        initial: Palette,
+    ) -> std::io::Result<(Self, Driver)> {
         let (dirty_tx, dirty) = async_channel::bounded(1);
         let (alert_tx, alerts) = async_channel::bounded(ALERT_DEPTH);
         let (control_tx, controls) = async_channel::bounded(256);
         let (grid_tx, grid) = async_channel::bounded(QUEUE_DEPTH);
         let (cancel_tx, cancel) = async_channel::bounded(1);
+        let (palette, colors) = tokio::sync::watch::channel(initial);
         let shared = Arc::new(Shared {
+            palette,
             state: Mutex::new(Status {
                 phase: Phase::Connecting("正在连接".into()),
                 session_id: None,
@@ -134,7 +147,7 @@ impl Session {
                 warning: None,
                 requested_size: size,
             }),
-            screen: Mutex::new(Screen::new(role, size)),
+            screen: Mutex::new(Screen::with_palette(role, size, initial)),
             active: AtomicBool::new(true),
             dirty: dirty_tx,
             alerts: alert_tx,
@@ -147,7 +160,7 @@ impl Session {
         let parser = shared.clone();
         std::thread::Builder::new()
             .name("qterm-grid".into())
-            .spawn(move || parser.parse(grid))?;
+            .spawn(move || parser.parse(grid, colors))?;
         let handle = Self {
             generation: Uuid::new_v4(),
             shared: shared.clone(),
@@ -173,6 +186,17 @@ impl Session {
     }
     pub fn take_warning(&self) -> Option<String> {
         self.shared.state.lock().unwrap().warning.take()
+    }
+    pub fn set_palette(&self, palette: Palette) {
+        if self.shared.palette.send_if_modified(|current| {
+            let changed = *current != palette;
+            *current = palette;
+            changed
+        }) {
+            // A full queue already guarantees the parser will check the latest
+            // value. Never block GPUI on a large search or terminal reflow.
+            let _ = self.shared.grid.try_send(Grid::Palette);
+        }
     }
     pub fn set_notifications(&self, enabled: bool) {
         let _ =
@@ -341,7 +365,7 @@ impl Shared {
         Ok(Control::Input(data, permit))
     }
 
-    fn parse(&self, receiver: Receiver<Grid>) {
+    fn parse(&self, receiver: Receiver<Grid>, mut colors: tokio::sync::watch::Receiver<Palette>) {
         let mut previous = 0;
         while let Ok(packet) = receiver.recv_blocking() {
             if !self.active() {
@@ -352,7 +376,16 @@ impl Shared {
                 self.screen.lock().unwrap().discard_pending_attention();
                 previous = epoch;
             }
+            let palette_changed = colors.has_changed().unwrap_or(false);
+            if palette_changed {
+                let palette = *colors.borrow_and_update();
+                let effect = self.screen.lock().unwrap().set_palette(palette);
+                if let Some(effect) = effect {
+                    self.effect(effect, epoch);
+                }
+            }
             match packet {
+                Grid::Palette => {}
                 Grid::Remote(packet, done) => {
                     self.remote_packet(packet, epoch);
                     let _ = done.send(());
@@ -369,7 +402,7 @@ impl Shared {
                     let _ = done.send(());
                 }
                 Grid::Edit(edit) => {
-                    if !self.edit(edit) {
+                    if !self.edit(edit) && !palette_changed {
                         continue;
                     }
                 }
@@ -380,8 +413,15 @@ impl Shared {
 
     pub(crate) fn live_bytes(&self, bytes: &[u8], epoch: u64) {
         let effects = self.screen.lock().unwrap().write(bytes);
+        let mut replies = String::new();
         for effect in effects {
-            self.effect(effect, epoch);
+            match effect {
+                Effect::Reply(reply) => replies.push_str(&reply),
+                other => self.effect(other, epoch),
+            }
+        }
+        if !replies.is_empty() {
+            self.effect(Effect::Reply(replies), epoch);
         }
     }
 

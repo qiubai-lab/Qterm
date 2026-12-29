@@ -59,10 +59,11 @@ impl Environment {
         target: Target,
         size: Size,
         purpose: SessionPurpose,
+        palette: qterm_terminal::Palette,
     ) -> Result<Session, String> {
         let Some(remote) = &mut self.remote else {
             return host
-                .connect_for(target, size, purpose)
+                .connect_with_palette(target, size, purpose, palette)
                 .map_err(|e| e.to_string());
         };
         let kind = match purpose {
@@ -128,12 +129,13 @@ impl Environment {
                 }
             }
         };
-        let session = Session::remote(
+        let session = Session::remote_with_palette(
             &host.handle,
             remote.client.clone(),
             id.to_owned(),
             open,
             size,
+            palette,
         )
         .map_err(|e| e.to_string())?;
         remote.inventory.remove(id);

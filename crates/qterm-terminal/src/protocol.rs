@@ -4,13 +4,20 @@ use url::Url;
 
 use crate::Effect;
 
-pub(crate) fn osc(bytes: &[u8]) -> Option<Effect> {
-    let data = bytes.strip_prefix(b"\x1b]")?;
-    let body = data
-        .strip_suffix(b"\x07")
-        .or_else(|| data.strip_suffix(b"\x1b\\"))
-        .or_else(|| data.strip_suffix(b"\xc2\x9c"))?;
-    let (code, payload) = std::str::from_utf8(body).ok()?.split_once(';')?;
+pub(crate) fn osc_body(data: &[u8]) -> Option<(&str, &'static str)> {
+    let (body, end) = if let Some(body) = data.strip_suffix(b"\x07") {
+        (body, "\x07")
+    } else {
+        let body = data
+            .strip_suffix(b"\x1b\\")
+            .or_else(|| data.strip_suffix(b"\xc2\x9c"))?;
+        (body, "\x1b\\")
+    };
+    Some((std::str::from_utf8(body).ok()?, end))
+}
+
+pub(crate) fn osc_effect(body: &str) -> Option<Effect> {
+    let (code, payload) = body.split_once(';')?;
     match code {
         "7" if payload.len() <= 16384 => {
             let url = Url::parse(payload).ok()?;

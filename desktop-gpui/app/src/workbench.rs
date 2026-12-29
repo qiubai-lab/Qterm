@@ -60,6 +60,7 @@ pub struct Workbench {
     pub host: Arc<Desktop>,
     pub device_store: qterm_runtime::device_trust::DeviceStore,
     pub display: crate::platform::display::Preferences,
+    pub(crate) terminal_palette: qterm_terminal::Palette,
     pub app_settings: crate::settings::AppPreferences,
     pub(crate) settings_queue: std::collections::VecDeque<(Uuid, crate::settings::Setting)>,
     pub env: Environment,
@@ -185,6 +186,9 @@ impl Workbench {
         display.sync(cx);
         let hover_tip = crate::ui::HoverTipOverlay::new(cx);
         let mut view = Self {
+            terminal_palette: display
+                .apply(app_settings.appearance.theme.into())
+                .terminal_palette(),
             display,
             app_settings,
             settings_queue: Default::default(),

@@ -120,8 +120,8 @@ mod tests {
                 Some(kind.into()),
                 kind,
                 Some("profile".into()),
-                80,
-                24,
+                qterm_core::domain::session::TerminalSize::new(80, 24).unwrap(),
+                None,
             )
             .unwrap();
             session.ready(format!("session-{kind}"), None);

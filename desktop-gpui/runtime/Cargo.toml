@@ -26,3 +26,6 @@ atomic-write-file = "0.3"
 similar = "2.7"
 
 tempfile = "3"
+
+[dev-dependencies]
+russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa"] }

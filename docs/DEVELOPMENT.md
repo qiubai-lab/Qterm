@@ -85,8 +85,13 @@ cd crates
 cargo build --locked -p qterm-server
 cargo test --locked -p qterm-client --test live -- --ignored --test-threads=1
 cd ../desktop-gpui
+cargo test --locked -p qterm-runtime --test terminal_palette -- --include-ignored
 cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
 ```
+
+`terminal_palette` 使用 Rust 回环 SSH 服务验证首次颜色查询、切换主题和重连后的颜色覆盖。Unix 上还会通过本机和服务端的真实 PTY 读取回复。只运行这组测试无需安装 Python 依赖。可在图形桌面运行 `QTERM_SMOKE_SCENE=layout_stability cargo run --locked -p qterm-desktop -- --smoke`，检查切换三种主题后的终端画面。
+
+在 Unix 上验证旧服务端时，从 `desktop-gpui/` 运行 `QTERM_TEST_BINARY=/path/to/v1.0.3/qterm-server cargo test --locked -p qterm-runtime --test terminal_palette server_host_pty_reports_the_viewers_palette -- --ignored`。测试将临时配色命令发送到测试专用的 Shell，并读取实际的 OSC 回复。
 
 在图形桌面上，从 `desktop-gpui/` 运行 `cargo test --locked -p qterm-desktop --test server real_window -- --ignored --nocapture`。测试会在远程工作区锁定时调整窗口，解锁后检查原会话的内容、终端画面和服务端行列数是否与当前分屏一致。
 

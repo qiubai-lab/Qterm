@@ -16,12 +16,36 @@ async fn pair() -> (Channel, TcpStream) {
         session_id: None,
         unacked: 0,
         restored: false,
+        palette_supported: false,
         pending: 0,
         deadline: None,
         permit: None,
     };
     let (server, _) = listener.accept().await.unwrap();
     (channel, server)
+}
+
+#[tokio::test]
+async fn only_negotiated_restored_channels_send_palette_updates() {
+    let (mut channel, server) = pair().await;
+    let mut ws = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+    let colors = [[1, 2, 3]; 19];
+    channel.set_palette(colors).await.unwrap();
+    channel.palette_supported = true;
+    assert_eq!(
+        channel.set_palette(colors).await,
+        Err(Error::InvalidRequest)
+    );
+    channel.restored = true;
+    let updated = [[4, 5, 6]; 19];
+    channel.set_palette(updated).await.unwrap();
+    let first = timeout(Duration::from_secs(2), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let frame: Value = serde_json::from_str(first.to_text().unwrap()).unwrap();
+    assert_eq!(frame, json!({"type":"palette", "palette":updated}));
 }
 
 #[tokio::test]

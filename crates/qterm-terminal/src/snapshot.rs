@@ -27,6 +27,7 @@ impl Screen {
     /// public swap API preserves the live alternate contents and primary cursor.
     pub fn snapshot(&mut self) -> Option<String> {
         let mut out = String::new();
+        self.snapshot_colors(&mut out);
         let mode = *self.term.mode();
         if mode.contains(Mode::ALT_SCREEN) {
             let alternate = self.term.grid().clone();

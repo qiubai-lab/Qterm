@@ -6076,6 +6076,7 @@ dependencies = [
  "qterm-protocol",
  "qterm-terminal",
  "ring",
+ "russh",
  "serde",
  "serde_json",
  "similar",

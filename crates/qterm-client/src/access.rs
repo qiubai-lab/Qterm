@@ -105,6 +105,10 @@ impl Client {
                 .capabilities
                 .iter()
                 .any(|name| name == qterm_protocol::remote::CHANGE_LOGIN_PASSWORD);
+            state.terminal_palette = ready
+                .capabilities
+                .iter()
+                .any(|name| name == qterm_protocol::remote::TERMINAL_PALETTE);
             state.instance = Some(ready.instance_id);
         }
         self.transition(if ready.locked {
@@ -117,6 +121,10 @@ impl Client {
 
     pub fn supports_password_change(&self) -> bool {
         self.state.lock().unwrap().change_login_password
+    }
+
+    pub fn supports_terminal_palette(&self) -> bool {
+        self.state.lock().unwrap().terminal_palette
     }
 
     pub async fn change_login_password(

@@ -223,6 +223,35 @@ impl Workbench {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(summary);
 
+        if let Some(remote) = current_remote
+            && remote.access == Access::Ready
+            && !is_locked
+            && !remote.client.supports_terminal_palette()
+        {
+            card = card
+                .child(
+                    div()
+                        .mt(px(space::SM))
+                        .px(px(space::MD))
+                        .typo(Type::BODY_SM)
+                        .text_color(rgb(t.warning))
+                        .child("服务端未同步终端配色，部分应用可能显示灰色。升级 Qterm Server 可自动同步。"),
+                )
+                .child(self.env_menu_row(
+                    "env-copy-palette",
+                    "copy",
+                    "复制临时配色命令（Shell）",
+                    false,
+                    cx.listener(|v, _, _, cx| {
+                        let palette = v.theme().terminal_palette();
+                        let command = qterm_runtime::remote::legacy_palette_command(palette);
+                        cx.write_to_clipboard(ClipboardItem::new_string(command));
+                        v.close_top_dialog(cx);
+                        v.message("已复制，请在目标终端的 Bash 或 Zsh 中执行，再启动应用", cx);
+                    }),
+                ));
+        }
+
         // Open environments section (compact single-row entries)
         if !self.parked.is_empty() {
             let mut sec = div()

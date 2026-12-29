@@ -2,6 +2,7 @@
 //! publishes visible cells. The server owns replies for remote sessions.
 mod conpty;
 mod links;
+mod palette;
 mod protocol;
 mod snapshot;
 mod stream;
@@ -12,12 +13,13 @@ use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
     grid::{Dimensions, Scroll},
     term::{Config, Osc52, TermMode},
-    vte::ansi::{Processor, Rgb},
+    vte::ansi::Processor,
 };
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use stream::Stream;
 
 pub use links::{Link, LinkSource};
+pub use palette::{Colors, Palette};
 pub use protocol::http_link;
 pub use viewport::{Cell, Color, Cursor, Frame, Modes, MouseMode, Position, SelectionKind};
 
@@ -87,6 +89,9 @@ pub struct Screen {
     stream: Stream,
     events: Events,
     role: Role,
+    palette: Palette,
+    colors: OnceLock<Arc<Colors>>,
+    scheme_updates: bool,
     size: Size,
     region: Option<(usize, usize)>,
     mouse_pixels: bool,
@@ -101,6 +106,10 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(role: Role, size: Size) -> Self {
+        Self::with_palette(role, size, Palette::default())
+    }
+
+    pub fn with_palette(role: Role, size: Size, palette: Palette) -> Self {
         let size = Size::new(size.columns, size.rows);
         let events = Events::default();
         let config = Config {
@@ -114,6 +123,9 @@ impl Screen {
             events,
             size,
             role,
+            palette,
+            colors: OnceLock::new(),
+            scheme_updates: false,
             parser: Processor::default(),
             stream: Stream::default(),
             region: None,
@@ -151,7 +163,7 @@ impl Screen {
     }
 
     pub fn reset(&mut self) {
-        *self = Self::new(self.role, self.size);
+        *self = Self::with_palette(self.role, self.size, self.palette);
     }
 
     pub fn clear(&mut self) {
@@ -199,7 +211,7 @@ impl Screen {
         let mut effects = Vec::new();
         let mut stream = std::mem::take(&mut self.stream);
         stream.feed(bytes, |chunk| {
-            let suppress = self.replay_prefix || replay;
+            let suppress = replay || (self.replay_prefix && self.role != Role::Server);
             self.replay_prefix = false;
             self.sequence(chunk, &mut effects, suppress);
             // Only the first complete sequence can have begun before the change.
@@ -215,8 +227,11 @@ impl Screen {
     }
 
     fn sequence(&mut self, bytes: &[u8], effects: &mut Vec<Effect>, replay: bool) {
-        if bytes.starts_with(b"\x1b]") {
-            if let Some(effect) = protocol::osc(bytes) {
+        if let Some(data) = bytes.strip_prefix(b"\x1b]") {
+            let Some((body, end)) = protocol::osc_body(data) else {
+                return;
+            };
+            if let Some(effect) = protocol::osc_effect(body) {
                 if let Effect::Cwd(path) = &effect {
                     self.cwd = Some(path.clone());
                 }
@@ -227,12 +242,11 @@ impl Screen {
             }
             // Ignore titles, invalid/unsupported clipboard requests and other
             // control strings. Only palette and hyperlink state is sent to VTE.
-            let op = bytes[2..].split(|b| *b == b';').next().unwrap_or_default();
-            if !matches!(
-                op,
-                b"4" | b"8" | b"10" | b"11" | b"12" | b"104" | b"110" | b"111" | b"112"
-            ) || bytes.len() > 16384
-            {
+            if bytes.len() > 16384 {
+                return;
+            }
+            if !body.starts_with("8;") {
+                self.color_sequence(body, end, effects, replay);
                 return;
             }
         }
@@ -241,7 +255,23 @@ impl Screen {
         }
         let mut data = bytes;
         match bytes {
+            b"\x1b[?2031h" | b"\x1b[?2031l" => {
+                self.scheme_updates = bytes.ends_with(b"h");
+                return;
+            }
+            b"\x1b[?996n" | b"\x1b[?2031$p" => {
+                if !replay && self.role != Role::Viewer {
+                    effects.push(if bytes.ends_with(b"n") {
+                        self.scheme_report()
+                    } else {
+                        let state = if self.scheme_updates { 1 } else { 2 };
+                        Effect::Reply(format!("\x1b[?2031;{state}$y"))
+                    });
+                }
+                return;
+            }
             b"\x1bc" => {
+                self.reset_colors();
                 self.mouse_pixels = false;
                 self.region = None;
             }
@@ -265,6 +295,10 @@ impl Screen {
             }
             _ => {}
         }
+        self.advance_vte(data, effects, replay);
+    }
+
+    fn advance_vte(&mut self, data: &[u8], effects: &mut Vec<Effect>, replay: bool) {
         self.parser.advance(&mut self.term, data);
         if data == b"\x1b[?1049l" && self.role != Role::Desktop {
             self.term
@@ -273,7 +307,7 @@ impl Screen {
         }
         let mut events = self.events.0.lock().unwrap();
         for event in events.drain(..) {
-            if replay && self.role != Role::Server {
+            if replay {
                 continue;
             }
             if matches!(event, Event::Bell) && self.role != Role::Server {
@@ -284,17 +318,7 @@ impl Screen {
             }
             let reply = match event {
                 Event::PtyWrite(s) => s,
-                Event::ColorRequest(index, format) => {
-                    let default = match index {
-                        257 => Rgb { r: 9, g: 10, b: 12 },
-                        _ => Rgb {
-                            r: 241,
-                            g: 243,
-                            b: 245,
-                        },
-                    };
-                    format(self.term.colors()[index].unwrap_or(default))
-                }
+                Event::ColorRequest(index, format) => format(self.query_color(index)),
                 Event::TextAreaSizeRequest(format) => format(WindowSize {
                     num_cols: self.size.columns as u16,
                     num_lines: self.size.rows as u16,

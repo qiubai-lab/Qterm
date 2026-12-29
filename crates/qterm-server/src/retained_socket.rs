@@ -15,7 +15,7 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
-use qterm_protocol::remote::{IDLE_SECS, OUTPUT_WINDOW};
+use qterm_protocol::remote::{IDLE_SECS, OUTPUT_WINDOW, TerminalPalette};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -151,6 +151,7 @@ pub async fn upgrade(
                 session_id: String,
                 instance_id: String,
                 runtime_key: Option<String>,
+                palette: Option<TerminalPalette>,
             }
             let Ok(input) = serde_json::from_str::<Attach>(&text) else {
                 return;
@@ -172,7 +173,7 @@ pub async fn upgrade(
                 input.runtime_key.as_deref(),
             );
             match result {
-                Ok(session) => attach(socket, state, owner.0, session).await,
+                Ok(session) => attach(socket, state, owner.0, session, input.palette).await,
                 Err((code, message)) => {
                     let frame = json!({"type":"error","error":{"code":code,"message":message}});
                     let _ = send(&mut socket, Message::Text(frame.to_string().into())).await;
@@ -185,6 +186,7 @@ pub async fn upgrade(
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Control {
     Resize { columns: u32, rows: u32 },
+    Palette { palette: TerminalPalette },
     AcceptHostKey,
     RejectHostKey,
     Close,
@@ -195,13 +197,14 @@ pub async fn attach(
     state: Arc<ServerState>,
     owner: String,
     session: Arc<RetainedSession>,
+    palette: Option<TerminalPalette>,
 ) {
     let Ok(permit) = crate::data_access::Permit::new(&state, &owner) else {
         return;
     };
     let prepared = {
         let session = session.clone();
-        tokio::task::spawn_blocking(move || session.attach()).await
+        tokio::task::spawn_blocking(move || session.attach(palette)).await
     };
     let Ok(Ok((client, ready, snapshot, mut output))) = prepared else {
         let _ = send_data(
@@ -312,6 +315,11 @@ pub async fn attach(
                     Some(Ok(Message::Text(text)))=>match serde_json::from_str::<Control>(&text){
                         Ok(Control::Ack{bytes}) if bytes>0 && bytes<=outstanding=>{outstanding-=bytes;Ok(())},
                         Ok(Control::Close) if session.writable(client)=>{session.stop();state.retained.lock().unwrap().remove(&id);state.owners.lock().unwrap().remove(&id);state.catalog_changes.send_modify(|changes|changes.sessions+=1);break;},
+                        Ok(Control::Palette{palette}) if snapshot_done && session.writable(client)=>{
+                            let session = session.clone();
+                            tokio::task::spawn_blocking(move || session.set_palette(client, palette))
+                                .await.unwrap_or_else(|_| Err(ApiError::invalid()))
+                        }
                         Ok(Control::Resize{columns,rows}) if session.writable(client)=>session.resize(columns,rows),
                         Ok(Control::AcceptHostKey) if session.writable(client)=>session.control.host_key(&id,true),
                         Ok(Control::RejectHostKey) if session.writable(client)=>session.control.host_key(&id,false),

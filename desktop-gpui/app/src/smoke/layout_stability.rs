@@ -108,6 +108,31 @@ pub(super) async fn exercise(
             cx.notify();
         });
         check_bounds!(format!("theme-{theme:?}"));
+        // Check the cached frame that GPUI actually paints. Palette updates
+        // cross the parser thread and may arrive on the next render.
+        let mut applied = false;
+        for _ in 0..25 {
+            applied = this.update(cx, |v, _| {
+                let t = v.theme();
+                v.env
+                    .pane()
+                    .and_then(|p| p.frame.as_ref())
+                    .is_some_and(|frame| {
+                        let colors = &frame.colors;
+                        colors.foreground == t.foreground
+                            && colors.background == t.canvas
+                            && colors.cursor == t.cursor
+                            && t.ansi.iter().enumerate().all(|(i, &value)| {
+                                colors.resolve(qterm_terminal::Color::Palette(i as u8), 0) == value
+                            })
+                    })
+            })?;
+            if applied {
+                break;
+            }
+            settle(cx).await;
+        }
+        ensure!(applied, "terminal frame did not follow {theme:?}");
         #[cfg(target_os = "macos")]
         {
             let native = handle.update(cx, |_, window, _| window.appearance())?;

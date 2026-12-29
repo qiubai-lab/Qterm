@@ -105,8 +105,9 @@ impl Style {
 impl Paint<'_> {
     fn style(&self, cell: &Cell, pos: Position) -> Style {
         let t = self.theme;
-        let mut fg = t.color(cell.fg, t.foreground);
-        let mut bg = t.color(cell.bg, t.canvas);
+        let colors = &self.frame.colors;
+        let mut fg = colors.resolve(cell.fg, colors.foreground);
+        let mut bg = colors.resolve(cell.bg, colors.background);
         if cell.inverse {
             std::mem::swap(&mut fg, &mut bg)
         }
@@ -128,8 +129,8 @@ impl Paint<'_> {
             && self.frame.cursor == Some((pos, Cursor::Block))
             && self.marked.is_empty()
         {
-            bg = t.cursor;
-            fg = t.canvas;
+            bg = colors.cursor;
+            fg = colors.background;
         }
         Style {
             fg: t.readable(fg, bg),
@@ -175,7 +176,7 @@ impl Paint<'_> {
                         }
                     }
                     let rect = g.cell(start, x - start.col);
-                    if style.bg != self.theme.canvas {
+                    if style.bg != self.frame.colors.background {
                         window.paint_quad(fill(rect, rgb(style.bg)));
                     }
                     if !style.underline && !style.strike {
@@ -250,7 +251,7 @@ impl Paint<'_> {
             window.paint_quad(fill(
                 rect,
                 rgb(if self.focused {
-                    self.theme.cursor
+                    self.frame.colors.cursor
                 } else {
                     self.theme.dim
                 }),
@@ -262,6 +263,52 @@ impl Paint<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_uses_the_same_overrides_as_osc_queries() {
+        use qterm_terminal::{Effect, Role, Screen};
+        let mut screen = Screen::new(Role::Desktop, Size::new(10, 3));
+        screen.write(b"\x1b[31mA\x1b[38;5;224mB\x1b[0mC\x1b[38;2;17;34;255mD");
+        screen.write(b"\x1b]4;1;#123456;224;#223344\x07\x1b]10;#112233;#445566;#778899\x07");
+        let replies = screen.write(b"\x1b]4;1;?;224;?\x07\x1b]10;?;?;?\x07");
+        let frame = screen.frame();
+        let paint = Paint {
+            grid: GridBox {
+                bounds: Bounds::default(),
+                advance: px(8.),
+                height: px(16.),
+                font_size: px(14.),
+            },
+            theme: qterm_core::domain::settings::AppTheme::Dark.into(),
+            frame: &frame,
+            hovered_link: 0..0,
+            focused: true,
+            cursor_visible: true,
+            marked: "",
+        };
+        let style = |col| paint.style(&frame.row(0)[col], Position { row: 0, col });
+        let painted = [
+            style(0).fg,
+            style(1).fg,
+            style(2).fg,
+            style(2).bg,
+            style(4).bg,
+        ];
+        assert_eq!(painted, [0x123456, 0x223344, 0x112233, 0x445566, 0x778899]);
+        assert_eq!(style(3).fg, 0x1122ff);
+        let expected: Vec<_> = ["4;1", "4;224", "10", "11", "12"]
+            .into_iter()
+            .zip(painted)
+            .map(|(code, color)| {
+                let [_, r, g, b] = color.to_be_bytes();
+                Effect::Reply(format!(
+                    "\x1b]{code};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x07"
+                ))
+            })
+            .collect();
+        assert_eq!(replies, expected);
+    }
+
     #[test]
     fn scaled_grid_and_mouse_coordinates_agree() {
         for scale in [1., 1.25, 1.5, 2.] {

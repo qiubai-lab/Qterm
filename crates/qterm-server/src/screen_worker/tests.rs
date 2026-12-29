@@ -2,6 +2,10 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::PathBuf;
 
+fn create_screen(worker: &ScreenWorker, id: &str) {
+    create(worker, id, TerminalSize::new(80, 24).unwrap(), None, None).unwrap();
+}
+
 fn worker() -> ScreenWorker {
     ScreenWorker::default()
 }
@@ -35,8 +39,8 @@ fn kill(worker: &ScreenWorker) {
 #[test]
 fn crash_recovers_all_screens_checkpoint_tail_dimensions_cwd_and_partial_sequences() {
     let worker = worker();
-    create(&worker, "first", 80, 24, None).unwrap();
-    create(&worker, "second", 80, 24, None).unwrap();
+    create_screen(&worker, "first");
+    create_screen(&worker, "second");
     write(
         &worker,
         "first",
@@ -83,7 +87,7 @@ fn crash_recovers_all_screens_checkpoint_tail_dimensions_cwd_and_partial_sequenc
 #[test]
 fn rejected_request_and_repeated_destroy_do_not_poison_other_screens() {
     let worker = worker();
-    create(&worker, "live", 80, 24, None).unwrap();
+    create_screen(&worker, "live");
     write(&worker, "live", b"keep");
     assert!(
         worker
@@ -100,14 +104,14 @@ fn rejected_request_and_repeated_destroy_do_not_poison_other_screens() {
             .unwrap()
             .contains("keep")
     );
-    create(&worker, "new", 80, 24, None).unwrap();
+    create_screen(&worker, "new");
 }
 
 #[test]
 fn temporary_startup_failure_retains_offline_output_and_delivers_queries_only_once() {
     let mut worker = worker();
     let script = worker.config.worker.clone();
-    create(&worker, "first", 80, 24, None).unwrap();
+    create_screen(&worker, "first");
     assert_eq!(
         write(&worker, "first", b"old\x1b[6n")["responses"]
             .as_array()
@@ -129,7 +133,7 @@ fn temporary_startup_failure_retains_offline_output_and_delivers_queries_only_on
     assert_eq!(result["responses"].as_array().unwrap().len(), 1);
     kill(&worker);
     assert_eq!(snapshot(&worker, "first")["responses"], json!([]));
-    create(&worker, "new", 80, 24, None).unwrap();
+    create_screen(&worker, "new");
 }
 
 #[test]
@@ -154,7 +158,7 @@ fn an_operation_completed_before_a_crash_is_replayed_exactly_once() {
     let mut worker = worker();
     let dir = tempfile::tempdir().unwrap();
     worker.config.fault = Some(format!("once:{}", dir.path().join("marker").display()));
-    create(&worker, "first", 80, 24, None).unwrap();
+    create_screen(&worker, "first");
     let result = write(&worker, "first", b"once\x1b[6n");
     assert_eq!(result["responses"].as_array().unwrap().len(), 1);
     assert_eq!(
@@ -171,8 +175,8 @@ fn an_operation_completed_before_a_crash_is_replayed_exactly_once() {
 fn rejected_replay_is_isolated_to_one_screen() {
     let mut worker = worker();
     worker.config.fault = Some("reject".into());
-    create(&worker, "bad", 80, 24, None).unwrap();
-    create(&worker, "good", 80, 24, None).unwrap();
+    create_screen(&worker, "bad");
+    create_screen(&worker, "good");
     write(&worker, "good", b"retained");
     assert!(
         worker
@@ -193,5 +197,41 @@ fn rejected_replay_is_isolated_to_one_screen() {
             .code,
         "screenStateLost"
     );
-    create(&worker, "new", 80, 24, None).unwrap();
+    create_screen(&worker, "new");
+}
+
+#[test]
+fn palette_update_and_partial_query_survive_checkpoint_and_recovery() {
+    let worker = worker();
+    create_screen(&worker, "theme");
+    write(&worker, "theme", b"\x1b[?2031h\x1b]4;1;#123456\x07");
+    let mut colors = qterm_terminal::Palette::default().rgb();
+    colors[2] = [10, 20, 30];
+    colors[17] = [255, 255, 255];
+    let update = json!({"op":"palette","id":"theme","palette":colors});
+    assert_eq!(
+        worker.call(update.clone()).unwrap()["responses"],
+        json!(["\x1b[?997;2n"])
+    );
+    kill(&worker);
+    assert_eq!(worker.call(update).unwrap()["responses"], json!([]));
+    for _ in 0..124 {
+        write(&worker, "theme", b"");
+    }
+    write(&worker, "theme", b"\x1b]4;1;?;2;");
+    assert_eq!(
+        worker.state.lock().unwrap().screens["theme"].restore()["op"],
+        "restore"
+    );
+    kill(&worker);
+    assert_eq!(
+        write(&worker, "theme", b"?\x07\x1b[?996n")["responses"],
+        json!([
+            "\x1b]4;1;rgb:1212/3434/5656\x07",
+            "\x1b]4;2;rgb:0a0a/1414/1e1e\x07",
+            "\x1b[?997;2n",
+        ])
+    );
+    kill(&worker);
+    assert_eq!(snapshot(&worker, "theme")["responses"], json!([]));
 }

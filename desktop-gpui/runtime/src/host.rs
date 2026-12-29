@@ -133,10 +133,19 @@ impl Desktop {
         size: Size,
         purpose: SessionPurpose,
     ) -> io::Result<Session> {
+        self.connect_with_palette(target, size, purpose, Default::default())
+    }
+    pub fn connect_with_palette(
+        self: &Arc<Self>,
+        target: Target,
+        size: Size,
+        purpose: SessionPurpose,
+        palette: qterm_terminal::Palette,
+    ) -> io::Result<Session> {
         if matches!(target, Target::Local { .. }) && purpose != SessionPurpose::Terminal {
             return Err(io::Error::other("本机工具不启动终端"));
         }
-        let (session, driver) = Session::create(Role::Desktop, size)?;
+        let (session, driver) = Session::create_with_palette(Role::Desktop, size, palette)?;
         self.handle
             .spawn(transport::run(self.clone(), target, size, driver, purpose));
         Ok(session)

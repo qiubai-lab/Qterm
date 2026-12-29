@@ -120,6 +120,7 @@ impl Cell {
 
 #[derive(Clone, Debug)]
 pub struct Frame {
+    pub colors: Arc<crate::Colors>,
     pub size: Size,
     pub cells: Vec<Cell>,
     pub cursor: Option<(Position, Cursor)>,
@@ -221,6 +222,7 @@ impl Screen {
                 shape,
             ));
         Frame {
+            colors: self.frame_colors(),
             size: self.size,
             cells,
             offset,

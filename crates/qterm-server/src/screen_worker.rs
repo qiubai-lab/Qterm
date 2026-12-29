@@ -5,6 +5,8 @@ pub use engine::run;
 mod recovery;
 use crate::error::{ApiError, Result};
 use process::{Config, Failure, Process};
+use qterm_core::domain::session::TerminalSize;
+use qterm_protocol::remote::TerminalPalette;
 use recovery::Screen;
 use serde_json::{Value, json};
 use std::{
@@ -90,7 +92,10 @@ impl ScreenWorker {
             }
             return Ok(json!({"ok":true}));
         }
-        if !matches!(op.as_str(), "create" | "write" | "resize" | "snapshot") {
+        if !matches!(
+            op.as_str(),
+            "create" | "write" | "resize" | "snapshot" | "palette"
+        ) {
             return Err(ApiError::invalid());
         }
         if op != "create" && !state.screens.contains_key(&id) {
@@ -136,7 +141,7 @@ impl ScreenWorker {
         } else {
             let screen = state.screens.get_mut(&id).unwrap();
             screen.record(request, true);
-            if matches!(op.as_str(), "write" | "snapshot") {
+            if matches!(op.as_str(), "write" | "snapshot" | "palette") {
                 screen.complete(&mut response);
             }
         }
@@ -172,12 +177,13 @@ fn state_lost() -> ApiError {
 pub fn create(
     worker: &ScreenWorker,
     id: &str,
-    columns: u32,
-    rows: u32,
+    size: TerminalSize,
     windows_pty: Option<Value>,
+    palette: Option<TerminalPalette>,
 ) -> Result<()> {
     worker.call(
-        json!({"op":"create","id":id,"columns":columns,"rows":rows,"windowsPty":windows_pty}),
+        json!({"op":"create","id":id,"columns":size.columns,"rows":size.rows,
+            "windowsPty":windows_pty,"palette":palette}),
     )?;
     Ok(())
 }

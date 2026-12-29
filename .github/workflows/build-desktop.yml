@@ -136,7 +136,7 @@ jobs:
           python -m pip install asyncssh==2.25.0 psutil==7.0.0 websockets==13.1
           if [[ "$RUNNER_OS" == Windows ]]; then python scripts/test-server-screen-recovery.py; fi
           cd desktop-gpui
-          cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh -- --ignored --test-threads=1
+          cargo test --locked -p qterm-runtime --test accounts --test files --test git --test remote --test ssh --test terminal_palette -- --ignored --test-threads=1
       - name: Verify legacy configuration migration
         if: github.event_name == 'workflow_dispatch' && env.FULL_CHECKS == 'true' && runner.os == 'Windows'
         run: python scripts/test-gpui-migration.py
