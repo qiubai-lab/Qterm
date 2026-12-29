@@ -3,25 +3,25 @@ node = "24"
 "npm:pnpm" = "11.0.8"
 rust = "1.97.1"
 
+[env]
+# An empty override lets rustup use each workspace's rust-toolchain.toml.
+# A task-level unset can leave mise's inherited root toolchain in place.
+RUSTUP_TOOLCHAIN = ""
+
 [tasks.dev]
 alias = "dev-gpui"
 description = "Run Qterm Dev with its own desktop profile"
 dir = "desktop-gpui"
-# Let rustup read desktop-gpui/rust-toolchain.toml instead of the root pin.
-env = { RUSTUP_TOOLCHAIN = false }
 run = "cargo run --locked -p qterm-desktop --"
 
 [tasks.dev-server]
 description = "Run the local Qterm HTTP and WebSocket API"
 # Let the first-run password prompt use the terminal directly.
 raw = true
-env = { RUSTUP_TOOLCHAIN = false }
 run = "python3 scripts/dev_server.py"
 run_windows = "python scripts/dev_server.py"
 
 [tasks.install-local]
 description = "Build and install Qterm GPUI from source on macOS or Windows x64"
-# The packaging script runs Cargo in desktop-gpui/ with its own toolchain.
-env = { RUSTUP_TOOLCHAIN = false }
 run = "python3 scripts/gpui_install_local.py"
 run_windows = "python scripts/gpui_install_local.py"
