@@ -24,6 +24,7 @@ pub(crate) const SERVER_ICON_PRESETS: [(&str, u32); 10] = [
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub high_contrast: bool,
+    pub(crate) floating_window: bool,
     pub chrome: u32,
     pub canvas: u32,
     pub surface: u32,
@@ -78,6 +79,7 @@ impl From<AppTheme> for Theme {
         match theme {
             AppTheme::Dark => Self {
                 high_contrast: false,
+                floating_window: false,
                 chrome: 0x151619,
                 canvas: TerminalPalette::DARK.background,
                 surface: 0x111316,
@@ -128,6 +130,7 @@ impl From<AppTheme> for Theme {
             },
             AppTheme::Light => Self {
                 high_contrast: false,
+                floating_window: false,
                 chrome: 0xe7ebe9,
                 canvas: 0xf3f5f4,
                 surface: 0xfbfcfb,
@@ -181,6 +184,7 @@ impl From<AppTheme> for Theme {
             },
             AppTheme::Cyberpunk => Self {
                 high_contrast: false,
+                floating_window: false,
                 chrome: 0x0d1117,
                 canvas: 0x07090d,
                 surface: 0x10151c,

@@ -18,6 +18,35 @@ use std::time::Duration;
 type View = WeakEntity<Workbench>;
 type Handle = WindowHandle<Workbench>;
 
+#[cfg(windows)]
+fn check_floating_frame(window: &gpui::Window) -> Result<()> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_NCRENDERING_ENABLED, DwmGetWindowAttribute};
+
+    let handle = HasWindowHandle::window_handle(window)
+        .ok()
+        .context("missing native window handle")?;
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        anyhow::bail!("expected a Win32 floating window");
+    };
+    let mut enabled = 0i32;
+    // SAFETY: Both the borrowed HWND and the BOOL output live through the call.
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            handle.hwnd.get() as _,
+            DWMWA_NCRENDERING_ENABLED as u32,
+            std::ptr::from_mut(&mut enabled).cast(),
+            size_of_val(&enabled) as u32,
+        )
+    };
+    ensure!(result >= 0, "failed to query the DWM frame: {result:#x}");
+    ensure!(
+        enabled == 0,
+        "DWM still paints the floating window's non-client frame"
+    );
+    Ok(())
+}
+
 async fn pause(cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(60))
@@ -235,17 +264,19 @@ pub(super) async fn exercise(
         })
         .await?;
         child.update(cx, |v, w, _| -> Result<()> {
+            #[cfg(windows)]
+            check_floating_frame(w)?;
             let grid = v.env.pane().unwrap().grid.unwrap().bounds;
-            let viewport = w.viewport_size();
+            let panel = v.content_bounds(w);
             // GPUI snaps padding, header and border separately at fractional scales.
             let snap = |value| w.pixel_snap(px(value));
             let x = snap(design::TERMINAL_PADDING);
             let y = snap(crate::terminal::GRID_PADDING_Y);
             for edge in [
-                grid.left() - x,
-                viewport.width - grid.right() - x,
-                grid.top() - y - snap(geometry::FLOAT_HEADER_HEIGHT),
-                viewport.height - grid.bottom() - y,
+                grid.left() - panel.left() - x,
+                panel.right() - grid.right() - x,
+                grid.top() - panel.top() - y - snap(geometry::FLOAT_HEADER_HEIGHT),
+                panel.bottom() - grid.bottom() - y,
             ] {
                 ensure!(
                     w.pixel_snap(edge) == snap(design::TERMINAL_BORDER),
@@ -360,14 +391,15 @@ pub(super) async fn exercise(
         .await;
     // Use the actual titlebar button, including hover and pointer routing.
     let a_window: AnyWindowHandle = a.into();
-    let position = a_window.update(cx, |_, w, _| {
+    let position = a.update(cx, |v, w, _| {
         w.activate_window();
         let extra = if crate::platform::window::needs_floating_close_button(w) {
             29.
         } else {
             0.
         };
-        gpui::point(w.viewport_size().width - px(18. + extra), px(14.))
+        let panel = v.content_bounds(w);
+        gpui::point(panel.right() - px(18. + extra), panel.top() + px(14.))
     })?;
     pause(cx).await;
     click(a_window, position, cx).await?;

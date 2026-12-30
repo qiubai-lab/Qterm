@@ -1,5 +1,7 @@
 #[cfg(all(qterm_dev, target_os = "linux"))]
 pub(crate) mod dev_icon;
+#[cfg(windows)]
+pub(crate) mod floating_frame;
 mod pin;
 use crate::workbench::Workbench;
 use gpui::{prelude::*, *};
@@ -71,29 +73,11 @@ pub(crate) fn floating_resize_handles(tiling: Tiling) -> impl Iterator<Item = Di
     })
 }
 
-#[cfg(windows)]
-pub(crate) fn hide_floating_window_border(window: &Window) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DwmSetWindowAttribute,
-    };
-
-    if let Ok(handle) = HasWindowHandle::window_handle(window)
-        && let RawWindowHandle::Win32(handle) = handle.as_raw()
-    {
-        // Windows 11 paints a second line over the top of the client area.
-        // Older DWM versions ignore this attribute. Keep the native resize frame.
-        let color = DWMWA_COLOR_NONE;
-        // SAFETY: The HWND is borrowed from the live window and DWM copies
-        // the COLORREF synchronously.
-        unsafe {
-            DwmSetWindowAttribute(
-                handle.hwnd.get() as _,
-                DWMWA_BORDER_COLOR as u32,
-                std::ptr::from_ref(&color).cast(),
-                size_of_val(&color) as u32,
-            );
-        }
+pub(crate) fn floating_inset(window: &Window) -> Pixels {
+    if floating_corner_radius(window) > px(0.) {
+        window.pixel_snap(px(crate::design::size::FLOAT_SHADOW_INSET))
+    } else {
+        px(0.)
     }
 }
 

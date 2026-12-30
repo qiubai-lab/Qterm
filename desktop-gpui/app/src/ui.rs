@@ -632,19 +632,19 @@ impl Render for HoverTipOverlay {
                         let below = anchor.bottom() + gap;
                         let above = anchor.top() - gap - size.height;
                         let y = if anchor.bottom() + px(14.) + size.height > bounds.bottom()
-                            && above >= px(8.)
+                            && above >= bounds.top() + px(8.)
                         {
                             above
                         } else {
                             below
                         };
                         let pos = crate::popover::clamp_origin(
-                            point(anchor.center().x - size.width * 0.5, y),
+                            point(anchor.center().x - size.width * 0.5, y) - bounds.origin,
                             size.width.into(),
                             size.height.into(),
                             bounds.size,
                         );
-                        bubble.prepaint_at(pos, window, cx);
+                        bubble.prepaint_at(bounds.origin + pos, window, cx);
                         bubble
                     },
                     |_, mut el, window, cx| el.paint(window, cx),

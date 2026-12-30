@@ -17,6 +17,16 @@ pub struct Divider {
 }
 
 impl Workbench {
+    /// The terminal and its overlays share the same origin inside the native window.
+    pub(crate) fn content_bounds(&self, window: &Window) -> Bounds<Pixels> {
+        let bounds = Bounds::new(Point::default(), window.viewport_size());
+        if self.owner.is_some() {
+            bounds.inset(crate::platform::window::floating_inset(window))
+        } else {
+            bounds
+        }
+    }
+
     // Follow a press through redraws, occluding panels and releases outside
     // the original hitbox. Don't forward the gesture to a terminal underneath.
     fn track_pointer(view: &Entity<Self>, window: &mut Window) {
@@ -276,6 +286,8 @@ impl Render for Workbench {
             .sync_window_appearance(self.app_settings.appearance.theme, cx);
         let t = self.theme();
         self.sync_terminal_palette(t.terminal_palette());
+        let content = self.content_bounds(window);
+        let inset = content.left();
         let mut root = div()
             .id("workbench")
             .role(Role::Application)
@@ -287,6 +299,10 @@ impl Render for Workbench {
             .overflow_hidden()
             // In a floating window the rounded terminal is the only background.
             .when(self.owner.is_none(), |root| root.bg(rgb(t.canvas)))
+            .when(inset > px(0.) && !self.env.locked, |root| {
+                root.rounded(crate::platform::window::floating_corner_radius(window))
+                    .shadow(t.floating_window_shadow())
+            })
             .font(crate::theme::ui_font())
             .text_color(rgb(t.text))
             .typo(Type::BODY)
@@ -447,10 +463,10 @@ impl Render for Workbench {
                 ),
             );
         }
-        let (below, above) = self.popover_layers(window.viewport_size(), cx);
+        let (below, above) = self.popover_layers(content, cx);
         root = root
             .children(below)
-            .children(self.dialog_layers(window.viewport_size(), window.is_a11y_active(), cx))
+            .children(self.dialog_layers(content.size, window.is_a11y_active(), cx))
             .children(above);
         root = root.child(self.hover_tip.clone());
         if self.owner.is_some()
@@ -471,7 +487,7 @@ impl Render for Workbench {
         let view = cx.entity();
         let focus = self.focus.clone();
         let refresh_input = self.marked.take_refresh();
-        root.child(
+        let root = root.child(
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
@@ -488,6 +504,11 @@ impl Render for Workbench {
             )
             .absolute()
             .inset_0(),
-        )
+        );
+        if inset > px(0.) {
+            div().size_full().p(inset).child(root).into_any_element()
+        } else {
+            root.into_any_element()
+        }
     }
 }

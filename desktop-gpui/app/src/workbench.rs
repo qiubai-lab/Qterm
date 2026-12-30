@@ -302,8 +302,12 @@ impl Workbench {
     }
 
     pub fn theme(&self) -> Theme {
-        self.display
-            .apply(self.app_settings.appearance.theme.into())
+        Theme {
+            floating_window: self.owner.is_some(),
+            ..self
+                .display
+                .apply(self.app_settings.appearance.theme.into())
+        }
     }
     pub fn message(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         let message = message.into();

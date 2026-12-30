@@ -59,6 +59,8 @@ pub mod size {
     pub const FLOAT_HEIGHT: f32 = 328.;
     pub const FLOAT_MIN_WIDTH: f32 = 324.;
     pub const FLOAT_MIN_HEIGHT: f32 = 180.;
+    /// Transparent space outside the terminal for the client-drawn Windows shadow.
+    pub const FLOAT_SHADOW_INSET: f32 = if cfg!(windows) { super::space::XL } else { 0. };
     pub const HOST_INFO_WIDTH: f32 = 326.;
     pub const HOST_INFO_HEIGHT: f32 = 258.;
     pub const FLOAT_COMPACT_HEIGHT: f32 = HOST_INFO_HEIGHT + 2. * super::space::MD;

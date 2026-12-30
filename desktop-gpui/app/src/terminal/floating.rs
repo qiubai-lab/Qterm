@@ -19,9 +19,12 @@ use uuid::Uuid;
 type Handle = WindowHandle<Workbench>;
 
 fn placement(area: Bounds<Pixels>, count: usize) -> Bounds<Pixels> {
-    let width = px(geometry::FLOAT_WIDTH).min(area.size.width);
-    let height = px(geometry::FLOAT_HEIGHT).min(area.size.height);
-    let inset = px(space::XL + (count % 8) as f32 * geometry::TITLEBAR);
+    // Preserve the visible size and cascade position, including the first
+    // window's distance from the work area edges.
+    let shadow = geometry::FLOAT_SHADOW_INSET;
+    let width = px(geometry::FLOAT_WIDTH + 2. * shadow).min(area.size.width);
+    let height = px(geometry::FLOAT_HEIGHT + 2. * shadow).min(area.size.height);
+    let inset = px(space::XL - shadow + (count % 8) as f32 * geometry::TITLEBAR);
     Bounds::new(
         point(
             (area.right() - width - inset).max(area.left()),
@@ -114,8 +117,8 @@ impl Workbench {
             window_bounds: Some(WindowBounds::Windowed(placement(area, count))),
             display_id: display.map(|d| d.id()),
             window_min_size: Some(size(
-                px(geometry::FLOAT_MIN_WIDTH),
-                px(geometry::FLOAT_MIN_HEIGHT),
+                px(geometry::FLOAT_MIN_WIDTH + 2. * geometry::FLOAT_SHADOW_INSET),
+                px(geometry::FLOAT_MIN_HEIGHT + 2. * geometry::FLOAT_SHADOW_INSET),
             )),
             titlebar: Some(TitlebarOptions {
                 title: Some(
@@ -174,8 +177,6 @@ impl Workbench {
             },
         };
         let opening = cx.open_window(options, move |window, cx| {
-            #[cfg(windows)]
-            crate::platform::window::hide_floating_window_border(window);
             let handle = window.window_handle().downcast::<Self>().unwrap();
             // open_window is asynchronous. Claim the grid only after a native
             // window exists, and only if the same session is still available.
@@ -203,6 +204,8 @@ impl Workbench {
             };
             setup.env.panes.insert(id.clone(), pane);
             let root = cx.new(|cx| {
+                #[cfg(windows)]
+                crate::platform::window::floating_frame::install(window, cx);
                 let mut view = Self::for_window(setup, window, cx);
                 view.toggle_pin(window, cx);
                 if let Some(main) = parent.upgrade() {
@@ -495,7 +498,7 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::placement;
+    use super::{geometry, placement, space};
     use gpui::{Bounds, point, px, size};
 
     #[test]
@@ -503,6 +506,13 @@ mod tests {
         let area = Bounds::new(point(px(-1800.), px(30.)), size(px(1800.), px(1100.)));
         let first = placement(area, 0);
         let second = placement(area, 1);
+        let panel = first.inset(px(geometry::FLOAT_SHADOW_INSET));
+        assert_eq!(
+            panel.size,
+            size(px(geometry::FLOAT_WIDTH), px(geometry::FLOAT_HEIGHT))
+        );
+        assert_eq!(area.right() - panel.right(), px(space::XL));
+        assert_eq!(area.bottom() - panel.bottom(), px(space::XL));
         assert!(second.left() < first.left() && second.top() < first.top());
         for n in 0..16 {
             let bounds = placement(area, n);

@@ -259,7 +259,7 @@ impl Workbench {
 
     pub(crate) fn popover_layers(
         &mut self,
-        viewport: Size<Pixels>,
+        viewport: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) -> (Vec<AnyElement>, Vec<AnyElement>) {
         let mut below = Vec::new();
@@ -298,16 +298,19 @@ impl Workbench {
     fn render_popover(
         &self,
         pop: &Popover,
-        viewport: Size<Pixels>,
+        bounds: Bounds<Pixels>,
         offset: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
+        let viewport = bounds.size;
+        // The floating connection picker is header-relative. Context menus
+        // use pointer positions in native window coordinates.
         if let Some(picker) = &pop.picker {
             return self.picker_view(picker, pop.anchor, viewport, offset, cx);
         }
         let height = pop.estimated_height().min(f32::from(viewport.height) - 16.);
-        let origin = clamp_origin(pop.anchor, pop.width, height, viewport);
+        let origin = clamp_origin(pop.anchor - bounds.origin, pop.width, height, viewport);
         let layer_id = pop.layer_id;
 
         let mut list = div()

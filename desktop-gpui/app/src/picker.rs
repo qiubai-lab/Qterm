@@ -835,7 +835,9 @@ impl Workbench {
             return;
         };
         let can_disconnect = self.has_live_session(&block_id);
-        let viewport = window.viewport_size();
+        let bounds = self.content_bounds(window);
+        let anchor = anchor - bounds.origin;
+        let viewport = bounds.size;
         let card_w = size::HOST_INFO_WIDTH;
         let card_h = size::HOST_INFO_HEIGHT;
         let gutter = space::MD;

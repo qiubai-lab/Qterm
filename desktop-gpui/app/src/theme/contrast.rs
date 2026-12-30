@@ -114,6 +114,7 @@ impl Theme {
         let hover = shade(paper, ink);
         Self {
             high_contrast: true,
+            floating_window: self.floating_window,
             chrome: paper,
             canvas: paper,
             surface: paper,

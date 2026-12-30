@@ -15,19 +15,22 @@ fn key(window: Handle, name: &'static str, cx: &mut AsyncApp) -> Result<()> {
     })
 }
 
+async fn click_header(child: Handle, x: f32, cx: &mut AsyncApp) -> Result<()> {
+    let origin = child.update(cx, |v, w, _| v.content_bounds(w).origin)?;
+    let offset = point(
+        px(geometry::FLOAT_HEADER_INSET + x),
+        px(geometry::FLOAT_HEADER_HEIGHT / 2.),
+    );
+    click(child.into(), origin + offset, cx).await
+}
+
 async fn open(child: Handle, cx: &mut AsyncApp) -> Result<()> {
     child.update(cx, |_, w, _| w.activate_window())?;
     wait_for(child, cx, "close animation", |v| {
         v.closing_popovers.is_empty() && v.closing_dialogs.is_empty()
     })
     .await?;
-    let x = geometry::FLOAT_HEADER_INSET + 36.;
-    click(
-        child.into(),
-        point(px(x), px(geometry::FLOAT_HEADER_HEIGHT / 2.)),
-        cx,
-    )
-    .await?;
+    click_header(child, 36., cx).await?;
     wait_for(child, cx, "connection button", |v| {
         v.popover.as_ref().is_some_and(|p| p.picker.is_some())
     })
@@ -102,8 +105,8 @@ pub(in crate::smoke) async fn exercise(
     wait_for(child, cx, "profiles synced", |v| v.env.profiles.len() == 2).await?;
     child.update(cx, |_, w, _| {
         w.resize(gpui::size(
-            px(geometry::FLOAT_MIN_WIDTH),
-            px(geometry::FLOAT_MIN_HEIGHT),
+            px(geometry::FLOAT_MIN_WIDTH + 2. * geometry::FLOAT_SHADOW_INSET),
+            px(geometry::FLOAT_MIN_HEIGHT + 2. * geometry::FLOAT_SHADOW_INSET),
         ))
     })?;
     wait_for(child, cx, "compact picker", |v| {
@@ -142,13 +145,7 @@ pub(in crate::smoke) async fn exercise(
     })?);
     eprintln!("Floating picker: manual auth cancelled, changed only background block");
     pause(cx).await;
-    let x = geometry::FLOAT_HEADER_INSET + 97.;
-    click(
-        child.into(),
-        point(px(x), px(geometry::FLOAT_HEADER_HEIGHT / 2.)),
-        cx,
-    )
-    .await?;
+    click_header(child, 97., cx).await?;
     wait_for(child, cx, "host info", |v| {
         v.dialogs
             .last()

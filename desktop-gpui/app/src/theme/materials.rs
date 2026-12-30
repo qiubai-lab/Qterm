@@ -285,7 +285,43 @@ impl Theme {
         }
     }
 
+    /// Keep both the ambient and contact shadows inside the transparent frame.
+    pub fn floating_window_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        let (ambient, contact) = match self.kind() {
+            AppTheme::Light => (0x1b26223d, 0x1b26222e),
+            AppTheme::Dark | AppTheme::Cyberpunk => (0x00000066, 0x00000047),
+        };
+        vec![
+            BoxShadow::new(px(0.), px(2.), Hsla::from(rgba(ambient))).blur_radius(px(4.5)),
+            BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(contact))).blur_radius(px(1.5)),
+        ]
+    }
+
+    // GPUI clips children to a rectangle, even inside a rounded parent. A
+    // full-size overlay shadow would darken the transparent window corners.
+    // Keep the inset highlight and a short contact shadow inside the gutter.
+    fn compact_overlay_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        let (contact, highlight) = match self.kind() {
+            AppTheme::Cyberpunk => (0x0000007a, 0x00ddeb22),
+            AppTheme::Dark => (0x00000070, 0xffffff14),
+            AppTheme::Light => (0x1b26222e, 0xfffffff0),
+        };
+        vec![
+            BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(contact))).blur_radius(px(1.)),
+            BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(highlight))).inset(),
+        ]
+    }
+
     pub fn floating_shadow(&self) -> Vec<BoxShadow> {
+        if self.floating_window {
+            return self.compact_overlay_shadow();
+        }
         if self.high_contrast {
             return Vec::new();
         }
@@ -309,6 +345,9 @@ impl Theme {
     }
 
     pub fn tooltip_shadow(&self) -> Vec<BoxShadow> {
+        if self.floating_window {
+            return self.compact_overlay_shadow();
+        }
         if self.high_contrast {
             return Vec::new();
         }
@@ -614,6 +653,44 @@ mod tests {
         }
     }
 
+    fn assert_shadow_fits(shadows: &[BoxShadow], inset: gpui::Pixels) {
+        assert!(shadows.iter().any(|s| !s.inset));
+        for shadow in shadows.iter().filter(|s| !s.inset) {
+            // GPUI expands each shadow by three blur radii on each side.
+            let extent = shadow.spread_radius + shadow.blur_radius * 3.;
+            assert!(extent + shadow.offset.x.abs() <= inset);
+            assert!(extent + shadow.offset.y.abs() <= inset);
+        }
+    }
+
+    #[test]
+    fn floating_overlays_keep_the_window_corners_clear() {
+        // Banners and menus sit 8 px from the panel edge. Reserve the
+        // outer half of that gap for the arc and overlay transitions.
+        let limit = px(crate::design::space::MD / 2.);
+        for preset in [AppTheme::Dark, AppTheme::Light, AppTheme::Cyberpunk] {
+            let base = Theme::from(preset);
+            let floating = Theme {
+                floating_window: true,
+                ..base
+            };
+            assert_shadow_fits(&floating.tooltip_shadow(), limit);
+            assert_shadow_fits(&floating.floating_shadow(), limit);
+            assert_eq!(
+                floating.floating_window_shadow(),
+                base.floating_window_shadow()
+            );
+            #[cfg(windows)]
+            assert_shadow_fits(
+                &floating.floating_window_shadow(),
+                px(crate::design::size::FLOAT_SHADOW_INSET),
+            );
+            let hc = floating.contrasting(floating.contrast_palette());
+            assert!(hc.tooltip_shadow().is_empty());
+            assert!(hc.floating_shadow().is_empty());
+        }
+    }
+
     #[test]
     fn theme_kind_and_materials_resolve_for_all_presets() {
         for preset in [AppTheme::Dark, AppTheme::Light, AppTheme::Cyberpunk] {
@@ -622,6 +699,7 @@ mod tests {
             assert_ne!(t.panel_bg(), 0);
             assert_ne!(t.control_bg(), 0);
             assert!(!t.floating_shadow().is_empty());
+            assert!(!t.floating_window_shadow().is_empty());
             assert!(!t.tooltip_shadow().is_empty());
             assert!(!t.block_active_shadow().is_empty());
             assert!(t.scrim_bg().a > 0.);
@@ -632,6 +710,7 @@ mod tests {
             let hc = t.contrasting(t.contrast_palette());
             assert_eq!(hc.scrollbar_thumb(), rgb(hc.accent));
             assert!(hc.floating_shadow().is_empty());
+            assert!(hc.floating_window_shadow().is_empty());
             assert!(hc.tooltip_shadow().is_empty());
             assert!(hc.block_active_shadow().is_empty());
         }
