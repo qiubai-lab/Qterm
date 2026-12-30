@@ -36,6 +36,8 @@ pub struct Pane {
     pub session: Option<Session>,
     /// Only populated on the layout owner while the terminal is detached.
     pub floating: Option<gpui::WindowHandle<Workbench>>,
+    /// Refresh placeholder tools on connection changes, not on every PTY frame.
+    pub(crate) tools_ready: bool,
     /// Only populated on the floating surface, which cannot stop a session.
     pub(crate) borrowed: Option<SessionView>,
     pub grid: Option<GridBox>,
@@ -97,7 +99,9 @@ impl Workbench {
         if !self.env.settings.terminal.remote_shell_integration_enabled {
             return None;
         }
-        let status = self.terminal()?.status();
+        // Tools and splits inherit the session's cwd even when its interactive
+        // surface belongs to the floating window.
+        let status = self.env.pane()?.session_view()?.status();
         if status.phase != qterm_runtime::Phase::Ready {
             return None;
         }
@@ -276,7 +280,6 @@ impl Workbench {
         if session.generation != generation {
             return;
         }
-        let visible = visible && pane.floating.is_none();
         pane.damaged = true;
         if pane.floating.is_none()
             && let Some(warning) = session.take_warning()
@@ -284,6 +287,9 @@ impl Workbench {
             self.notice = Some(warning)
         }
         let status = session.status();
+        let ready = status.phase == qterm_runtime::Phase::Ready;
+        let redraw = visible && (pane.floating.is_none() || ready != pane.tools_ready);
+        pane.tools_ready = ready;
         if self.env.settings.terminal.remote_shell_integration_enabled
             && let Some(cwd) = status
                 .cwd
@@ -301,7 +307,7 @@ impl Workbench {
                 self.change(Action::Directory(id.to_owned(), Some(cwd)), cx);
             }
         }
-        if visible {
+        if redraw {
             cx.notify();
         }
     }

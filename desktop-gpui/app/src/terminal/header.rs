@@ -73,7 +73,7 @@ impl Heading {
         div()
             .h(px(design::HEADER_HEIGHT))
             .pl(px(space::MD))
-            .pr(px(5.))
+            .pr(px(size::BLOCK_HEADER_END_PADDING))
             .bg(t.block_header_background(self.active))
             .border_b_1()
             .border_color(rgb(if self.active {

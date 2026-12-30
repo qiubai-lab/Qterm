@@ -54,6 +54,7 @@ pub mod size {
     pub const MAC_TRAFFIC_LIGHT_TOP: f32 = (TITLEBAR - TITLEBAR_DIVIDER - 14.) / 2.;
     pub const TAB: f32 = 26.;
     pub const BLOCK_HEADER: f32 = 28.;
+    pub const BLOCK_HEADER_END_PADDING: f32 = 5.;
     pub const FLOAT_WIDTH: f32 = 560.;
     pub const FLOAT_HEIGHT: f32 = 328.;
     pub const FLOAT_MIN_WIDTH: f32 = 324.;

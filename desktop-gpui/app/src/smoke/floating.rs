@@ -4,6 +4,7 @@ pub(super) mod connections;
 use super::{Workbench, tui, type_text};
 use crate::{
     design::{self, Type, size as geometry, space},
+    terminal::paint::GridBox,
     workspace::model::{self, Action},
 };
 use anyhow::{Context, Result, ensure};
@@ -52,6 +53,17 @@ async fn click(
     Ok(())
 }
 
+// Both headers align their actions to the right edge. A detached pane has no
+// grid, so use the grid measured immediately before it was floated.
+fn header_button(grid: GridBox, from_right: u8) -> gpui::Point<gpui::Pixels> {
+    let center = (f32::from(from_right) + 0.5) * geometry::CONTROL_SM;
+    gpui::point(
+        grid.bounds.right()
+            + px(design::TERMINAL_PADDING - geometry::BLOCK_HEADER_END_PADDING - center),
+        grid.bounds.top() - px(crate::terminal::GRID_PADDING_Y + design::HEADER_HEIGHT / 2.),
+    )
+}
+
 async fn detach_from_header(
     main: Handle,
     view: &View,
@@ -64,10 +76,7 @@ async fn detach_from_header(
     .await?;
     let grid = view.update(cx, |v, _| v.env.panes[id].grid.unwrap())?;
     // The floating action sits immediately before Close in both header sizes.
-    let position = gpui::point(
-        grid.bounds.right() - px(32.),
-        grid.bounds.top() - px(crate::terminal::GRID_PADDING_Y + crate::design::HEADER_HEIGHT / 2.),
-    );
+    let position = header_button(grid, 1);
     main.update(cx, |_, w, _| w.activate_window())?;
     pause(cx).await;
     click(main.into(), position, cx).await?;
@@ -413,8 +422,22 @@ pub(super) async fn exercise(
         p.floating.is_none() && p.grid == Some(grids[1]) && p.generation() == Some(generations[1])
     })
     .await?;
-    // Exercise the compact toolbar on an inactive split, then the icon-only
-    // restore action in that same split. The original grid must return intact.
+    let docked = detach_from_header(main, view, &first, cx).await?;
+    main.update(cx, |v, w, cx| {
+        w.activate_window();
+        v.change(Action::Focus(second.clone()), cx);
+    })?;
+    pause(cx).await;
+    click(handle, header_button(grids[0], 1), cx).await?;
+    wait_for(main, cx, "inactive placeholder header restores", |v| {
+        v.env.active() == first
+            && v.env.panes[&first].grid == Some(grids[0])
+            && v.env.panes[&first].generation() == Some(generations[0])
+    })
+    .await?;
+    ensure!(docked.read_with(cx, |_, _| ()).is_err());
+    // Exercise the compact toolbar and the icon-only restore action in the
+    // same split. The original grid must return intact.
     view.update(cx, |v, cx| {
         v.change(Action::Resize(model::key(&layout).to_owned(), 0.18), cx)
     })?;
@@ -429,6 +452,25 @@ pub(super) async fn exercise(
     let small = detach_from_header(main, view, &first, cx).await?;
     main.update(cx, |_, w, _| w.activate_window())?;
     pause(cx).await;
+    click(handle, header_button(narrow, 2), cx).await?;
+    view.update(cx, |v, cx| -> Result<()> {
+        let menu = v.popover.as_ref().context("missing placeholder actions")?;
+        let labels = menu
+            .items
+            .iter()
+            .map(|item| item.label.as_str())
+            .collect::<Vec<_>>();
+        ensure!(
+            labels == ["打开仓库管理", "打开终端文件夹", "左右分割", "上下分割"],
+            "unexpected local actions: {labels:?}"
+        );
+        v.close_popover(cx);
+        Ok(())
+    })??;
+    wait_for(main, cx, "compact menu exit", |v| {
+        v.closing_popovers.is_empty()
+    })
+    .await?;
     let offset = gpui::point(
         px((geometry::CONTROL_MD + space::MD) / 2.),
         px((geometry::FLOAT_PREVIEW_HEIGHT + Type::TITLE.line) / 2. + space::XL),
@@ -440,10 +482,37 @@ pub(super) async fn exercise(
     })
     .await?;
     ensure!(small.read_with(cx, |_, _| ()).is_err());
+    let wide = main.read_with(cx, |v, _| v.env.panes[&second].grid.unwrap())?;
     let orphan = detach(main, view, &second, cx).await?;
-    view.update(cx, |v, cx| v.change(Action::Close(second.clone()), cx))?;
+    main.update(cx, |_, w, _| w.activate_window())?;
+    wait_for(main, cx, "placeholder toolbar", |v| {
+        v.closing_popovers.is_empty()
+    })
+    .await?;
+    // Split under the detached surface, then close only the new test pane.
+    click(handle, header_button(wide, 2), cx).await?;
+    view.update(cx, |v, cx| -> Result<()> {
+        let added = v.env.active().to_owned();
+        ensure!(added != first && added != second);
+        ensure!(model::all(&model::current(&v.env.doc).layout).len() == 3);
+        ensure!(v.env.panes[&second].floating == Some(orphan));
+        ensure!(v.env.panes[&second].grid.is_none());
+        v.change(Action::Close(added), cx);
+        Ok(())
+    })??;
+    wait_for(main, cx, "placeholder after split", |v| {
+        !v.stage_motion.is_animating()
+    })
+    .await?;
+    click(handle, header_button(wide, 0), cx).await?;
+    main.update(cx, |v, w, cx| -> Result<()> {
+        ensure!(v.dialogs.last().is_some_and(|d| d.title == "关闭终端？"));
+        ensure!(v.env.panes[&second].floating == Some(orphan));
+        v.submit_top_dialog(w, cx);
+        Ok(())
+    })??;
     wait_for(main, cx, "close source", |v| {
-        !v.env.panes.contains_key(&second)
+        !v.env.panes.contains_key(&second) && v.closing_dialogs.is_empty()
     })
     .await?;
     ensure!(
@@ -461,7 +530,7 @@ pub(super) async fn exercise(
     .await?;
     ensure!(locked.read_with(cx, |_, _| ()).is_err());
     eprintln!(
-        "Floating windows passed: two PTYs, header, resize, pin, background output, restore, compact split, lock"
+        "Floating windows passed: two PTYs, header, resize, pin, background output, restore, placeholder toolbar, split, close confirmation, lock"
     );
     Ok(())
 }

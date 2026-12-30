@@ -77,6 +77,12 @@ fn preview(t: Theme) -> Div {
 }
 
 impl Workbench {
+    pub(in crate::terminal) fn dock_floating_terminal(&self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.env.pane().and_then(|pane| pane.floating) {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
     pub(crate) fn floating_placeholder(
         &self,
         id: &str,
@@ -97,9 +103,13 @@ impl Workbench {
         };
         let locate_id = SharedString::from(format!("locate-{id}"));
         let dock_id = SharedString::from(format!("dock-{id}"));
+        let view = cx.entity();
+        let toolbar_id = id.to_owned();
         let restore = cx.listener(move |v, _: &ClickEvent, _, cx| {
             v.change(Action::Focus(block.clone()), cx);
-            let _ = handle.update(cx, |_, w, _| w.remove_window());
+            if v.env.active() == block {
+                v.dock_floating_terminal(cx);
+            }
         });
         div()
             .id(SharedString::from(format!("floating-{id}")))
@@ -122,7 +132,7 @@ impl Workbench {
                     .absolute()
                     .inset_0(),
             )
-            .child(container_query(move |bounds, _, _| {
+            .child(container_query(move |bounds, _, cx| {
                 let wide = bounds.width >= px(size::FLOAT_ACTIONS_WIDTH);
                 let stack = bounds.width < px(2. * size::CONTROL_MD + space::MD);
                 let actions_height = if stack {
@@ -173,13 +183,20 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .when(header, |d| {
+                        let toolbar = bounds.width
+                            >= px(space::LG
+                                + size::ICON_SM
+                                + 2. * space::SM
+                                + 3. * size::CONTROL_SM
+                                + size::BLOCK_HEADER_END_PADDING);
                         d.child(
                             div()
                                 .h(px(size::BLOCK_HEADER))
                                 .flex_shrink_0()
                                 .flex()
                                 .items_center()
-                                .px(px(space::LG))
+                                .pl(px(space::LG))
+                                .pr(px(size::BLOCK_HEADER_END_PADDING))
                                 .gap(px(space::SM))
                                 .bg(t.block_header_background(active))
                                 .rounded_t(px(BLOCK_RADIUS - 1.))
@@ -195,7 +212,19 @@ impl Workbench {
                                     size::ICON_SM,
                                     if active { t.selection_marker } else { t.icon },
                                 ))
-                                .child(div().min_w_0().truncate().typo(Type::LABEL).child(label)),
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .typo(Type::LABEL)
+                                        .child(label),
+                                )
+                                .when(toolbar, |bar| {
+                                    bar.child(view.update(cx, |v, cx| {
+                                        v.header_actions(&toolbar_id, !wide, false, cx)
+                                    }))
+                                }),
                         )
                     })
                     .child(

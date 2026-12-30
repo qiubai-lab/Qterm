@@ -11,7 +11,7 @@ use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::{LayoutNode, SplitDirection};
 use qterm_runtime::{Edit, Phase};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Command {
     Search,
     Clear,
@@ -22,10 +22,18 @@ enum Command {
     Vertical,
     More,
     Float,
+    Restore,
     Close,
 }
 use Command::*;
-const SECONDARY: [Command; 7] = [Search, Clear, Git, Files, Network, Horizontal, Vertical];
+
+// Only the surface hosting the live grid can search or clear its output.
+fn secondary(floating: bool) -> impl Iterator<Item = Command> {
+    [Search, Clear]
+        .into_iter()
+        .filter(move |_| !floating)
+        .chain([Git, Files, Network, Horizontal, Vertical])
+}
 
 impl Command {
     fn meta(self) -> (&'static str, &'static str) {
@@ -39,6 +47,7 @@ impl Command {
             Vertical => ("splitVertical", "上下分割"),
             More => ("more", "更多终端操作"),
             Float => ("pictureInPicture", "悬浮终端"),
+            Restore => ("exitPictureInPicture", "还原终端"),
             Close => ("close", "关闭终端"),
         }
     }
@@ -85,9 +94,11 @@ impl Command {
             Horizontal => v.split(SplitDirection::Horizontal, cx),
             Vertical => v.split(SplitDirection::Vertical, cx),
             Float => v.float_terminal(window, cx),
+            Restore => v.dock_floating_terminal(cx),
             More => {
                 let mut menu = Popover::new(v.last_pointer).width(214.);
-                for cmd in SECONDARY {
+                let floating = v.env.pane().is_some_and(|p| p.floating.is_some());
+                for cmd in secondary(floating) {
                     let (name, label) = cmd.meta();
                     if cmd.disabled(v, v.env.active()).is_none() {
                         menu = menu.item(name, label, move |v, w, cx| cmd.run(v, w, cx));
@@ -100,9 +111,11 @@ impl Command {
     }
 }
 
-fn commands(compact: bool) -> impl Iterator<Item = Command> {
-    let options: &[Command] = if compact { &[More] } else { &SECONDARY };
-    options.iter().copied().chain([Float, Close])
+fn commands(compact: bool, floating: bool) -> impl Iterator<Item = Command> {
+    secondary(floating)
+        .filter(move |_| !compact)
+        .chain(compact.then_some(More))
+        .chain([if floating { Restore } else { Float }, Close])
 }
 
 fn action_bar() -> Div {
@@ -120,7 +133,7 @@ fn action_button(name: &'static str, color: u32) -> Div {
 }
 
 pub(super) fn snapshot_actions(compact: bool, t: crate::theme::Theme) -> Div {
-    action_bar().children(commands(compact).map(|cmd| action_button(cmd.meta().0, t.icon)))
+    action_bar().children(commands(compact, false).map(|cmd| action_button(cmd.meta().0, t.icon)))
 }
 
 impl Workbench {
@@ -133,7 +146,8 @@ impl Workbench {
     ) -> Div {
         let t = self.theme();
         let mut bar = action_bar();
-        for cmd in commands(compact) {
+        let floating = self.env.panes.get(id).is_some_and(|p| p.floating.is_some());
+        for cmd in commands(compact, floating) {
             let (name, label) = cmd.meta();
             let disabled = cmd.disabled(self, id);
             let selected = searching && cmd == Search;
@@ -190,5 +204,36 @@ impl Workbench {
             }
         }
         menu
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command::*, commands, secondary};
+
+    #[test]
+    fn placeholder_keeps_workspace_actions_and_swaps_float_for_restore() {
+        assert_eq!(
+            commands(false, true).collect::<Vec<_>>(),
+            [Git, Files, Network, Horizontal, Vertical, Restore, Close]
+        );
+        assert_eq!(
+            commands(true, true).collect::<Vec<_>>(),
+            [More, Restore, Close]
+        );
+        assert_eq!(
+            secondary(true).collect::<Vec<_>>(),
+            [Git, Files, Network, Horizontal, Vertical]
+        );
+        assert_eq!(
+            commands(true, false).collect::<Vec<_>>(),
+            [More, Float, Close]
+        );
+        assert_eq!(
+            commands(false, false).collect::<Vec<_>>(),
+            [
+                Search, Clear, Git, Files, Network, Horizontal, Vertical, Float, Close
+            ]
+        );
     }
 }
