@@ -287,7 +287,7 @@ impl FieldLine<'_> {
                 MouseButton::Left,
                 cx.listener(move |v, _, _, cx| {
                     cx.stop_propagation();
-                    clear_hover_tip(cx);
+                    clear_hover_tip(&v.hover_tip, cx);
                     v.cancel_pointer();
                     v.last_input = std::time::Instant::now();
                     v.password_reveal = Some(target.clone());

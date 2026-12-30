@@ -21,6 +21,7 @@ enum Command {
     Horizontal,
     Vertical,
     More,
+    Float,
     Close,
 }
 use Command::*;
@@ -37,11 +38,15 @@ impl Command {
             Horizontal => ("splitHorizontal", "左右分割"),
             Vertical => ("splitVertical", "上下分割"),
             More => ("more", "更多终端操作"),
+            Float => ("pictureInPicture", "悬浮终端"),
             Close => ("close", "关闭终端"),
         }
     }
     fn disabled(self, v: &Workbench, id: &str) -> Option<&'static str> {
         match self {
+            Float if v.env.panes.get(id).and_then(|p| p.viewer()).is_none() => {
+                Some("连接终端后可用")
+            }
             Git | Files
                 if !v
                     .env
@@ -67,7 +72,7 @@ impl Command {
             _ => None,
         }
     }
-    fn run(self, v: &mut Workbench, cx: &mut Context<Workbench>) {
+    fn run(self, v: &mut Workbench, window: &Window, cx: &mut Context<Workbench>) {
         if self.disabled(v, v.env.active()).is_some() || v.env.locked || !v.dialogs.is_empty() {
             return;
         }
@@ -79,12 +84,13 @@ impl Command {
             Network => v.open_tool("network", cx),
             Horizontal => v.split(SplitDirection::Horizontal, cx),
             Vertical => v.split(SplitDirection::Vertical, cx),
+            Float => v.float_terminal(window, cx),
             More => {
                 let mut menu = Popover::new(v.last_pointer).width(214.);
                 for cmd in SECONDARY {
                     let (name, label) = cmd.meta();
                     if cmd.disabled(v, v.env.active()).is_none() {
-                        menu = menu.item(name, label, move |v, _, cx| cmd.run(v, cx));
+                        menu = menu.item(name, label, move |v, w, cx| cmd.run(v, w, cx));
                     }
                 }
                 v.open_popover(menu, cx)
@@ -96,7 +102,7 @@ impl Command {
 
 fn commands(compact: bool) -> impl Iterator<Item = Command> {
     let options: &[Command] = if compact { &[More] } else { &SECONDARY };
-    options.iter().copied().chain([Close])
+    options.iter().copied().chain([Float, Close])
 }
 
 fn action_bar() -> Div {
@@ -164,10 +170,10 @@ impl Workbench {
                                 s.bg(rgb(if cmd == Close { t.danger_bg } else { t.hover }))
                             })
                             .active(move |s| s.bg(rgb(t.selection_surface)))
-                            .on_click(cx.listener(move |v, _, _, cx| {
+                            .on_click(cx.listener(move |v, _, w, cx| {
                                 v.change(Action::Focus(block.clone()), cx);
                                 if v.env.active() == block {
-                                    cmd.run(v, cx)
+                                    cmd.run(v, w, cx)
                                 }
                             }))
                     }),
@@ -180,7 +186,7 @@ impl Workbench {
         for cmd in [Files, Git, Network] {
             if cmd.disabled(self, self.env.active()).is_none() {
                 let (name, label) = cmd.meta();
-                menu = menu.item(name, label, move |v, _, cx| cmd.run(v, cx));
+                menu = menu.item(name, label, move |v, w, cx| cmd.run(v, w, cx));
             }
         }
         menu

@@ -309,7 +309,7 @@ impl Dialog {
 impl Workbench {
     pub fn show(&mut self, mut dialog: Dialog, cx: &mut Context<Self>) {
         self.retire_popover(cx);
-        crate::ui::clear_hover_tip(cx);
+        crate::ui::clear_hover_tip(&self.hover_tip, cx);
         if self.dialogs.is_empty() {
             self.report_focus(false)
         }
@@ -330,7 +330,7 @@ impl Workbench {
         let mut dialog = self.dialogs.pop()?;
         self.password_reveal = None;
         self.marked.abandon();
-        crate::ui::clear_hover_tip(cx);
+        crate::ui::clear_hover_tip(&self.hover_tip, cx);
         dialog.closing = true;
         if let Some(parent) = self.dialogs.last_mut() {
             parent.closing = false;

@@ -10,7 +10,7 @@ use crate::{
     workspace::{model::Action, stage::Cascade},
 };
 use gpui::{prelude::*, *};
-use qterm_runtime::{Challenge, Phase, Session};
+use qterm_runtime::{Challenge, Phase};
 use std::sync::Arc;
 
 impl Workbench {
@@ -35,7 +35,8 @@ impl Workbench {
         let mut results = (0, 0);
         let mut phase = Phase::Connecting("正在启动".into());
         if let Some(p) = self.env.panes.get_mut(id) {
-            if let Some(session) = &p.session {
+            if let Some(session) = p.viewer() {
+                let status = session.status();
                 if (p.damaged || p.frame.is_none())
                     && let Some(latest) = {
                         #[cfg(feature = "frame-profile")]
@@ -49,7 +50,6 @@ impl Workbench {
                     p.frame = Some(Arc::new(latest));
                     p.damaged = false;
                 }
-                let status = session.status();
                 results = status.search;
                 directory = status.cwd;
                 phase = status.phase;
@@ -72,7 +72,11 @@ impl Workbench {
         let accessible = heading.label.clone();
         let width = heading.width;
         let layout = &heading.layout;
-        let actions = self.header_actions(id, layout.compact, search.is_some(), cx);
+        let radius = if self.owner.is_some() {
+            crate::platform::window::floating_corner_radius(window)
+        } else {
+            px(design::BLOCK_RADIUS)
+        };
         let osc_enabled = self.env.settings.terminal.remote_shell_integration_enabled;
         let notifications_enabled = self.notifications.preferences.enabled;
         let block = id.to_owned();
@@ -84,9 +88,12 @@ impl Workbench {
             .children(self.guide_anchor("connection", active))
             .cursor_pointer()
             .hover(move |s| s.bg(rgb(t.selection_surface)))
-            .on_click(cx.listener(move |v, _, _, cx| {
+            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 v.change(Action::Focus(block.clone()), cx);
-                v.connections(cx)
+                if v.env.active() == block {
+                    v.last_pointer = e.position();
+                    v.connections(cx);
+                }
             }));
         let metadata = heading
             .metadata()
@@ -135,15 +142,32 @@ impl Workbench {
                 )
             })
             .children(heading.history(t));
-        let header = heading
+        let bar = heading
             .bar(t)
             .id(SharedString::from(format!("drag-{id}")))
-            .on_drag(self.drag(id, &heading.label), |item, _, _, cx| {
-                cx.new(|_| item.clone())
+            .on_mouse_down(MouseButton::Right, {
+                let id = id.to_owned();
+                cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                    v.change(Action::Focus(id.clone()), cx);
+                    if v.env.active() == id {
+                        v.last_pointer = e.position;
+                        v.context_menu(cx);
+                    }
+                    cx.stop_propagation();
+                })
             })
             .child(connection)
-            .child(metadata)
-            .child(actions.children(self.guide_anchor("actions", active)));
+            .child(metadata.when(self.owner.is_some(), |row| row.flex_initial()));
+        let header = if self.owner.is_some() {
+            self.floating_header(bar, cx)
+                .rounded_t((radius - px(1.)).max(px(0.)))
+        } else {
+            let actions = self.header_actions(id, layout.compact, search.is_some(), cx);
+            bar.on_drag(self.drag(id, &heading.label), |item, _, _, cx| {
+                cx.new(|_| item.clone())
+            })
+            .child(actions.children(self.guide_anchor("actions", active)))
+        };
 
         let view = cx.weak_entity();
         let font_size = self.app_settings.appearance.terminal_font_size.pixels();
@@ -181,11 +205,11 @@ impl Workbench {
                         if !v.env.locked
                             && v.dialogs.is_empty()
                             && let Some(pane) = v.env.panes.get_mut(&block)
-                            && let Some(session) = &pane.session
+                            && let Some(session) = pane.viewer()
                             && session.generation == generation
                         {
-                            pane.scroll = 0.;
                             session.edit(qterm_runtime::Edit::ScrollTo(offset));
+                            pane.scroll = 0.;
                         }
                     });
                 }),
@@ -291,7 +315,7 @@ impl Workbench {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .rounded(px(design::BLOCK_RADIUS))
+            .rounded(radius)
             .border_1()
             .border_color(rgb(if static_ring {
                 t.block_border_active
@@ -455,8 +479,8 @@ impl Workbench {
                     .env
                     .panes
                     .get(&block_reject)
-                    .and_then(|p| p.session.as_ref())
-                    .is_some_and(|s: &Session| s.decide(nonce_reject, false))
+                    .and_then(|p| p.viewer())
+                    .is_some_and(|s| s.decide(nonce_reject, false))
                 {
                     v.message("确认已失效", cx);
                 }
@@ -466,8 +490,8 @@ impl Workbench {
                     .env
                     .panes
                     .get(&block_accept)
-                    .and_then(|p| p.session.as_ref())
-                    .is_some_and(|s: &Session| s.decide(nonce_accept, true))
+                    .and_then(|p| p.viewer())
+                    .is_some_and(|s| s.decide(nonce_accept, true))
                 {
                     v.message("确认已失效", cx);
                 }
@@ -512,6 +536,11 @@ impl Workbench {
                     },
                 )),
             );
+        }
+        if self.env.panes.get(id).is_some_and(|p| p.stopping) {
+            return motion
+                .apply(bar.bottom(px(design::space::MD - motion.offset)))
+                .into_any_element();
         }
         let block = id.to_owned();
         motion

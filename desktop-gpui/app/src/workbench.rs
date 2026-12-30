@@ -56,7 +56,19 @@ impl Environment {
     }
 }
 
+pub(crate) struct WindowSetup {
+    pub host: Arc<Desktop>,
+    pub env: Environment,
+    pub owner: Option<gpui::WindowHandle<Workbench>>,
+    pub app_settings: crate::settings::AppPreferences,
+    pub notifications: crate::terminal::attention::Notifications,
+    pub display: crate::platform::display::Preferences,
+    pub smoke: bool,
+    pub notice: Option<String>,
+}
+
 pub struct Workbench {
+    pub(crate) owner: Option<gpui::WindowHandle<Workbench>>,
     pub host: Arc<Desktop>,
     pub device_store: qterm_runtime::device_trust::DeviceStore,
     pub display: crate::platform::display::Preferences,
@@ -115,16 +127,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         let mut notice = None;
-        #[cfg(windows)]
-        let marked = crate::ime::windows::observe(window, cx).unwrap_or_else(|| {
-            notice = Some("无法接收输入法结束通知，取消候选词后请检查输入状态".into());
-            Preedit::default()
-        });
-        #[cfg(not(windows))]
-        let marked = Preedit::default();
         let env_id = Uuid::new_v4();
         let (doc, queue) = match host.workspaces.load() {
             Ok(doc) => {
@@ -153,10 +156,80 @@ impl Workbench {
             profiles,
             locked: false,
         };
+        let notifications =
+            crate::terminal::attention::Notifications::load(&host.root, &mut notice);
+        let app_settings = crate::settings::AppPreferences::load(&host, &mut notice);
+        crate::theme::set_font_preset(app_settings.font_preset);
+        Self::start_idle(cx);
+        let display = crate::platform::display::Preferences::load(high_contrast);
+        display.sync(cx);
+        let mut view = Self::for_window(
+            WindowSetup {
+                host,
+                env,
+                owner: None,
+                app_settings,
+                notifications,
+                display,
+                smoke,
+                notice,
+            },
+            window,
+            cx,
+        );
+        if !smoke && view.notice.is_none() {
+            let marker = view.host.root.join("device/onboarding-gpui.json");
+            if !marker.exists() {
+                view.guide(cx);
+                view.io(
+                    cx,
+                    move |_| {
+                        use std::io::Write;
+                        let mut file =
+                            std::fs::File::create_new(marker).map_err(|_| "无法保存引导状态")?;
+                        file.write_all(br#"{"schemaVersion":1}"#)
+                            .map_err(|_| "无法保存引导状态".to_string())
+                    },
+                    |_, _, _| {},
+                );
+            }
+        }
+        view
+    }
+
+    // Input, IME, pointer tracking and overlays belong to each native window.
+    // Profile loading, idle locking and layout persistence belong to the owner.
+    pub(crate) fn for_window(
+        setup: WindowSetup,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let WindowSetup {
+            host,
+            env,
+            owner,
+            app_settings,
+            notifications,
+            display,
+            smoke,
+            notice,
+        } = setup;
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        #[cfg(windows)]
+        let mut notice = notice;
+        #[cfg(windows)]
+        let marked = crate::ime::windows::observe(window, cx).unwrap_or_else(|| {
+            notice = Some("无法接收输入法结束通知，取消候选词后请检查输入状态".into());
+            Preedit::default()
+        });
+        #[cfg(not(windows))]
+        let marked = Preedit::default();
         cx.observe_window_activation(window, |view, window, cx| {
             view.active = window.is_window_active();
             view.report_focus(view.active);
             if view.active {
+                view.touch_owner(cx);
                 view.display = crate::platform::display::Preferences::load(view.display.manual);
                 view.display.sync(cx);
                 view.clear_unread();
@@ -164,7 +237,7 @@ impl Workbench {
                 view.cancel_pointer();
                 view.blur_tab_rename(cx);
                 view.close_popover(cx);
-                crate::ui::clear_hover_tip(cx);
+                crate::ui::clear_hover_tip(&view.hover_tip, cx);
             }
             cx.notify();
         })
@@ -174,18 +247,12 @@ impl Workbench {
             weak.update(cx, |view, cx| view.request_close(window, cx))
                 .unwrap_or(true)
         });
-        let notifications =
-            crate::terminal::attention::Notifications::load(&host.root, &mut notice);
-        let app_settings = crate::settings::AppPreferences::load(&host, &mut notice);
-        crate::theme::set_font_preset(app_settings.font_preset);
-        Self::start_idle(cx);
         if !smoke {
             Self::start_cursor_blink(cx);
         }
-        let display = crate::platform::display::Preferences::load(high_contrast);
-        display.sync(cx);
         let hover_tip = crate::ui::HoverTipOverlay::new(cx);
-        let mut view = Self {
+        Self {
+            owner,
             terminal_palette: display
                 .apply(app_settings.appearance.theme.into())
                 .terminal_palette(),
@@ -231,26 +298,9 @@ impl Workbench {
             editor_selection: None,
             last_input: Instant::now(),
             smoke,
-        };
-        if !smoke && view.notice.is_none() {
-            let marker = view.host.root.join("device/onboarding-gpui.json");
-            if !marker.exists() {
-                view.guide(cx);
-                view.io(
-                    cx,
-                    move |_| {
-                        use std::io::Write;
-                        let mut file =
-                            std::fs::File::create_new(marker).map_err(|_| "无法保存引导状态")?;
-                        file.write_all(br#"{"schemaVersion":1}"#)
-                            .map_err(|_| "无法保存引导状态".to_string())
-                    },
-                    |_, _, _| {},
-                );
-            }
         }
-        view
     }
+
     pub fn theme(&self) -> Theme {
         self.display
             .apply(self.app_settings.appearance.theme.into())
@@ -311,7 +361,7 @@ impl Workbench {
         self.popover = None;
         self.closing_popovers.clear();
         self.notice_motion = Default::default();
-        crate::ui::clear_hover_tip(cx);
+        crate::ui::clear_hover_tip(&self.hover_tip, cx);
     }
 
     pub fn cancel_pointer(&mut self) {
@@ -324,7 +374,7 @@ impl Workbench {
     }
 
     pub fn change(&mut self, action: Action, cx: &mut Context<Self>) {
-        if self.protect_edits(&action, cx) {
+        if self.owner.is_some() || self.protect_edits(&action, cx) {
             return;
         }
         // Only an explicit close may stop an unmounted, matching server
@@ -344,7 +394,6 @@ impl Workbench {
         let replacing = matches!(&action, Action::Replace(_));
         match model::apply(&mut self.env.doc, action) {
             Ok(true) => {
-                self.env.sync_visible_blocks(true);
                 if replacing || before != self.env.active() {
                     self.pasting = None;
                     self.cancel_pointer();
@@ -376,6 +425,7 @@ impl Workbench {
                     }
                     false
                 });
+                self.env.sync_visible_blocks(true);
                 if let Some(server) = &mut self.env.remote {
                     let client = server.client.clone();
                     let env = self.env.id;
@@ -466,6 +516,9 @@ impl Workbench {
     }
 
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.owner.is_some() {
+            return true;
+        }
         if self.dialogs.iter().any(|d| d.close_after_save) {
             return false;
         }

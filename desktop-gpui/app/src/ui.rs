@@ -83,6 +83,11 @@ pub fn bytes(n: u64) -> String {
 }
 
 pub fn icon(name: &'static str, side: f32, color: u32) -> impl IntoElement {
+    // Keep the two windows and the direction arrow legible in compact toolbars.
+    let side = match name {
+        "pictureInPicture" | "exitPictureInPicture" => side.max(size::ICON_MD),
+        _ => side,
+    };
     svg()
         .path(format!("{name}.svg"))
         .text_color(rgb(color))
@@ -516,9 +521,6 @@ impl Render for Hint {
     }
 }
 
-struct HoverTipGlobal(WeakEntity<HoverTipOverlay>);
-impl Global for HoverTipGlobal {}
-
 struct HoverTip {
     key: ElementId,
     view: AnyView,
@@ -534,17 +536,21 @@ pub struct HoverTipOverlay {
 
 impl HoverTipOverlay {
     pub fn new(cx: &mut App) -> Entity<Self> {
-        let entity = cx.new(|_| Self::default());
-        cx.set_global(HoverTipGlobal(entity.downgrade()));
-        entity
+        cx.new(|_| Self::default())
     }
 
-    fn handle(cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<HoverTipGlobal>()?.0.upgrade()
+    fn handle(window: &Window, cx: &App) -> Option<Entity<Self>> {
+        Some(
+            window
+                .root::<crate::workbench::Workbench>()??
+                .read(cx)
+                .hover_tip
+                .clone(),
+        )
     }
 
-    fn show(key: ElementId, view: AnyView, anchor: Bounds<Pixels>, cx: &mut App) {
-        let Some(handle) = Self::handle(cx) else {
+    fn show(key: ElementId, view: AnyView, anchor: Bounds<Pixels>, window: &Window, cx: &mut App) {
+        let Some(handle) = Self::handle(window, cx) else {
             return;
         };
         handle.update(cx, |this, cx| {
@@ -568,8 +574,8 @@ impl HoverTipOverlay {
         });
     }
 
-    fn hide(key: &ElementId, cx: &mut App) {
-        let Some(handle) = Self::handle(cx) else {
+    fn hide(key: &ElementId, window: &Window, cx: &mut App) {
+        let Some(handle) = Self::handle(window, cx) else {
             return;
         };
         handle.update(cx, |this, cx| {
@@ -585,15 +591,13 @@ impl HoverTipOverlay {
     }
 }
 
-pub fn clear_hover_tip(cx: &mut App) {
-    if let Some(handle) = HoverTipOverlay::handle(cx) {
-        handle.update(cx, |this, cx| {
-            if !this.tips.is_empty() {
-                this.tips.clear();
-                cx.notify();
-            }
-        });
-    }
+pub fn clear_hover_tip(handle: &Entity<HoverTipOverlay>, cx: &mut App) {
+    handle.update(cx, |this, cx| {
+        if !this.tips.is_empty() {
+            this.tips.clear();
+            cx.notify();
+        }
+    });
 }
 
 impl Render for HoverTipOverlay {
@@ -679,16 +683,16 @@ impl HoverTipExt for Stateful<Div> {
         )
         .on_mouse_down(MouseButton::Left, {
             let key = key.clone();
-            move |_, _, cx| HoverTipOverlay::hide(&key, cx)
+            move |_, window, cx| HoverTipOverlay::hide(&key, window, cx)
         })
         .on_hover(move |hovered, window, cx| {
             if *hovered {
                 let anchor = bounds.get();
                 if !anchor.is_empty() {
-                    HoverTipOverlay::show(key.clone(), build(window, cx), anchor, cx);
+                    HoverTipOverlay::show(key.clone(), build(window, cx), anchor, window, cx);
                 }
             } else {
-                HoverTipOverlay::hide(&key, cx);
+                HoverTipOverlay::hide(&key, window, cx);
             }
         })
     }

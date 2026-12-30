@@ -115,13 +115,28 @@ pub(crate) struct Driver {
 
 pub(crate) type StopResult = tokio::sync::oneshot::Sender<qterm_client::Result<()>>;
 
-pub struct Session {
+/// An interactive view of one generation. Only the owning Session consumes
+/// update/alert queues and controls the lifetime of the transport.
+#[derive(Clone)]
+pub struct SessionView {
     pub generation: Uuid,
     shared: Arc<Shared>,
+}
+
+pub struct Session {
+    view: SessionView,
     dirty: Receiver<()>,
     alerts: Receiver<(u64, Alert)>,
     pub(crate) remote_close: Option<tokio::sync::oneshot::Sender<StopResult>>,
 }
+impl std::ops::Deref for Session {
+    type Target = SessionView;
+
+    fn deref(&self) -> &Self::Target {
+        &self.view
+    }
+}
+
 impl Session {
     #[cfg(test)]
     pub(crate) fn create(role: Role, size: Size) -> std::io::Result<(Self, Driver)> {
@@ -164,8 +179,10 @@ impl Session {
             .name("qterm-grid".into())
             .spawn(move || parser.parse(grid, colors))?;
         let handle = Self {
-            generation: Uuid::new_v4(),
-            shared: shared.clone(),
+            view: SessionView {
+                generation: Uuid::new_v4(),
+                shared: shared.clone(),
+            },
             dirty,
             alerts,
             remote_close: None,
@@ -182,9 +199,6 @@ impl Session {
 
     pub fn updates(&self) -> Receiver<()> {
         self.dirty.clone()
-    }
-    pub fn status(&self) -> Status {
-        self.shared.state.lock().unwrap().clone()
     }
     pub fn take_warning(&self) -> Option<String> {
         self.shared.state.lock().unwrap().warning.take()
@@ -222,6 +236,25 @@ impl Session {
             })
     }
 
+    /// Explicit panel close stops a retained server PTY. Dropping a viewer
+    /// because of network loss, locking or application exit only detaches.
+    pub fn terminate(mut self) -> Option<tokio::sync::oneshot::Receiver<qterm_client::Result<()>>> {
+        self.close();
+        self.remote_close.take().map(|sender| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let _ = sender.send(tx);
+            rx
+        })
+    }
+    pub fn close(&self) {
+        self.shared.stop()
+    }
+}
+
+impl SessionView {
+    pub fn status(&self) -> Status {
+        self.shared.state.lock().unwrap().clone()
+    }
     /// Visible panels only. Never wait on a parser doing a search or reflow.
     pub fn try_frame(&self) -> Option<Frame> {
         if let Ok(screen) = self.shared.screen.try_lock() {
@@ -285,19 +318,6 @@ impl Session {
         } else {
             true
         }
-    }
-    /// Explicit panel close stops a retained server PTY. Dropping a viewer
-    /// because of network loss, locking or application exit only detaches.
-    pub fn terminate(mut self) -> Option<tokio::sync::oneshot::Receiver<qterm_client::Result<()>>> {
-        self.close();
-        self.remote_close.take().map(|sender| {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let _ = sender.send(tx);
-            rx
-        })
-    }
-    pub fn close(&self) {
-        self.shared.stop()
     }
 }
 
@@ -494,3 +514,20 @@ fn scrollbar_seeks_are_absolute_and_clamped_to_history() {
 mod notification_tests;
 #[cfg(test)]
 mod throughput;
+
+#[test]
+fn floating_view_does_not_own_the_transport() {
+    let (session, driver) = Session::create(Role::Desktop, Size::new(80, 24)).unwrap();
+    driver.shared.phase(Phase::Ready);
+    let view = session.view.clone();
+    assert_eq!(session.generation, view.generation);
+    assert!(view.resize(Size::new(45, 18)));
+    assert!(!session.needs_resize(Size::new(45, 18)));
+    drop(view);
+    assert!(session.write("still running").is_ok());
+    let stale = session.view.clone();
+    drop(session);
+    assert_eq!(stale.status().phase, Phase::Closed);
+    assert!(stale.write("stale").is_err());
+    assert!(!stale.resize(Size::new(80, 24)));
+}

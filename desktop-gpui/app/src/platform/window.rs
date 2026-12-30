@@ -10,6 +10,47 @@ use std::{
     io::{Read, Write},
 };
 
+/// The floating terminal touches the OS window mask on all four sides.
+/// An ordinary split's smaller radius would put its stroke outside that mask.
+pub(crate) fn floating_corner_radius(window: &Window) -> Pixels {
+    use crate::design::radius;
+    if window.is_fullscreen()
+        || window.is_simple_fullscreen()
+        || (cfg!(windows) && window.is_maximized())
+    {
+        return px(0.);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::{msg_send, runtime::AnyObject};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if objc2::available!(macos = 27.0)
+            && let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::AppKit(handle) = handle.as_raw()
+        {
+            // SAFETY: GPUI lends a live NSView on the UI thread. Read the
+            // resolved AppKit geometry synchronously, without retaining it.
+            unsafe {
+                let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+                let radii: *mut AnyObject = msg_send![view, effectiveCornerRadii];
+                if !radii.is_null() {
+                    let radius: f64 = msg_send![radii, topLeft];
+                    if radius > 0. {
+                        return px(radius as f32);
+                    }
+                }
+            }
+        }
+        if objc2::available!(macos = 26.0) {
+            px(radius::MAC_WINDOW)
+        } else {
+            px(radius::XL)
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    px(radius::LG)
+}
+
 pub(crate) fn titlebar_drag_region() -> Div {
     let region = div().h_full();
     if cfg!(windows) {
@@ -127,7 +168,7 @@ pub fn restore(host: &Desktop, cx: &App) -> WindowBounds {
 impl Workbench {
     pub(crate) fn toggle_pin(&mut self, window: &Window, cx: &mut Context<Self>) {
         let requested = !self.tab_ui.pinned;
-        match pin::set(window, requested) {
+        match pin::set(window, requested, self.owner.is_some()) {
             Ok(()) => {
                 self.tab_ui.pinned = requested;
                 cx.notify();
@@ -136,7 +177,25 @@ impl Workbench {
         }
     }
 
-    fn workspace_menu_enabled(&self) -> bool {
+    pub(crate) fn on_primary(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        action: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if let Some(owner) = self.owner {
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |main, w, cx| {
+                    w.activate_window();
+                    action(main, w, cx);
+                });
+            });
+        } else {
+            action(self, window, cx);
+        }
+    }
+
+    pub(crate) fn workspace_menu_enabled(&self) -> bool {
         !self.env.locked
             && self.dialogs.is_empty()
             && self.popover.is_none()
@@ -201,20 +260,26 @@ pub fn setup(cx: &mut App) {
 
 pub fn bind_menu(element: Stateful<Div>, cx: &mut Context<Workbench>) -> Stateful<Div> {
     element
-        .on_action(cx.listener(|v, _: &Preferences, _, cx| {
-            if v.workspace_menu_enabled() {
-                v.settings(cx)
-            }
+        .on_action(cx.listener(|v, _: &Preferences, w, cx| {
+            v.on_primary(w, cx, |v, _, cx| {
+                if v.workspace_menu_enabled() {
+                    v.settings(cx)
+                }
+            });
         }))
-        .on_action(cx.listener(|v, _: &NewWorkspace, _, cx| {
-            if v.workspace_menu_enabled() {
-                v.new_workspace(cx)
-            }
+        .on_action(cx.listener(|v, _: &NewWorkspace, w, cx| {
+            v.on_primary(w, cx, |v, _, cx| {
+                if v.workspace_menu_enabled() {
+                    v.new_workspace(cx)
+                }
+            });
         }))
-        .on_action(cx.listener(|v, _: &ShowAbout, _, cx| {
-            if v.workspace_menu_enabled() {
-                v.about(cx)
-            }
+        .on_action(cx.listener(|v, _: &ShowAbout, w, cx| {
+            v.on_primary(w, cx, |v, _, cx| {
+                if v.workspace_menu_enabled() {
+                    v.about(cx)
+                }
+            });
         }))
         .on_action(cx.listener(|v, _: &LockWorkspace, _, cx| {
             if v.workspace_menu_enabled() {
@@ -222,9 +287,11 @@ pub fn bind_menu(element: Stateful<Div>, cx: &mut Context<Workbench>) -> Statefu
             }
         }))
         .on_action(cx.listener(|v, _: &QuitDesktop, w, cx| {
-            if v.request_close(w, cx) {
-                w.remove_window()
-            }
+            v.on_primary(w, cx, |v, w, cx| {
+                if v.request_close(w, cx) {
+                    w.remove_window()
+                }
+            });
         }))
 }
 

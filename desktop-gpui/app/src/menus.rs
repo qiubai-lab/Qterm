@@ -85,13 +85,18 @@ impl Workbench {
             return then(self, profile, None, cx);
         };
         let endpoint = format!("{}    {}@{}:{}", p.name(), p.username(), p.host(), p.port());
+        let expected = p.clone();
         let env = self.env.id;
         let block = self.env.active().to_owned();
         let epoch = self.access_epoch;
         self.show(
             Dialog::new("SSH 身份认证")
                 .subtitle(endpoint)
-                .description("本次输入的密码仅用于当前连接，不会写入连接配置或凭证库。")
+                .description(if self.owner.is_some() {
+                    "密码仅用于本次连接，不会保存。"
+                } else {
+                    "本次输入的密码仅用于当前连接，不会写入连接配置或凭证库。"
+                })
                 .secret("本次连接密码")
                 .footer()
                 .primary_action("connect", "连接", move |v, f, _, cx| {
@@ -99,6 +104,7 @@ impl Workbench {
                         || v.env.active() != block
                         || v.env.locked
                         || v.access_epoch != epoch
+                        || !v.env.profiles.contains(&expected)
                     {
                         return v.message("连接目标已变更，请重新选择", cx);
                     }
@@ -115,6 +121,17 @@ impl Workbench {
         auth: Option<AuthRequest>,
         cx: &mut Context<Self>,
     ) {
+        if self.owner.is_some() {
+            let target = match profile_id {
+                Some(profile_id) => Target::Ssh {
+                    profile_id,
+                    auth,
+                    directory: None,
+                },
+                None => Target::local(),
+            };
+            return self.replace_floating_connection(Some(target), cx);
+        }
         if matches!(model::block(&self.env.doc), LayoutNode::Terminal { .. }) {
             self.after_disconnect(cx, move |v, cx| v.open_target(profile_id, auth, cx));
         } else {

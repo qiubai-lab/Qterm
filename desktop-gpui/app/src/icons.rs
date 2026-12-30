@@ -16,6 +16,7 @@ impl AssetSource for Icons {
                 r#"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16"/>"#
             }
             "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
+            "terminalPrompt" => r#"<path stroke-width="2.2" d="m4 6 6 6-6 6m9 0h7"/>"#,
             "terminal" => {
                 r#"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/>"#
             }
@@ -118,6 +119,15 @@ impl AssetSource for Icons {
             }
             "menu" => r#"<path d="M6 8h12M6 12h12M6 16h12"/>"#,
             "pin" => r#"<path d="M8 4h8l-1 6 3 3v2H6v-2l3-3Z"/><path d="M12 15v6"/>"#,
+            "pictureInPicture" => {
+                r#"<path stroke-width="2.1" d="M10.6 18.5H6.8A4.8 4.8 0 0 1 2 13.7V9a4.8 4.8 0 0 1 4.8-4.8h8A4.8 4.8 0 0 1 19.6 9v1.6"/><rect x="14" y="14" width="8" height="6" rx="1.5" stroke-width="2"/><path d="m6.7 8.5 4.6 4.6m0-4v4h-4"/>"#
+            }
+            "exitPictureInPicture" => {
+                r#"<path stroke-width="2.1" d="M10.6 18.5H6.8A4.8 4.8 0 0 1 2 13.7V9a4.8 4.8 0 0 1 4.8-4.8h8A4.8 4.8 0 0 1 19.6 9v1.6"/><rect x="14" y="14" width="8" height="6" rx="1.5" stroke-width="2"/><path d="M11.3 13.1 6.7 8.5m0 4v-4h4"/>"#
+            }
+            "locate" => {
+                r#"<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="black" stroke="none"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>"#
+            }
             "windowMinimize" => r#"<path d="M5 12h14"/>"#,
             "windowMaximize" => r#"<rect x="5" y="5" width="14" height="14" rx="1"/>"#,
             "windowRestore" => {

@@ -198,6 +198,8 @@ pub enum Action {
     Resize(String, f64),
     Close(String),
     Replace(Node),
+    /// Change one terminal without selecting its tab or moving focus.
+    SetTerminalProfile(String, Option<String>),
     Directory(String, Option<String>),
 }
 
@@ -391,11 +393,23 @@ fn update(doc: &mut Doc, action: Action) -> Result<(), &'static str> {
                 None
             };
             *find_mut(&mut w.layout, &w.active_block_id).ok_or(missing)? = node;
-            if let Some(p) = recent {
-                doc.recent_profile_ids.retain(|id| id != &p);
-                doc.recent_profile_ids.insert(0, p);
-                doc.recent_profile_ids.truncate(6);
-            }
+            remember_profile(doc, recent);
+        }
+        Action::SetTerminalProfile(id, next) => {
+            let Some(Node::Terminal {
+                profile_id,
+                restore_directory,
+                ..
+            }) = doc
+                .workspaces
+                .iter_mut()
+                .find_map(|w| find_mut(&mut w.layout, &id))
+            else {
+                return Err(missing);
+            };
+            *profile_id = next.clone();
+            *restore_directory = None;
+            remember_profile(doc, next);
         }
         Action::Directory(id, path) => {
             for w in &mut doc.workspaces {
@@ -411,4 +425,12 @@ fn update(doc: &mut Doc, action: Action) -> Result<(), &'static str> {
         }
     }
     Ok(())
+}
+
+fn remember_profile(doc: &mut Doc, profile: Option<String>) {
+    if let Some(id) = profile {
+        doc.recent_profile_ids.retain(|previous| *previous != id);
+        doc.recent_profile_ids.insert(0, id);
+        doc.recent_profile_ids.truncate(6);
+    }
 }

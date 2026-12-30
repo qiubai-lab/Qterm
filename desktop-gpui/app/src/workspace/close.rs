@@ -15,10 +15,7 @@ pub(crate) fn closable(doc: &WorkspaceDocument, id: &str) -> bool {
 impl Workbench {
     pub(crate) fn has_live_session(&self, id: &str) -> bool {
         self.env.panes.get(id).is_some_and(|p| {
-            p.stopping
-                || p.session
-                    .as_ref()
-                    .is_some_and(|s| !s.status().phase.ended())
+            p.stopping || p.session_view().is_some_and(|s| !s.status().phase.ended())
         }) || self
             .env
             .remote

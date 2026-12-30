@@ -172,14 +172,25 @@ impl Workbench {
         if alerts.peek().is_none() {
             return;
         }
-        let visible = (self.active && current).then(|| model::current(&env.doc));
+        // A selected placeholder is not a focused terminal. Use the actual
+        // input window even when its source workspace is parked.
+        let focus = if let Some(window) = pane.floating {
+            match window.read(cx) {
+                Ok(view) if view.active && view.dialogs.is_empty() => Focus::Terminal,
+                Ok(view) if view.active => Focus::Visible,
+                _ => Focus::Background,
+            }
+        } else {
+            let visible = (self.active && current).then(|| model::current(&env.doc));
+            Focus::for_pane(visible, id, !self.dialogs.is_empty())
+        };
         let mut send = None;
         let had_unread = pane.unread;
         self.notifications.route(
             Destination {
                 current,
                 locked: env.locked,
-                focus: Focus::for_pane(visible, id, !self.dialogs.is_empty()),
+                focus,
             },
             &mut pane.recent,
             &mut pane.unread,

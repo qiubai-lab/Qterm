@@ -37,6 +37,8 @@ pub mod radius {
     pub const LG: f32 = 8.;
     /// Modal dialogs and the lock card.
     pub const XL: f32 = 10.;
+    /// AppKit's full-size content window on macOS 26 and later.
+    pub const MAC_WINDOW: f32 = 16.;
 }
 
 /// Fixed component geometry in logical pixels.
@@ -52,6 +54,27 @@ pub mod size {
     pub const MAC_TRAFFIC_LIGHT_TOP: f32 = (TITLEBAR - TITLEBAR_DIVIDER - 14.) / 2.;
     pub const TAB: f32 = 26.;
     pub const BLOCK_HEADER: f32 = 28.;
+    pub const FLOAT_WIDTH: f32 = 560.;
+    pub const FLOAT_HEIGHT: f32 = 328.;
+    pub const FLOAT_MIN_WIDTH: f32 = 324.;
+    pub const FLOAT_MIN_HEIGHT: f32 = 180.;
+    pub const HOST_INFO_WIDTH: f32 = 326.;
+    pub const HOST_INFO_HEIGHT: f32 = 258.;
+    pub const FLOAT_COMPACT_HEIGHT: f32 = HOST_INFO_HEIGHT + 2. * super::space::MD;
+    pub const FLOAT_HEADER_HEIGHT: f32 = if cfg!(target_os = "macos") {
+        TITLEBAR
+    } else {
+        BLOCK_HEADER
+    };
+    pub const FLOAT_HEADER_INSET: f32 = if cfg!(target_os = "macos") {
+        TRAFFIC_LIGHT_SPACE + super::space::LG
+    } else {
+        super::space::MD
+    };
+    pub const FLOAT_PREVIEW_WIDTH: f32 = 88.;
+    pub const FLOAT_PREVIEW_HEIGHT: f32 = 60.;
+    /// Both labeled buttons, their gap and a small inset on either side.
+    pub const FLOAT_ACTIONS_WIDTH: f32 = 224.;
     pub const RAIL_WIDTH: f32 = 58.;
     pub const RAIL_ITEM_WIDTH: f32 = 48.;
     pub const RAIL_ITEM_MIN: f32 = 38.;
@@ -259,7 +282,8 @@ pub struct Header {
 impl Header {
     pub fn new(width: f32) -> Self {
         Self {
-            compact: width <= 300.,
+            // Keep room for the connection label beside the nine actions.
+            compact: width <= 348.,
             show_protocol: width > 390.,
             show_count: width > 260.,
         }
@@ -274,8 +298,8 @@ mod tests {
         for (w, compact, protocol, count) in [
             (260., true, false, false),
             (261., true, false, true),
-            (300., true, false, true),
-            (301., false, false, true),
+            (348., true, false, true),
+            (349., false, false, true),
             (390., false, false, true),
             (391., false, true, true),
         ] {

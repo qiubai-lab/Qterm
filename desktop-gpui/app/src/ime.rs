@@ -90,6 +90,7 @@ impl EntityInputHandler for Workbench {
         let accept = self.marked.accept_commit();
         self.unmark_text(window, cx);
         self.last_input = Instant::now();
+        self.touch_owner(cx);
         if !accept || text.is_empty() {
             return;
         }
@@ -132,7 +133,12 @@ impl EntityInputHandler for Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.popover.as_ref().is_some_and(|p| p.picker.is_none())
+        if (self.dialogs.is_empty()
+            && self.popover.is_none()
+            && !self.tab_ui.editing()
+            && !self.env.locked
+            && self.env.pane().is_some_and(|p| p.floating.is_some()))
+            || self.popover.as_ref().is_some_and(|p| p.picker.is_none())
             || self.dialogs.last().is_some_and(|d| d.is_submitting())
             || (self.env.locked && self.dialogs.is_empty() && !self.lock_screen_accepts_password())
         {

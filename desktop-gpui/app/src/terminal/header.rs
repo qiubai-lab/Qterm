@@ -109,9 +109,9 @@ impl Heading {
             .rounded(px(radius::SM))
             .min_w_0()
             .max_w(px(if self.layout.compact {
-                (self.width - 90.).clamp(52., 190.)
+                (self.width - 90. - size::CONTROL_SM).clamp(52., 190.)
             } else {
-                (self.width - 235.).clamp(53., 190.)
+                (self.width - 235. - size::CONTROL_SM).clamp(53., 190.)
             }))
             .overflow_hidden()
             .child(icon(

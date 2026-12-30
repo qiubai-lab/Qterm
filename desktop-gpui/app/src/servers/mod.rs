@@ -41,7 +41,13 @@ impl Environment {
                 visible
                     .into_iter()
                     .flatten()
-                    .map(|node| model::key(node).to_owned()),
+                    .map(|node| model::key(node).to_owned())
+                    .chain(
+                        self.panes
+                            .iter()
+                            .filter(|(_, p)| !self.locked && p.floating.is_some())
+                            .map(|(id, _)| id.clone()),
+                    ),
             );
         }
     }
@@ -158,7 +164,7 @@ impl Workbench {
         let Some(position) = self.parked.iter().position(|e| e.id == id) else {
             return;
         };
-        self.lock_background();
+        self.lock_background(cx);
         self.report_focus(false);
         self.env.last_input = self.last_input;
         for t in self.env.tools.values_mut() {

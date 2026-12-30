@@ -1,5 +1,6 @@
 mod actions;
 pub mod attention;
+pub(crate) mod floating;
 pub(crate) mod header;
 pub mod input;
 mod links;
@@ -18,7 +19,7 @@ use gpui::{ClipboardItem, Context};
 use paint::GridBox;
 pub use pointer::Selection;
 use qterm_core::domain::workspace::LayoutNode;
-use qterm_runtime::{Edit, Session, Target};
+use qterm_runtime::{Edit, Session, SessionView, Target};
 use qterm_terminal::{Frame, Modes, Size};
 use std::{
     sync::Arc,
@@ -33,6 +34,10 @@ pub(crate) const GRID_PADDING_Y: f32 = 5.;
 #[derive(Default)]
 pub struct Pane {
     pub session: Option<Session>,
+    /// Only populated on the layout owner while the terminal is detached.
+    pub floating: Option<gpui::WindowHandle<Workbench>>,
+    /// Only populated on the floating surface, which cannot stop a session.
+    pub(crate) borrowed: Option<SessionView>,
     pub grid: Option<GridBox>,
     pub frame: Option<Arc<Frame>>,
     pub unread: bool,
@@ -52,18 +57,29 @@ pub struct Pane {
     pub stopping: bool,
 }
 impl Pane {
+    pub(crate) fn viewer(&self) -> Option<&SessionView> {
+        if self.floating.is_some() {
+            return None;
+        }
+        self.session_view()
+    }
+
+    pub(crate) fn session_view(&self) -> Option<&SessionView> {
+        self.borrowed.as_ref().or(self.session.as_deref())
+    }
+
     pub fn modes(&self) -> Modes {
         self.frame.as_ref().map_or_else(Modes::default, |f| f.modes)
     }
     pub fn focus(&self, active: bool) {
         if self.modes().focus
-            && let Some(session) = &self.session
+            && let Some(session) = self.viewer()
         {
             let _ = session.write(if active { "\x1b[I" } else { "\x1b[O" });
         }
     }
     pub fn generation(&self) -> Option<Uuid> {
-        self.session.as_ref().map(|s| s.generation)
+        self.session_view().map(|s| s.generation)
     }
     pub fn selection(&self) -> Option<&str> {
         self.frame
@@ -94,7 +110,9 @@ impl Workbench {
             return;
         }
         let id = self.env.active().to_owned();
-        if let Some(p) = self.env.panes.get_mut(&id) {
+        if let Some(p) = self.env.panes.get_mut(&id)
+            && p.floating.is_none()
+        {
             p.unread = false;
         }
     }
@@ -109,11 +127,11 @@ impl Workbench {
             );
         }
     }
-    pub fn terminal(&self) -> Option<&Session> {
+    pub fn terminal(&self) -> Option<&SessionView> {
         if !matches!(model::block(&self.env.doc), LayoutNode::Terminal { .. }) {
             return None;
         }
-        self.env.pane()?.session.as_ref()
+        self.env.pane()?.viewer()
     }
     pub fn send(&mut self, bytes: impl Into<Vec<u8>>, cx: &mut Context<Self>) {
         if self.env.locked {
@@ -179,24 +197,39 @@ impl Workbench {
                 self.marked.abandon();
             }
         }
-        let local = self.env.remote.is_none() && matches!(target, Target::Local { .. });
-        let previous = self.env.panes.get(id).and_then(|p| p.grid);
+        self.start_in(self.env.id, id, target, size, purpose, cx);
+    }
+
+    // A floating terminal can belong to a parked environment. Its owner
+    // remains the sole consumer of session updates, even after reconnect.
+    pub(super) fn start_in(
+        &mut self,
+        env_id: Uuid,
+        id: &str,
+        target: Target,
+        size: Size,
+        purpose: qterm_runtime::SessionPurpose,
+        cx: &mut Context<Self>,
+    ) {
+        let host = self.host.clone();
+        let palette = self.theme().terminal_palette();
+        let Some(env) = self.environment(env_id).filter(|e| !e.locked) else {
+            return;
+        };
+        let previous = env.panes.get(id);
         let mut pane = Pane {
-            local,
-            grid: previous,
+            local: env.remote.is_none() && matches!(target, Target::Local { .. }),
+            grid: previous.and_then(|p| p.grid),
+            floating: previous.and_then(|p| p.floating),
             ..Default::default()
         };
-        let palette = self.theme().terminal_palette();
-        match self
-            .env
-            .open_for(&self.host, id, target, size, purpose, palette)
-        {
+        let result = env.open_for(&host, id, target, size, purpose, palette);
+        match result {
             Ok(session) => {
                 session.set_notifications(self.notifications.preferences.enabled);
                 let updates = session.updates();
                 let block = id.to_owned();
                 let generation = session.generation;
-                let env_id = self.env.id;
                 cx.spawn(async move |this, cx| {
                     let mut refresh = refresh::Refresh::default();
                     while updates.recv().await.is_ok() {
@@ -209,6 +242,7 @@ impl Workbench {
                         if this
                             .update(cx, |view, cx| {
                                 view.consume_alerts(env_id, &block, generation, cx);
+                                view.refresh_floating(env_id, &block, generation, cx);
                                 if view.env.id == env_id {
                                     view.receive(&block, generation, cx);
                                 }
@@ -224,7 +258,9 @@ impl Workbench {
             }
             Err(error) => pane.error = Some(error.to_string()),
         }
-        self.env.panes.insert(id.to_owned(), pane);
+        if let Some(env) = self.environment(env_id) {
+            env.panes.insert(id.to_owned(), pane);
+        }
         cx.notify();
     }
 
@@ -240,8 +276,11 @@ impl Workbench {
         if session.generation != generation {
             return;
         }
+        let visible = visible && pane.floating.is_none();
         pane.damaged = true;
-        if let Some(warning) = session.take_warning() {
+        if pane.floating.is_none()
+            && let Some(warning) = session.take_warning()
+        {
             self.notice = Some(warning)
         }
         let status = session.status();
@@ -269,6 +308,7 @@ impl Workbench {
 
     pub fn measured(&mut self, id: &str, grid: GridBox, cx: &mut Context<Self>) {
         if self.env.locked
+            || self.env.panes.get(id).is_some_and(|p| p.floating.is_some())
             || grid.bounds.size.width < gpui::px(24.)
             || grid.bounds.size.height < grid.height
         {
@@ -278,7 +318,7 @@ impl Workbench {
         if self.env.remote.is_some() {
             size = Size::new(size.columns.min(500), size.rows.min(300));
         }
-        if !self.env.panes.contains_key(id) {
+        if self.owner.is_none() && !self.env.panes.contains_key(id) {
             let node = model::all(&model::current(&self.env.doc).layout)
                 .into_iter()
                 .find(|n| model::key(n) == id);
@@ -310,7 +350,7 @@ impl Workbench {
             return;
         };
         pane.grid = Some(grid);
-        let Some(session) = &pane.session else { return };
+        let Some(session) = pane.viewer() else { return };
         if !session.needs_resize(size) {
             if pane.debounce.take().is_some() {
                 pane.resize_token = pane.resize_token.wrapping_add(1);
@@ -321,8 +361,8 @@ impl Workbench {
             if pane.debounce == Some(size) {
                 return;
             }
-            pane.debounce = Some(size);
             let generation = session.generation;
+            pane.debounce = Some(size);
             pane.resize_token = pane.resize_token.wrapping_add(1);
             let token = pane.resize_token;
             let block = id.to_owned();
@@ -341,7 +381,7 @@ impl Workbench {
                     if view.env.locked {
                         return;
                     }
-                    if !p.session.as_ref().is_some_and(|s| s.resize(size)) {
+                    if !p.viewer().is_some_and(|s| s.resize(size)) {
                         cx.notify();
                     }
                 });

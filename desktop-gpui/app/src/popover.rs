@@ -181,7 +181,7 @@ impl Workbench {
         self.cancel_pointer();
         self.tab_ui.cancel_edit();
         self.report_focus(false);
-        crate::ui::clear_hover_tip(cx);
+        crate::ui::clear_hover_tip(&self.hover_tip, cx);
         self.retire_popover(cx);
         self.overlay_seq = self.overlay_seq.wrapping_add(1);
         popover.layer_id = self.overlay_seq;
@@ -206,7 +206,7 @@ impl Workbench {
             self.retire_popover(cx);
             self.marked.abandon();
             self.report_focus(self.active);
-            crate::ui::clear_hover_tip(cx);
+            crate::ui::clear_hover_tip(&self.hover_tip, cx);
             cx.notify();
         }
     }

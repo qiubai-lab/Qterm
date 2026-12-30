@@ -2,7 +2,7 @@
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub(super) fn set(window: &Window, pinned: bool) -> Result<(), &'static str> {
+pub(super) fn set(window: &Window, pinned: bool, _floating: bool) -> Result<(), &'static str> {
     let handle = HasWindowHandle::window_handle(window).map_err(|_| "无法获取窗口句柄")?;
     match handle.as_raw() {
         #[cfg(target_os = "macos")]
@@ -15,6 +15,22 @@ pub(super) fn set(window: &Window, pinned: bool) -> Result<(), &'static str> {
                 let native: *mut AnyObject = msg_send![view, window];
                 if native.is_null() {
                     return Err("当前窗口尚未就绪");
+                }
+                if _floating {
+                    // Normal NSWindow (not a transient NSPanel) stays visible
+                    // when another app becomes active. Opt only this window
+                    // into Spaces and eligible full-screen app collections.
+                    const ALL_SPACES: usize = 1 << 0;
+                    const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+                    const ALL_APPLICATIONS: usize = 1 << 18;
+                    let mut behavior = 0usize;
+                    if pinned {
+                        behavior = ALL_SPACES | FULL_SCREEN_AUXILIARY;
+                        if objc2::available!(macos = 13.0) {
+                            behavior |= ALL_APPLICATIONS;
+                        }
+                    }
+                    let _: () = msg_send![native, setCollectionBehavior: behavior];
                 }
                 let level: isize = if pinned { 3 } else { 0 };
                 let _: () = msg_send![native, setLevel: level];

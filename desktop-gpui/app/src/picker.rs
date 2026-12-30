@@ -261,7 +261,15 @@ impl Workbench {
         if current.is_some() && !self.has_live_session(&block) {
             base.push(Entry::Retry);
         }
-        let mut menu = Popover::new(self.last_pointer);
+        let anchor = if self.owner.is_some() {
+            point(
+                px(size::FLOAT_HEADER_INSET),
+                px(size::FLOAT_HEADER_HEIGHT + space::XS),
+            )
+        } else {
+            self.last_pointer
+        };
+        let mut menu = Popover::new(anchor);
         menu.picker = Some(ConnectionPicker::new(
             Destination::Block { block, token },
             current,
@@ -314,8 +322,7 @@ impl Workbench {
         }
         let terminal = matches!(model::block(&self.env.doc), LayoutNode::Terminal { .. });
         match entry {
-            Entry::New => self.add_profile(cx),
-            Entry::Manage => self.manage_profiles(cx),
+            Entry::New | Entry::Manage => self.picker_editor(entry == Entry::New, cx),
             Entry::Retry => self.restart(cx),
             Entry::Group(_) | Entry::Direct => {}
             Entry::Target(_) | Entry::Local => {
@@ -324,7 +331,7 @@ impl Workbench {
                     _ => None,
                 };
                 if current == target {
-                    if current.is_some() && !self.has_live_session(&block) {
+                    if (terminal || current.is_some()) && !self.has_live_session(&block) {
                         self.restart(cx)
                     }
                     return;
@@ -338,6 +345,33 @@ impl Workbench {
                 }
             }
         }
+    }
+
+    // The two-column editor needs the main window. Keep the selector in
+    // the small window and route management to the correct account.
+    fn picker_editor(&mut self, create: bool, cx: &mut Context<Self>) {
+        let edit = if create {
+            Self::add_profile
+        } else {
+            Self::manage_profiles
+        };
+        let Some(owner) = self.owner else {
+            return edit(self, cx);
+        };
+        let env = self.env.id;
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, |main, window, cx| {
+                window.activate_window();
+                if !main.workspace_menu_enabled() {
+                    main.message("请先完成主窗口中的操作", cx);
+                    return;
+                }
+                main.switch(env, cx);
+                if main.env.id == env && !main.env.locked {
+                    edit(main, cx);
+                }
+            });
+        });
     }
 
     pub fn picker_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
@@ -802,11 +836,15 @@ impl Workbench {
         };
         let can_disconnect = self.has_live_session(&block_id);
         let viewport = window.viewport_size();
-        let card_w = 326.;
-        let card_h = 258.;
-        let gutter = 8.;
+        let card_w = size::HOST_INFO_WIDTH;
+        let card_h = size::HOST_INFO_HEIGHT;
+        let gutter = space::MD;
         let vh = f32::from(viewport.height);
-        let below_y = f32::from(anchor.y) + 8.;
+        let below_y = if self.owner.is_some() {
+            size::FLOAT_HEADER_HEIGHT + space::XS
+        } else {
+            f32::from(anchor.y) + space::MD
+        };
         let above_edge = (f32::from(anchor.y) - 22.).max(gutter);
         let open_above = below_y + card_h > vh - gutter && above_edge - card_h >= gutter;
         let target_y = if open_above {
@@ -852,9 +890,14 @@ impl Workbench {
     pub(crate) fn host_info_dialog_view(
         &self,
         info: &HostInfoDialog,
+        viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
+        let width = size::HOST_INFO_WIDTH.min(f32::from(viewport.width) - 2. * space::MD);
+        let height = size::HOST_INFO_HEIGHT.min(f32::from(viewport.height) - 2. * space::MD);
+        let compact = height < size::HOST_INFO_HEIGHT;
+        let origin = clamp_origin(info.origin, width, height, viewport);
         let endpoint = format!("{}@{}:{}", info.username, info.host, info.port);
         let rows: [(&'static str, &'static str, String, bool); 4] = [
             ("username", "用户名", info.username.clone(), false),
@@ -864,14 +907,17 @@ impl Workbench {
         ];
 
         let mut details = div()
+            .id("host-info-details")
+            .min_h_0()
             .mx(px(space::LG))
-            .mt(px(space::MD + 2.))
-            .mb(px(space::MD))
+            .mt(px(if compact { space::XXS } else { space::MD + 2. }))
+            .mb(px(if compact { space::XXS } else { space::MD }))
             .rounded(px(radius::MD))
             .bg(rgb(t.raised))
             .border_1()
             .border_color(rgb(t.subtle))
-            .overflow_hidden()
+            .overflow_x_hidden()
+            .overflow_y_scroll()
             .flex()
             .flex_col();
 
@@ -880,7 +926,11 @@ impl Workbench {
             let copy_val = value.clone();
             details = details.child(
                 div()
-                    .h(px(32.))
+                    .h(px(if compact {
+                        size::CONTROL_SM
+                    } else {
+                        size::CONTROL_LG
+                    }))
                     .flex_shrink_0()
                     .px(px(space::MD + 2.))
                     .flex()
@@ -974,7 +1024,7 @@ impl Workbench {
             .justify_between()
             .gap(px(space::MD))
             .px(px(space::LG))
-            .py(px(space::MD + 2.))
+            .py(px(if compact { space::XXS } else { space::MD + 2. }))
             .rounded_t(px(radius::XL - 1.))
             .bg(t.dialog_header_bg(false))
             .border_b_1()
@@ -988,7 +1038,11 @@ impl Workbench {
                     .flex_1()
                     .child(
                         div()
-                            .size(px(28.))
+                            .size(px(if compact {
+                                size::CONTROL_XS + space::XXS
+                            } else {
+                                size::CONTROL_MD
+                            }))
                             .flex_shrink_0()
                             .rounded(px(radius::MD))
                             .bg(rgb(t.accent_bg))
@@ -1012,12 +1066,14 @@ impl Workbench {
                                     .truncate()
                                     .child(info.name.clone()),
                             )
-                            .child(
-                                div()
-                                    .typo(Type::CAPTION)
-                                    .text_color(rgb(t.dim))
-                                    .child("目标主机概要"),
-                            ),
+                            .when(!compact, |col| {
+                                col.child(
+                                    div()
+                                        .typo(Type::CAPTION)
+                                        .text_color(rgb(t.dim))
+                                        .child("目标主机概要"),
+                                )
+                            }),
                     ),
             )
             .child(
@@ -1046,7 +1102,7 @@ impl Workbench {
             .justify_between()
             .gap(px(space::MD))
             .px(px(space::LG))
-            .pb(px(space::LG))
+            .pb(px(if compact { space::XS } else { space::LG }))
             .pt(px(2.))
             .child(
                 div()
@@ -1126,7 +1182,8 @@ impl Workbench {
             .id("host-info-card")
             .role(Role::Dialog)
             .aria_label(format!("{} 目标主机概要", info.name))
-            .w(px(326.))
+            .w(px(width))
+            .max_h(px(height))
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -1149,13 +1206,7 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(|v, _, w, cx| v.dismiss(w, cx)),
             )
-            .child(
-                div()
-                    .absolute()
-                    .left(info.origin.x)
-                    .top(info.origin.y)
-                    .child(card),
-            )
+            .child(div().absolute().left(origin.x).top(origin.y).child(card))
             .into_any_element()
     }
 }

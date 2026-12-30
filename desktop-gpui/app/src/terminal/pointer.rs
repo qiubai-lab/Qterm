@@ -67,6 +67,7 @@ impl Workbench {
         let Some(grid) = pane.grid else { return };
         let pos = grid.hit(event.position);
         if event.button == MouseButton::Right {
+            self.last_pointer = event.position;
             self.context_menu(cx);
         } else if event.button == MouseButton::Middle {
             self.paste(cx);
@@ -173,19 +174,19 @@ impl Workbench {
                 event.modifiers,
                 g.hit(event.position),
                 g.offset(event.position),
-            ) && let Some(s) = &pane.session
+            ) && let Some(s) = pane.viewer()
                 && let Err(error) = s.write(bytes.repeat(lines.unsigned_abs() as usize))
             {
                 self.message(error, cx);
             }
         } else if modes.alternate && !event.modifiers.shift {
             let code = if lines > 0 { "\x1b[A" } else { "\x1b[B" };
-            if let Some(s) = &pane.session
+            if let Some(s) = pane.viewer()
                 && let Err(error) = s.write(code.repeat(lines.unsigned_abs() as usize))
             {
                 self.message(error, cx);
             }
-        } else if let Some(s) = &pane.session {
+        } else if let Some(s) = pane.viewer() {
             s.edit(Edit::Scroll(lines));
             let has_history = pane.frame.as_ref().is_some_and(|f| f.history > 0);
             if has_history {

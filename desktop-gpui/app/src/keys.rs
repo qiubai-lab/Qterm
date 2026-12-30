@@ -11,6 +11,7 @@ use std::time::Instant;
 impl Workbench {
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.last_input = Instant::now();
+        self.touch_owner(cx);
         if matches!(
             e.keystroke.key.as_str(),
             "tab" | "enter" | "return" | "escape"
@@ -110,7 +111,7 @@ impl Workbench {
             && let Some(qterm_runtime::Phase::Verify(prompt)) = self
                 .env
                 .pane()
-                .and_then(|p| p.session.as_ref())
+                .and_then(|p| p.viewer())
                 .map(|s| s.status().phase)
         {
             self.inspect_key(self.env.active().to_owned(), prompt, cx);
@@ -131,7 +132,9 @@ impl Workbench {
             && let Some(index) = workspace_digit(key)
         {
             if !e.is_held {
-                self.select_workspace_number(index, cx);
+                self.on_primary(window, cx, move |v, _, cx| {
+                    v.select_workspace_number(index, cx)
+                });
             }
             cx.stop_propagation();
             return;
@@ -158,14 +161,24 @@ impl Workbench {
             "k" if accel && (m.shift || m.platform) => self.edit(Edit::Clear),
             "a" if accel && m.shift => self.edit(Edit::SelectAll),
             "f10" if m.shift => self.context_menu(cx),
-            "t" if accel && (m.shift || m.platform) => self.new_workspace(cx),
+            "t" if accel && (m.shift || m.platform) => {
+                self.on_primary(window, cx, |v, _, cx| v.new_workspace(cx))
+            }
             "w" if !m.alt
                 && !m.shift
                 && ((m.control && !m.platform) || (mac && m.platform && !m.control)) =>
             {
                 if !e.is_held {
-                    self.close_panel(cx)
+                    if self.owner.is_some() {
+                        window.remove_window();
+                    } else {
+                        self.close_panel(cx);
+                    }
                 }
+            }
+            "d" if self.owner.is_some() && accel && (m.shift || m.platform) => {
+                // Never translate the workspace shortcut into a shell EOF.
+                self.message("请还原终端后再分屏", cx);
             }
             "d" if accel && (m.shift || m.platform) => self.split(
                 if m.alt {
@@ -175,7 +188,9 @@ impl Workbench {
                 },
                 cx,
             ),
-            "tab" if m.control => self.cycle_workspace(m.shift, cx),
+            "tab" if m.control => {
+                self.on_primary(window, cx, move |v, _, cx| v.cycle_workspace(m.shift, cx))
+            }
             "tab" if m.alt => self.change(Action::Cycle(if m.shift { -1 } else { 1 }), cx),
             "pageup" | "pagedown" if m.shift => {
                 let rows = self
@@ -186,7 +201,11 @@ impl Workbench {
                 self.edit(Edit::Scroll(if key == "pageup" { rows } else { -rows }));
             }
             "l" if accel && m.shift => self.lock(cx),
-            "," if accel => self.settings(cx),
+            "," if accel => self.on_primary(window, cx, |v, _, cx| {
+                if v.workspace_menu_enabled() {
+                    v.settings(cx);
+                }
+            }),
             _ => {
                 if let Some(data) = input::key(
                     e,
@@ -202,10 +221,12 @@ impl Workbench {
     }
 
     pub fn toggle_search(&mut self, cx: &mut Context<Self>) {
-        if !matches!(
-            model::block(&self.env.doc),
-            qterm_core::domain::workspace::LayoutNode::Terminal { .. }
-        ) {
+        if self.env.pane().is_some_and(|p| p.floating.is_some())
+            || !matches!(
+                model::block(&self.env.doc),
+                qterm_core::domain::workspace::LayoutNode::Terminal { .. }
+            )
+        {
             return;
         }
         self.marked.abandon();
@@ -248,6 +269,14 @@ impl Workbench {
     }
 
     pub fn context_menu(&mut self, cx: &mut Context<Self>) {
+        if self.env.pane().is_some_and(|p| p.floating.is_some()) {
+            let menu = crate::popover::Popover::new(self.last_pointer).item(
+                "locate",
+                "定位悬浮窗口",
+                |v, w, cx| v.float_terminal(w, cx),
+            );
+            return self.open_popover(menu, cx);
+        }
         let mut menu = crate::popover::Popover::new(self.last_pointer)
             .title("终端操作")
             .width(236.);
@@ -287,6 +316,28 @@ impl Workbench {
                 "Ctrl+Shift+F"
             })
             .item("clear", "清除滚动历史", |v, _, _| v.edit(Edit::Clear));
+        if self.owner.is_some() {
+            let label = if self.tab_ui.pinned {
+                "取消置顶"
+            } else {
+                "置顶窗口"
+            };
+            menu = menu
+                .item("refresh", "重新连接", |v, _, cx| v.restart(cx))
+                .item("pin", label, |v, w, cx| v.toggle_pin(w, cx))
+                .divider()
+                .item("exitPictureInPicture", "还原到原分屏", |v, w, cx| {
+                    v.restore_terminal(w, cx)
+                });
+            return self.open_popover(menu, cx);
+        }
+        if self.terminal().is_some() {
+            menu = menu
+                .item("pictureInPicture", "悬浮终端", |v, w, cx| {
+                    v.float_terminal(w, cx)
+                })
+                .divider();
+        }
         menu = self
             .contextual_tools(menu)
             .item("splitHorizontal", "左右分屏", |v, _, cx| {
@@ -321,6 +372,19 @@ impl Workbench {
         };
         let directory = restore_directory.clone();
         self.with_auth(profile_id.clone(), cx, move |v, profile, auth, cx| {
+            if v.owner.is_some() {
+                let target = match profile {
+                    Some(profile_id) => qterm_runtime::Target::Ssh {
+                        profile_id,
+                        auth,
+                        directory,
+                    },
+                    None => qterm_runtime::Target::Local {
+                        directory: directory.map(Into::into),
+                    },
+                };
+                return v.replace_floating_connection(Some(target), cx);
+            }
             v.after_disconnect(cx, move |v, cx| {
                 if let Some(profile_id) = profile {
                     v.reconnect(

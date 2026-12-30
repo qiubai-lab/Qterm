@@ -11,7 +11,7 @@ mod session;
 pub use session::Reservation;
 mod transport;
 pub use host::{Desktop, Target};
-pub use session::{Alert, Challenge, Edit, Phase, Session, Status};
+pub use session::{Alert, Challenge, Edit, Phase, Session, SessionView, Status};
 pub mod remote;
 pub mod servers;
 pub mod tools;

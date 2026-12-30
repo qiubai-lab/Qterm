@@ -208,7 +208,7 @@ impl Workbench {
             return self.log_dialog_view(d, log, viewport, cx);
         }
         if let Some(info) = &d.host_info_dialog {
-            return self.host_info_dialog_view(info, cx);
+            return self.host_info_dialog_view(info, viewport, cx);
         }
         if let Some(upload) = &d.upload_confirm_dialog {
             return self.upload_confirm_dialog_view(d.closing, upload, cx);
@@ -287,6 +287,8 @@ impl Workbench {
             (t.accent, t.accent_bg, t.group_heading_border())
         };
 
+        // Keep the focused password field visible even at the minimum window height.
+        let compact = self.owner.is_some() && viewport.height < px(size::FLOAT_COMPACT_HEIGHT);
         let mut body = div()
             .id("dialog-content")
             .flex()
@@ -294,9 +296,11 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&d.scroll)
-            .gap(px(space::LG))
+            .gap(px(if compact { space::XS } else { space::LG }))
             .px(px(space::XL))
-            .py(px(if is_compact_confirm {
+            .py(px(if compact {
+                space::XS
+            } else if is_compact_confirm {
                 space::XL
             } else {
                 space::LG + 2.
@@ -428,7 +432,7 @@ impl Workbench {
             .justify_between()
             .gap(px(space::MD))
             .px(px(space::XL))
-            .py(px(space::LG + 2.))
+            .py(px(if compact { space::XS } else { space::LG + 2. }))
             .rounded_t(px(radius::XL - 1.))
             .bg(t.dialog_header_bg(is_danger))
             .border_b_1()
@@ -504,6 +508,7 @@ impl Workbench {
                     }),
             );
         let mut panel = dialog_shell("dialog", d.title.clone(), panel_width, t)
+            .when(compact, |el| el.max_h(viewport.height - px(2. * space::MD)))
             .child(header)
             .child(body);
         if d.footer_mode {
@@ -514,7 +519,11 @@ impl Workbench {
                 .items_center()
                 .justify_between()
                 .gap(px(space::MD))
-                .h(px(50.))
+                .h(px(if compact {
+                    size::CONTROL_LG + space::MD
+                } else {
+                    50.
+                }))
                 .px(px(space::XL))
                 .rounded_b(px(radius::XL - 1.))
                 .bg(rgb(t.raised))

@@ -117,12 +117,6 @@ fn run() -> anyhow::Result<()> {
             // The window app_id alone cannot identify an unpackaged Windows
             // notifier. Match the MSI shortcut and the Linux/Mac app identity.
             cx.set_app_identity(APP_ID, APP_NAME);
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit()
-                }
-            })
-            .detach();
             theme::configure_fonts(cx);
             platform::window::setup(cx);
             let bounds = platform::window::restore(&host, cx);
@@ -142,6 +136,13 @@ fn run() -> anyhow::Result<()> {
                 ..Default::default()
             };
             let opening = cx.open_window(options, move |window, cx| {
+                let primary = window.window_handle().window_id();
+                cx.on_window_closed(move |cx, id| {
+                    if id == primary {
+                        cx.quit()
+                    }
+                })
+                .detach();
                 cx.new(|cx| {
                     #[cfg(all(qterm_dev, target_os = "linux"))]
                     platform::window::dev_icon::install(window);

@@ -1,7 +1,7 @@
 //! An asynchronous paste takes one place in the same bounded FIFO as keys
 //! and resizes. Cancel by dropping the reservation. A viewer keeps consuming
 //! and acknowledging output while the producer waits for a user decision.
-use super::{Control, Driver, Edit, Grid, Phase, Session, Shared, Slot};
+use super::{Control, Driver, Edit, Grid, Phase, SessionView, Shared, Slot};
 use std::sync::{Arc, Weak};
 use tokio::sync::oneshot;
 
@@ -27,7 +27,7 @@ impl Reservation {
         self.sender.is_closed() || self.shared.upgrade().is_none_or(|s| !s.active())
     }
 }
-impl Session {
+impl SessionView {
     pub fn reserve_input(&self) -> Result<Reservation, &'static str> {
         let state = self.shared.state.lock().unwrap();
         if state.phase != Phase::Ready {
@@ -70,6 +70,7 @@ impl Driver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Session;
     use qterm_terminal::{Role, Size};
     use std::time::Duration;
     #[tokio::test]

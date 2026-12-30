@@ -52,6 +52,19 @@ impl Workbench {
     }
 
     pub fn lock(&mut self, cx: &mut Context<Self>) {
+        if let Some(owner) = self.owner {
+            let env = self.env.id;
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |v, w, cx| {
+                    w.activate_window();
+                    v.switch(env, cx);
+                    if v.env.id == env && !v.env.locked {
+                        v.lock(cx);
+                    }
+                });
+            });
+            return;
+        }
         self.pasting = None;
         if let Some(c) = self.remote_client() {
             self.server_lock(c, cx);
@@ -74,7 +87,7 @@ impl Workbench {
         self.env.locked = true;
         cx.notify();
     }
-    pub fn lock_background(&mut self) {
+    pub fn lock_background(&mut self, cx: &mut Context<Self>) {
         for env in &mut self.parked {
             if env.locked
                 || !env
@@ -88,6 +101,7 @@ impl Workbench {
             env.last_input = Instant::now();
             if let Some(server) = &env.remote {
                 env.locked = true;
+                cx.notify();
                 let client = server.client.clone();
                 self.host.handle.spawn(async move {
                     let _ = client.lock().await;
@@ -95,6 +109,7 @@ impl Workbench {
             } else if self.host.credentials.status().is_ok_and(|s| s.initialized) {
                 self.host.credentials.lock(LockReason::Timeout);
                 env.locked = true;
+                cx.notify();
             }
         }
     }
@@ -104,7 +119,7 @@ impl Workbench {
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 if view
                     .update(cx, |v, cx| {
-                        v.lock_background();
+                        v.lock_background(cx);
                         if !v.env.locked
                             && let Some(secs) =
                                 v.env.settings.security.terminal_auto_lock_after_seconds

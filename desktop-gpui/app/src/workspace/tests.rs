@@ -1,6 +1,46 @@
 use super::{SaveQueue, model::*};
 use qterm_core::domain::workspace::{LayoutNode as Node, SplitDirection};
 use qterm_runtime::Desktop;
+
+#[test]
+fn changing_a_background_terminal_preserves_focus_and_split_layout() {
+    let mut doc = initial();
+    let target = terminal(Some("old".into()), Some("/work".into()));
+    let id = key(&target).to_owned();
+    apply(&mut doc, Action::Split(target, SplitDirection::Vertical)).unwrap();
+    apply(&mut doc, Action::Add).unwrap();
+    doc.recent_profile_ids = vec!["old".into(), "new".into()];
+    let mut expected = doc.clone();
+    let Some(Node::Terminal {
+        profile_id,
+        restore_directory,
+        ..
+    }) = find_mut(&mut expected.workspaces[0].layout, &id)
+    else {
+        panic!("missing terminal")
+    };
+    *profile_id = Some("new".into());
+    *restore_directory = None;
+    expected.recent_profile_ids.swap(0, 1);
+    apply(
+        &mut doc,
+        Action::SetTerminalProfile(id.clone(), Some("new".into())),
+    )
+    .unwrap();
+    assert_eq!(doc, expected);
+    assert!(apply(&mut doc, Action::SetTerminalProfile("closed".into(), None)).is_err());
+    assert_eq!(doc, expected);
+    apply(&mut doc, Action::SetTerminalProfile(id.clone(), None)).unwrap();
+    assert!(matches!(
+        lookup(&doc, &id),
+        Some(Node::Terminal {
+            profile_id: None,
+            ..
+        })
+    ));
+    assert_eq!(doc.recent_profile_ids, expected.recent_profile_ids);
+}
+
 #[test]
 fn moving_keeps_ids_and_closing_collapses_splits() {
     let mut doc = initial();

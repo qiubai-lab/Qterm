@@ -194,6 +194,9 @@ impl Workbench {
                 profile_id,
                 ..
             } => {
+                if let Some(handle) = self.env.panes.get(block_id).and_then(|p| p.floating) {
+                    return self.floating_placeholder(block_id, profile_id, handle, cx);
+                }
                 let body = self.terminal_view(block_id, profile_id, wave, window, cx);
                 return self.drop_panel(block_id, body, cx);
             }
@@ -294,9 +297,10 @@ impl Render for Workbench {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|v, e: &MouseDownEvent, _, _| {
+                cx.listener(|v, e: &MouseDownEvent, _, cx| {
                     v.last_pointer = e.position;
                     v.last_input = std::time::Instant::now();
+                    v.touch_owner(cx);
                 }),
             )
             .on_mouse_down(
@@ -305,7 +309,7 @@ impl Render for Workbench {
                     v.last_pointer = e.position;
                 }),
             )
-            .child(self.titlebar(window, cx));
+            .when(self.owner.is_none(), |d| d.child(self.titlebar(window, cx)));
         root = crate::platform::window::bind_menu(root, cx);
         for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
             root = root.on_mouse_up(
@@ -317,47 +321,61 @@ impl Render for Workbench {
                 }),
             );
         }
-        let stage = if self.env.locked {
-            self.focus_ring.cancel();
-            self.stage_motion.cancel();
-            self.lock_overlay(cx)
+        if self.owner.is_some() {
+            if !self.env.locked {
+                let node = model::block(&self.env.doc).clone();
+                if let Node::Terminal {
+                    block_id,
+                    profile_id,
+                    ..
+                } = node
+                {
+                    root = root.child(self.terminal_view(&block_id, &profile_id, None, window, cx));
+                }
+            }
         } else {
-            let now = std::time::Instant::now();
-            crate::workspace::stage::StageMotion::sync_from_workbench(
-                self,
-                cx.reduce_motion(),
-                now,
+            let stage = if self.env.locked {
+                self.focus_ring.cancel();
+                self.stage_motion.cancel();
+                self.lock_overlay(cx)
+            } else {
+                let now = std::time::Instant::now();
+                crate::workspace::stage::StageMotion::sync_from_workbench(
+                    self,
+                    cx.reduce_motion(),
+                    now,
+                );
+                self.focus_ring.sync(
+                    self.env.id,
+                    &self.env.doc.active_workspace_id,
+                    self.env.active(),
+                    cx.reduce_motion()
+                        || self.divider.is_some()
+                        || cx.has_active_drag()
+                        || self.stage_motion.is_animating(),
+                    now,
+                );
+                let node = model::current(&self.env.doc).layout.clone();
+                let layout = self.layout(&node, self.stage_motion.cascade(), window, cx);
+                let layout = self.focus_ring.wrap(layout, self.env.active(), t, cx);
+                let layout = self.stage_motion.wrap(layout);
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .p(px(size::STAGE_GUTTER))
+                    .child(layout)
+                    .into_any_element()
+            };
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(stage)
+                    .child(self.rail(window.viewport_size().height.into(), cx)),
             );
-            self.focus_ring.sync(
-                self.env.id,
-                &self.env.doc.active_workspace_id,
-                self.env.active(),
-                cx.reduce_motion()
-                    || self.divider.is_some()
-                    || cx.has_active_drag()
-                    || self.stage_motion.is_animating(),
-                now,
-            );
-            let node = model::current(&self.env.doc).layout.clone();
-            let layout = self.layout(&node, self.stage_motion.cascade(), window, cx);
-            let layout = self.focus_ring.wrap(layout, self.env.active(), t, cx);
-            let layout = self.stage_motion.wrap(layout);
-            div()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .p(px(size::STAGE_GUTTER))
-                .child(layout)
-                .into_any_element()
-        };
-        root = root.child(
-            div()
-                .flex()
-                .flex_1()
-                .min_h_0()
-                .child(stage)
-                .child(self.rail(window.viewport_size().height.into(), cx)),
-        );
+        }
         if !self.env.locked
             && let Some((text, frame)) = self.notice_motion.frame(
                 self.notice.clone(),
@@ -419,7 +437,11 @@ impl Render for Workbench {
                         .absolute()
                         .bottom(px(space::LG - frame.offset))
                         .left(px(space::LG))
-                        .right(px(size::RAIL_WIDTH + space::LG))
+                        .right(px(if self.owner.is_some() {
+                            space::LG
+                        } else {
+                            size::RAIL_WIDTH + space::LG
+                        }))
                         .child(notice_card),
                 ),
             );

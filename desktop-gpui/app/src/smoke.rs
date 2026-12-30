@@ -13,6 +13,7 @@ mod auth_progress;
 mod closing;
 mod drag;
 mod editor;
+mod floating;
 mod guide;
 mod key_generation;
 mod layout_stability;
@@ -104,6 +105,8 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         return;
     }
     let validation = match mode.as_str() {
+        "floating" => Some(floating::exercise(handle, &this, cx).await),
+        "floating-connections" => Some(floating::connections::exercise(handle, &this, cx).await),
         "layout_stability" => Some(layout_stability::exercise(handle, &this, cx).await),
         "auth-progress" => Some(auth_progress::exercise(handle, &this, cx).await),
         "links" => Some(links::exercise(handle, &this, cx).await),
