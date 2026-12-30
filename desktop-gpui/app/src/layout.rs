@@ -285,7 +285,8 @@ impl Render for Workbench {
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(t.canvas))
+            // In a floating window the rounded terminal is the only background.
+            .when(self.owner.is_none(), |root| root.bg(rgb(t.canvas)))
             .font(crate::theme::ui_font())
             .text_color(rgb(t.text))
             .typo(Type::BODY)
@@ -452,6 +453,12 @@ impl Render for Workbench {
             .children(self.dialog_layers(window.viewport_size(), window.is_a11y_active(), cx))
             .children(above);
         root = root.child(self.hover_tip.clone());
+        if self.owner.is_some()
+            && let Decorations::Client { tiling } = window.window_decorations()
+            && crate::platform::window::floating_corner_radius(window) > px(0.)
+        {
+            root = root.children(crate::platform::window::floating_resize_handles(tiling));
+        }
         for env in std::iter::once(&mut self.env).chain(&mut self.parked) {
             let visible = model::all(&model::current(&env.doc).layout);
             for (id, t) in &mut env.tools {

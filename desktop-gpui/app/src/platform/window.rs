@@ -10,45 +10,91 @@ use std::{
     io::{Read, Write},
 };
 
-/// The floating terminal touches the OS window mask on all four sides.
-/// An ordinary split's smaller radius would put its stroke outside that mask.
+/// The terminal panel draws the entire floating window, including its outline.
 pub(crate) fn floating_corner_radius(window: &Window) -> Pixels {
-    use crate::design::radius;
-    if window.is_fullscreen()
-        || window.is_simple_fullscreen()
-        || (cfg!(windows) && window.is_maximized())
-    {
-        return px(0.);
+    if window.is_fullscreen() || window.is_simple_fullscreen() || window.is_maximized() {
+        px(0.)
+    } else {
+        px(crate::design::radius::FLOAT_WINDOW)
     }
-    #[cfg(target_os = "macos")]
-    {
-        use objc2::{msg_send, runtime::AnyObject};
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if objc2::available!(macos = 27.0)
-            && let Ok(handle) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::AppKit(handle) = handle.as_raw()
-        {
-            // SAFETY: GPUI lends a live NSView on the UI thread. Read the
-            // resolved AppKit geometry synchronously, without retaining it.
-            unsafe {
-                let view = handle.ns_view.as_ptr().cast::<AnyObject>();
-                let radii: *mut AnyObject = msg_send![view, effectiveCornerRadii];
-                if !radii.is_null() {
-                    let radius: f64 = msg_send![radii, topLeft];
-                    if radius > 0. {
-                        return px(radius as f32);
-                    }
-                }
-            }
+}
+
+pub(crate) fn needs_floating_close_button(window: &Window) -> bool {
+    cfg!(windows) || matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
+/// Wayland and composited X11 delegate resizing to the client when it owns
+/// the frame. Overlay the hit targets so the terminal grid never moves.
+pub(crate) fn floating_resize_handles(tiling: Tiling) -> impl Iterator<Item = Div> {
+    use crate::design::space;
+    use ResizeEdge::*;
+
+    let strip = px(space::XS);
+    let corner = px(space::MD);
+    let horizontal = || div().absolute().left_0().w_full().h(strip);
+    let vertical = || div().absolute().top_0().h_full().w(strip);
+    let grip = || div().absolute().size(corner);
+    let Tiling {
+        top,
+        right,
+        bottom,
+        left,
+    } = tiling;
+    [
+        (top, Top, horizontal().top_0()),
+        (bottom, Bottom, horizontal().bottom_0()),
+        (left, Left, vertical().left_0()),
+        (right, Right, vertical().right_0()),
+        (top || left, TopLeft, grip().top_0().left_0()),
+        (top || right, TopRight, grip().top_0().right_0()),
+        (bottom || left, BottomLeft, grip().bottom_0().left_0()),
+        (bottom || right, BottomRight, grip().bottom_0().right_0()),
+    ]
+    .into_iter()
+    .filter_map(|(tiled, edge, handle)| {
+        if tiled {
+            return None;
         }
-        if objc2::available!(macos = 26.0) {
-            px(radius::MAC_WINDOW)
-        } else {
-            px(radius::XL)
+        let cursor = match edge {
+            Top | Bottom => CursorStyle::ResizeUpDown,
+            Left | Right => CursorStyle::ResizeLeftRight,
+            TopLeft | BottomRight => CursorStyle::ResizeUpLeftDownRight,
+            TopRight | BottomLeft => CursorStyle::ResizeUpRightDownLeft,
+        };
+        Some(handle.occlude().cursor(cursor).on_mouse_down(
+            MouseButton::Left,
+            move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(edge);
+            },
+        ))
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn hide_floating_window_border(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DwmSetWindowAttribute,
+    };
+
+    if let Ok(handle) = HasWindowHandle::window_handle(window)
+        && let RawWindowHandle::Win32(handle) = handle.as_raw()
+    {
+        // Windows 11 paints a second line over the top of the client area.
+        // Older DWM versions ignore this attribute. Keep the native resize frame.
+        let color = DWMWA_COLOR_NONE;
+        // SAFETY: The HWND is borrowed from the live window and DWM copies
+        // the COLORREF synchronously.
+        unsafe {
+            DwmSetWindowAttribute(
+                handle.hwnd.get() as _,
+                DWMWA_BORDER_COLOR as u32,
+                std::ptr::from_ref(&color).cast(),
+                size_of_val(&color) as u32,
+            );
         }
     }
-    #[cfg(not(target_os = "macos"))]
-    px(radius::LG)
 }
 
 pub(crate) fn titlebar_drag_region() -> Div {
@@ -297,8 +343,20 @@ pub fn bind_menu(element: Stateful<Div>, cx: &mut Context<Workbench>) -> Statefu
 
 #[cfg(test)]
 mod tests {
-    use super::Placement;
-    use gpui::{Bounds, WindowBounds, point, px, size};
+    use super::{Placement, floating_resize_handles};
+    use gpui::{Bounds, Tiling, WindowBounds, point, px, size};
+
+    #[test]
+    fn floating_resize_handles_skip_tiled_edges_and_their_corners() {
+        assert_eq!(floating_resize_handles(Tiling::default()).count(), 8);
+        let left_tiled = Tiling {
+            left: true,
+            ..Tiling::default()
+        };
+        assert_eq!(floating_resize_handles(left_tiled).count(), 5);
+        assert_eq!(floating_resize_handles(Tiling::tiled()).count(), 0);
+    }
+
     #[test]
     fn restore_keeps_window_controls_on_screen() {
         let area = Bounds::new(point(px(-1920.), px(0.)), size(px(1920.), px(1080.)));

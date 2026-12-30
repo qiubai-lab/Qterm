@@ -3,7 +3,7 @@
 pub(super) mod connections;
 use super::{Workbench, tui, type_text};
 use crate::{
-    design::{Type, size as geometry, space},
+    design::{self, Type, size as geometry, space},
     workspace::model::{self, Action},
 };
 use anyhow::{Context, Result, ensure};
@@ -225,6 +225,26 @@ pub(super) async fn exercise(
                 && v.env.pane().unwrap().grid.is_some()
         })
         .await?;
+        child.update(cx, |v, w, _| -> Result<()> {
+            let grid = v.env.pane().unwrap().grid.unwrap().bounds;
+            let viewport = w.viewport_size();
+            // GPUI snaps padding, header and border separately at fractional scales.
+            let snap = |value| w.pixel_snap(px(value));
+            let x = snap(design::TERMINAL_PADDING);
+            let y = snap(crate::terminal::GRID_PADDING_Y);
+            for edge in [
+                grid.left() - x,
+                viewport.width - grid.right() - x,
+                grid.top() - y - snap(geometry::FLOAT_HEADER_HEIGHT),
+                viewport.height - grid.bottom() - y,
+            ] {
+                ensure!(
+                    w.pixel_snap(edge) == snap(design::TERMINAL_BORDER),
+                    "unexpected floating terminal inset: {edge:?}"
+                );
+            }
+            Ok(())
+        })??;
         #[cfg(any(windows, target_os = "macos"))]
         ensure!(
             child.read_with(cx, |v, _| v.tab_ui.pinned)?,
@@ -333,7 +353,11 @@ pub(super) async fn exercise(
     let a_window: AnyWindowHandle = a.into();
     let position = a_window.update(cx, |_, w, _| {
         w.activate_window();
-        let extra = if cfg!(windows) { 29. } else { 0. };
+        let extra = if crate::platform::window::needs_floating_close_button(w) {
+            29.
+        } else {
+            0.
+        };
         gpui::point(w.viewport_size().width - px(18. + extra), px(14.))
     })?;
     pause(cx).await;

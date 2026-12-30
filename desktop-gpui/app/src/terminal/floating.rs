@@ -6,7 +6,7 @@ mod placeholder;
 use super::Pane;
 use crate::{
     design::{size as geometry, space},
-    platform::window::titlebar_drag_region,
+    platform::window::{needs_floating_close_button, titlebar_drag_region},
     ui::tool_with_hint,
     workbench::{Environment, WindowSetup, Workbench},
     workspace::model::{self, Action},
@@ -121,12 +121,14 @@ impl Workbench {
                 title: Some(
                     format!("{} · {}", self.env.label(profile_id), crate::APP_TITLE).into(),
                 ),
-                appears_transparent: cfg!(any(windows, target_os = "macos")),
+                appears_transparent: true,
                 traffic_light_position: Some(point(
                     px(geometry::MAC_TRAFFIC_LIGHT_LEFT),
                     px(geometry::MAC_TRAFFIC_LIGHT_TOP),
                 )),
             }),
+            window_background: WindowBackgroundAppearance::Transparent,
+            window_decorations: Some(WindowDecorations::Client),
             app_owns_titlebar_drag: cfg!(target_os = "macos"),
             app_id: Some(crate::APP_ID.into()),
             is_movable: true,
@@ -172,6 +174,8 @@ impl Workbench {
             },
         };
         let opening = cx.open_window(options, move |window, cx| {
+            #[cfg(windows)]
+            crate::platform::window::hide_floating_window_border(window);
             let handle = window.window_handle().downcast::<Self>().unwrap();
             // open_window is asynchronous. Claim the grid only after a native
             // window exists, and only if the same session is still available.
@@ -432,6 +436,7 @@ impl Workbench {
     pub(super) fn floating_header(
         &self,
         bar: Stateful<Div>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let t = self.theme();
@@ -479,7 +484,7 @@ impl Workbench {
                 )
                 .on_click(cx.listener(|v, _, w, cx| v.restore_terminal(w, cx))),
             )
-            .when(cfg!(windows), |bar| {
+            .when(needs_floating_close_button(window), |bar| {
                 bar.child(
                     tool_with_hint("float-close", "close", "", t, false, "关闭小窗并还原终端")
                         .on_click(|_, w, _| w.remove_window()),

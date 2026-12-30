@@ -37,8 +37,8 @@ pub mod radius {
     pub const LG: f32 = 8.;
     /// Modal dialogs and the lock card.
     pub const XL: f32 = 10.;
-    /// AppKit's full-size content window on macOS 26 and later.
-    pub const MAC_WINDOW: f32 = 16.;
+    /// Floating terminals use the macOS full-size content radius on every desktop.
+    pub const FLOAT_WINDOW: f32 = 16.;
 }
 
 /// Fixed component geometry in logical pixels.
@@ -264,6 +264,7 @@ impl<E: Styled> Typography for E {}
 
 // Terminal block geometry shared by block chrome and the terminal renderer.
 pub const BLOCK_RADIUS: f32 = radius::LG;
+pub const TERMINAL_BORDER: f32 = 1.;
 pub const HEADER_HEIGHT: f32 = size::BLOCK_HEADER;
 pub const TERMINAL_PADDING: f32 = 8.;
 pub const TERMINAL_LINE_HEIGHT: f32 = 1.22;

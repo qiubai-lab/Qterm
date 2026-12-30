@@ -90,6 +90,7 @@ impl Workbench {
                 .and_then(|d| d.guide.as_ref())
                 .map(|guide| guide.anchor.clone());
             let scrim = self.scrim.clone();
+            let floating = self.owner.is_some();
             let mut color = self.theme().scrim_bg();
             layers.push(
                 canvas(
@@ -106,7 +107,13 @@ impl Workbench {
                     move |bounds, opacity, window, _| {
                         if let Some(opacity) = opacity {
                             color.a *= opacity;
-                            window.paint_quad(fill(bounds, color));
+                            let mut quad = fill(bounds, color);
+                            if floating {
+                                quad = quad.corner_radii(
+                                    crate::platform::window::floating_corner_radius(window),
+                                );
+                            }
+                            window.paint_quad(quad);
                         }
                     },
                 )

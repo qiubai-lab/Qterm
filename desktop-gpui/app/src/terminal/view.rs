@@ -73,7 +73,9 @@ impl Workbench {
         let width = heading.width;
         let layout = &heading.layout;
         let radius = if self.owner.is_some() {
-            crate::platform::window::floating_corner_radius(window)
+            let radius = crate::platform::window::floating_corner_radius(window);
+            window.set_client_corner_radii(Corners::all(radius));
+            radius
         } else {
             px(design::BLOCK_RADIUS)
         };
@@ -159,8 +161,10 @@ impl Workbench {
             .child(connection)
             .child(metadata.when(self.owner.is_some(), |row| row.flex_initial()));
         let header = if self.owner.is_some() {
-            self.floating_header(bar, cx)
-                .rounded_t((radius - px(1.)).max(px(0.)))
+            // Match GPUI's device-pixel stroke at fractional display scales.
+            let border = window.pixel_snap(px(design::TERMINAL_BORDER));
+            self.floating_header(bar, window, cx)
+                .rounded_t((radius - border).max(px(0.)))
         } else {
             let actions = self.header_actions(id, layout.compact, search.is_some(), cx);
             bar.on_drag(self.drag(id, &heading.label), |item, _, _, cx| {
@@ -285,12 +289,12 @@ impl Workbench {
             .cursor_text()
             .child(grid)
             .when_some(scroll_metrics, |d, metrics| {
-                d.child(crate::ui::overlay_scrollbar(
-                    format!("term-{id}"),
-                    metrics,
-                    scroll_reveal,
-                    t,
-                ))
+                // Keep the thumb clear of the larger bottom-right window arc.
+                let inset = (radius - px(design::BLOCK_RADIUS)).max(px(0.));
+                d.child(
+                    crate::ui::overlay_scrollbar(format!("term-{id}"), metrics, scroll_reveal, t)
+                        .bottom(inset),
+                )
             })
             .on_scroll(cx.listener(move |v, e, _, cx| v.wheel(&block, e, cx)));
         for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
@@ -316,13 +320,15 @@ impl Workbench {
             .flex()
             .flex_col()
             .rounded(radius)
-            .border_1()
+            .border(px(design::TERMINAL_BORDER))
             .border_color(rgb(if static_ring {
                 t.block_border_active
             } else {
                 t.block_border
             }))
-            .when(static_ring, |d| d.shadow(t.block_active_shadow()))
+            .when(static_ring && self.owner.is_none(), |d| {
+                d.shadow(t.block_active_shadow())
+            })
             .bg(rgb(background))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(t.focus)))
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, _, cx| {
@@ -443,8 +449,8 @@ impl Workbench {
         let (Some(depth), Some(measure)) = (depth, on_pane) else {
             return panel.into_any_element();
         };
-        let horizontal = px(1. + design::TERMINAL_PADDING);
-        let vertical = px(1. + GRID_PADDING_Y);
+        let horizontal = px(design::TERMINAL_BORDER + design::TERMINAL_PADDING);
+        let vertical = px(design::TERMINAL_BORDER + GRID_PADDING_Y);
         div()
             .relative()
             .size_full()

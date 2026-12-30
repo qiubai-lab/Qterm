@@ -253,7 +253,7 @@ pub fn overlay_scrollbar(
     metrics: ScrollMetrics,
     reveal: ScrollReveal,
     theme: Theme,
-) -> impl IntoElement {
+) -> impl IntoElement + Styled {
     let id = id.into();
     canvas(
         move |bounds, window, cx| {
