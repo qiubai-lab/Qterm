@@ -196,8 +196,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let dim = Hsla::from(rgb(t.dim));
-        let strong = Hsla::from(rgb(t.segmented_thumb_fg()));
+        let dim = t.dim;
+        let strong = t.segmented_thumb_fg();
 
         let mut tab_track = div()
             .relative()
@@ -214,8 +214,8 @@ impl Workbench {
                     .rounded(px(crate::design::radius::MD))
                     .bg(t.segmented_thumb_bg())
                     .border_1()
-                    .border_color(rgb(t.selection_border()))
-                    .shadow(t.button_surface_shadow(false))
+                    .border_color(t.segmented_thumb_border())
+                    .shadow(t.segmented_thumb_shadow())
                     .with_spring(
                         "conn-tab-pill",
                         SpringAnimation::new(TAB_SPRING)
@@ -262,7 +262,11 @@ impl Workbench {
                                     .to(active)
                                     .with_epsilon(0.01),
                                 move |el, phase| {
-                                    el.text_color(phase.interpolate_clamped(dim, strong))
+                                    el.text_color(crate::theme::blend_rgb(
+                                        dim,
+                                        strong,
+                                        phase.interpolate_clamped(0., 1.),
+                                    ))
                                 },
                             ),
                     )

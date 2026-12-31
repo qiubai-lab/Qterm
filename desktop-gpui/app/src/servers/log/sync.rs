@@ -63,21 +63,12 @@ impl Workbench {
         let state = &log.sync;
         let origin = self.env.title();
         let filters = div()
+            .flex_1()
+            .min_w_0()
             .flex()
             .items_center()
-            .min_w_0()
-            .gap(px(space::LG))
-            .child(
-                div()
-                    .id("sync-origin")
-                    .min_w_0()
-                    .max_w(px(164.))
-                    .truncate()
-                    .typo(Type::BODY_SM)
-                    .text_color(rgb(t.muted))
-                    .hover_tip(origin.clone(), t)
-                    .child(origin),
-            )
+            .justify_between()
+            .gap(px(space::MD))
             .child(self.log_segments(
                 "log-sync-direction",
                 ["全部", "到本机", "到服务端"],
@@ -94,7 +85,18 @@ impl Workbench {
                     }
                 },
                 cx,
-            ));
+            ))
+            .child(
+                div()
+                    .id("sync-origin")
+                    .min_w_0()
+                    .max_w(px(240.))
+                    .truncate()
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(t.dim))
+                    .hover_tip(origin.clone(), t)
+                    .child(origin),
+            );
         let count = log.sync_records().count();
         Controls {
             filters,
@@ -125,7 +127,8 @@ impl Workbench {
             .track_scroll(&state.cursor.scroll)
             .flex()
             .flex_col()
-            .p(px(space::XS));
+            .p(px(space::SM))
+            .gap(px(space::XXS));
         if log.sync_records().next().is_none() {
             let (title, desc) = if state.loading {
                 ("正在读取同步记录…", "")
@@ -146,21 +149,39 @@ impl Workbench {
                 .id(("sync-log-line", index))
                 .role(Role::ListItem)
                 .aria_selected(active)
+                .relative()
+                .overflow_hidden()
                 .flex()
                 .items_center()
                 .h(px(size::ROW_DETAIL))
                 .flex_shrink_0()
-                .rounded(px(radius::SM))
+                .rounded(px(radius::MD))
                 .gap(px(space::MD))
                 .px(px(space::MD))
                 .cursor_pointer()
                 .border_1()
-                .border_color(transparent_black())
-                .when(active, |r| {
-                    r.bg(t.active_row_bg())
-                        .border_color(rgb(t.selection_border()))
+                .border_color(if active {
+                    t.sidebar_active_pill_border().into()
+                } else {
+                    transparent_black()
                 })
-                .when(!active, |r| r.hover(move |s| s.bg(rgb(t.hover))))
+                .when(active, |r| {
+                    r.bg(t.sidebar_active_pill_bg())
+                        .shadow(t.sidebar_active_row_shadow())
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(2.))
+                                .top(px(8.))
+                                .bottom(px(8.))
+                                .w(px(2.))
+                                .rounded_full()
+                                .bg(rgb(t.selection_marker)),
+                        )
+                })
+                .when(!active, |r| {
+                    r.hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                })
                 .on_click(cx.listener(move |v, _, _, cx| {
                     if let Some(log) = v.dialogs.last_mut().and_then(|d| d.log_dialog.as_mut()) {
                         log.sync.cursor.selected = index;
@@ -170,6 +191,7 @@ impl Workbench {
                 .child(
                     div()
                         .w(px(130.))
+                        .pl(px(space::XS))
                         .flex_shrink_0()
                         .font_family(mono())
                         .font_features(tabular_figures())
@@ -223,13 +245,12 @@ impl Workbench {
             rows = rows.child(row);
         }
         let mut head = div()
-            .h(px(size::ROW))
+            .h(px(28.))
             .px(px(space::LG))
             .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(space::MD))
-            .bg(rgb(t.panel_bg()))
             .border_b_1()
             .border_color(rgb(t.subtle))
             .typo(Type::MICRO)

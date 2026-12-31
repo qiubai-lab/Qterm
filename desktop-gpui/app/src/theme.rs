@@ -2,6 +2,7 @@
 mod contrast;
 mod materials;
 pub use contrast::Palette;
+pub use materials::blend_rgb;
 use qterm_core::domain::settings::AppTheme;
 use qterm_terminal::Palette as TerminalPalette;
 

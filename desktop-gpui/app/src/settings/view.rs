@@ -175,8 +175,8 @@ impl Workbench {
 
     fn settings_sidebar(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
-        let muted = Hsla::from(rgb(t.muted));
-        let active_fg = Hsla::from(rgb(t.readable(t.text_strong, t.selection_surface)));
+        let muted = t.muted;
+        let active_fg = t.readable(t.text_strong, t.selection_surface);
 
         // Scale the navigation and its selection pill together above the version footer.
         let tabs = ed.tabs();
@@ -290,9 +290,11 @@ impl Workbench {
                                             .to(selected)
                                             .with_epsilon(0.01),
                                         move |el, phase| {
-                                            el.text_color(
-                                                phase.interpolate_clamped(muted, active_fg),
-                                            )
+                                            el.text_color(crate::theme::blend_rgb(
+                                                muted,
+                                                active_fg,
+                                                phase.interpolate_clamped(0., 1.),
+                                            ))
                                         },
                                     ),
                             )

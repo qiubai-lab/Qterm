@@ -39,21 +39,6 @@ impl Theme {
         (ink, self.server_icon_bg(Some(ink)), ink)
     }
 
-    pub fn server_highlight(&self, color: Option<u32>, progress: f32) -> (u32, Rgba, Rgba) {
-        let (ink, bg, border) = color
-            .map(|ink| self.server_icon_badge(ink))
-            .unwrap_or_else(|| (self.accent, self.accent_bg, self.group_heading_border()));
-        if self.high_contrast {
-            return (ink, rgb(bg), rgb(border));
-        }
-        let progress = progress.clamp(0., 1.);
-        (
-            blend(ink, self.icon, (progress * 100.).round() as u32),
-            rgb(bg).opacity(progress),
-            rgb(border).opacity(progress),
-        )
-    }
-
     pub fn kind(&self) -> AppTheme {
         if self.canvas == 0xf3f5f4 {
             AppTheme::Light
@@ -547,12 +532,12 @@ impl Theme {
         }
         match self.kind() {
             AppTheme::Cyberpunk => vec![
-                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x00000080))).blur_radius(px(10.)),
-                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xfcee0a38))).inset(),
+                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x0000007a))).blur_radius(px(10.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff29))).inset(),
             ],
             AppTheme::Dark => vec![
-                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x00000061))).blur_radius(px(10.)),
-                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff24))).inset(),
+                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x00000066))).blur_radius(px(10.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff26))).inset(),
             ],
             AppTheme::Light => vec![
                 BoxShadow::new(px(0.), px(2.), Hsla::from(rgba(0x1b262217))).blur_radius(px(6.)),
@@ -561,7 +546,7 @@ impl Theme {
         }
     }
 
-    /// Unified top chrome gradient (Anodized Obsidian) that hands off seamlessly
+    /// Unified top chrome gradient (Deep Graphite) that hands off seamlessly
     /// into the docked workspace sidebar and right utility rail.
     pub fn chrome_bg(&self) -> Background {
         if self.high_contrast {
@@ -570,30 +555,29 @@ impl Theme {
         match self.kind() {
             AppTheme::Cyberpunk => linear_gradient(
                 180.,
-                linear_color_stop(rgba(0x182130ff), 0.),
-                linear_color_stop(rgba(0x111824ff), 1.),
+                linear_color_stop(rgba(0x12161fff), 0.),
+                linear_color_stop(rgba(0x0e1219ff), 1.),
             ),
             AppTheme::Dark => linear_gradient(
                 180.,
-                linear_color_stop(rgba(0x1d222bff), 0.),
-                linear_color_stop(rgba(0x161a21ff), 1.),
+                linear_color_stop(rgba(0x16181dff), 0.),
+                linear_color_stop(rgba(0x121418ff), 1.),
             ),
             AppTheme::Light => linear_gradient(
                 180.,
-                linear_color_stop(rgba(0xecefecff), 0.),
-                linear_color_stop(rgba(0xe4e9e6ff), 1.),
+                linear_color_stop(rgba(0xe8eceaff), 0.),
+                linear_color_stop(rgba(0xe4e8e6ff), 1.),
             ),
         }
     }
 
-    /// Crisp 1 px top specular rim on the window titlebar.
+    /// Subtle 1 px neutral top rim on the window titlebar.
     pub fn chrome_top_shadow(&self) -> Vec<BoxShadow> {
         if self.high_contrast {
             return Vec::new();
         }
         let highlight = match self.kind() {
-            AppTheme::Cyberpunk => rgba(0x00ddeb26),
-            AppTheme::Dark => rgba(0xffffff17),
+            AppTheme::Cyberpunk | AppTheme::Dark => rgba(0xffffff0d),
             AppTheme::Light => rgba(0xfffffff2),
         };
         vec![BoxShadow::new(px(0.), px(1.), Hsla::from(highlight)).inset()]
@@ -608,18 +592,18 @@ impl Theme {
         match self.kind() {
             AppTheme::Cyberpunk => linear_gradient(
                 180.,
-                linear_color_stop(rgba(0x111824ff), 0.),
-                linear_color_stop(rgba(0x090d14ff), 1.),
+                linear_color_stop(rgba(0x0e1219ff), 0.),
+                linear_color_stop(rgba(0x090c11ff), 1.),
             ),
             AppTheme::Dark => linear_gradient(
                 180.,
-                linear_color_stop(rgba(0x161a21ff), 0.),
-                linear_color_stop(rgba(0x0d1015ff), 1.),
+                linear_color_stop(rgba(0x121418ff), 0.),
+                linear_color_stop(rgba(0x0b0d10ff), 1.),
             ),
             AppTheme::Light => linear_gradient(
                 180.,
-                linear_color_stop(rgba(0xe4e9e6ff), 0.),
-                linear_color_stop(rgba(0xeff3f1ff), 1.),
+                linear_color_stop(rgba(0xe4e8e6ff), 0.),
+                linear_color_stop(rgba(0xecf0eeff), 1.),
             ),
         }
     }
@@ -691,8 +675,7 @@ impl Theme {
             return with_alpha(self.selection_marker, 0xff);
         }
         match self.kind() {
-            AppTheme::Cyberpunk => rgba(0xfcee0a42),
-            AppTheme::Dark => rgba(0xffffff1d),
+            AppTheme::Cyberpunk | AppTheme::Dark => rgba(0xffffff1f),
             AppTheme::Light => rgba(0x1b26221a),
         }
     }
@@ -703,12 +686,7 @@ impl Theme {
             return rgb(self.hover).into();
         }
         match self.kind() {
-            AppTheme::Cyberpunk => linear_gradient(
-                180.,
-                linear_color_stop(rgba(0x00ddeb13), 0.),
-                linear_color_stop(rgba(0x00ddeb06), 1.),
-            ),
-            AppTheme::Dark => linear_gradient(
+            AppTheme::Cyberpunk | AppTheme::Dark => linear_gradient(
                 180.,
                 linear_color_stop(rgba(0xffffff0e), 0.),
                 linear_color_stop(rgba(0xffffff06), 1.),
@@ -723,8 +701,7 @@ impl Theme {
             return with_alpha(self.border, 0xff);
         }
         match self.kind() {
-            AppTheme::Cyberpunk => rgba(0x00ddeb29),
-            AppTheme::Dark => rgba(0xffffff0e),
+            AppTheme::Cyberpunk | AppTheme::Dark => rgba(0xffffff12),
             AppTheme::Light => rgba(0x1b26220c),
         }
     }
@@ -746,8 +723,7 @@ impl Theme {
             return with_alpha(self.text, 0xff);
         }
         match self.kind() {
-            AppTheme::Cyberpunk => rgba(0x00ddeb6b),
-            AppTheme::Dark => rgba(0xffffff3d),
+            AppTheme::Cyberpunk | AppTheme::Dark => rgba(0xffffff40),
             AppTheme::Light => rgba(0x1b262238),
         }
     }
@@ -809,23 +785,54 @@ impl Theme {
         )
     }
 
-    /// Elevated sliding thumb for segmented controls across all three themes.
+    /// Quiet success indicator ink (emerald on Cyberpunk, theme accent on Dark/Light).
+    pub fn success_ink(&self) -> u32 {
+        if self.high_contrast {
+            return self.accent;
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => 0x38cd80,
+            AppTheme::Dark | AppTheme::Light => self.accent,
+        }
+    }
+
+    /// Elevated sliding thumb for segmented controls across all three themes (Scheme C: crisp accent rim).
     pub fn segmented_thumb_bg(&self) -> Background {
         if self.high_contrast {
             return rgb(self.accent_bg).into();
         }
         match self.kind() {
-            AppTheme::Cyberpunk => linear_gradient(
-                120.,
-                linear_color_stop(rgba(0x00ddebff), 0.),
-                linear_color_stop(rgba(0xfcee0aff), 1.),
-            ),
-            AppTheme::Dark => linear_gradient(
-                180.,
-                linear_color_stop(rgba(0x282d34ff), 0.),
-                linear_color_stop(rgba(0x1d2126ff), 1.),
-            ),
-            AppTheme::Light => rgb(self.accent).into(),
+            AppTheme::Cyberpunk => rgba(0xfcee0a14).into(),
+            AppTheme::Dark => rgba(0x75e6cf17).into(),
+            AppTheme::Light => rgba(0x167b6917).into(),
+        }
+    }
+
+    /// Crisp 1 px rim paired with [`Self::segmented_thumb_bg`].
+    pub fn segmented_thumb_border(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.accent, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0xfcee0a57),
+            AppTheme::Dark => rgba(0x75e6cf4d),
+            AppTheme::Light => rgba(0x167b6947),
+        }
+    }
+
+    /// Subtle top inset highlight paired with [`Self::segmented_thumb_bg`].
+    pub fn segmented_thumb_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => {
+                vec![BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xfcee0a2e))).inset()]
+            }
+            AppTheme::Dark => {
+                vec![BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x75e6cf29))).inset()]
+            }
+            AppTheme::Light => Vec::new(),
         }
     }
 
@@ -835,9 +842,27 @@ impl Theme {
             return self.accent;
         }
         match self.kind() {
-            AppTheme::Dark => self.text_strong,
-            AppTheme::Light | AppTheme::Cyberpunk => self.accent_contrast,
+            AppTheme::Cyberpunk => self.primary_action,
+            AppTheme::Dark | AppTheme::Light => self.accent,
         }
+    }
+}
+
+/// Blend two sRGB colors linearly without traversing unrelated hues on the color wheel.
+pub fn blend_rgb(from: u32, to: u32, t: f32) -> Rgba {
+    if t <= 0. {
+        return rgb(from);
+    }
+    if t >= 1. {
+        return rgb(to);
+    }
+    let a = rgb(from);
+    let b = rgb(to);
+    Rgba {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
     }
 }
 
@@ -856,30 +881,8 @@ mod tests {
                     let (glyph, bg, border) = t.server_icon_badge(ink);
                     assert_eq!((glyph, border), (ink, ink));
                     assert_eq!(bg, t.server_icon_bg(Some(ink)));
-                    let active = (ink, rgb(bg), rgb(ink));
-                    assert_eq!(t.server_highlight(Some(ink), 1.), active);
-                    if t.high_contrast {
-                        assert_eq!(t.server_highlight(Some(ink), 0.), active);
-                    }
                 }
-                assert_eq!(
-                    t.server_highlight(None, 1.),
-                    (t.accent, rgb(t.accent_bg), rgb(t.group_heading_border()))
-                );
             }
-        }
-    }
-
-    #[test]
-    fn server_highlight_fades_from_local_without_hiding_the_glyph() {
-        let t = Theme::from(AppTheme::Cyberpunk);
-        for color in [None, Some(t.server_icon(SERVER_ICON_PRESETS[4].1))] {
-            let (start, bg, border) = t.server_highlight(color, 0.);
-            assert_eq!((start, bg.a, border.a), (t.icon, 0., 0.));
-            let (mid, bg, border) = t.server_highlight(color, 0.5);
-            assert_ne!(mid, start);
-            assert_ne!(mid, color.unwrap_or(t.accent));
-            assert_eq!((bg.a, border.a), (0.5, 0.5));
         }
     }
 
@@ -938,12 +941,16 @@ mod tests {
             assert!(!t.sidebar_panel_shadow().is_empty());
             assert!(!t.sidebar_active_rail_shadow().is_empty());
             assert!(t.scrim_bg().a > 0.);
+            assert!(t.segmented_thumb_border().a > 0.);
+            assert_ne!(t.success_ink(), 0);
             let thumb = t.scrollbar_thumb();
             let accent = rgb(t.accent);
             assert_eq!((thumb.r, thumb.g, thumb.b), (accent.r, accent.g, accent.b));
             assert!(thumb.a > 0.);
             let hc = t.contrasting(t.contrast_palette());
             assert_eq!(hc.scrollbar_thumb(), rgb(hc.accent));
+            assert_eq!(hc.success_ink(), hc.accent);
+            assert!(hc.segmented_thumb_shadow().is_empty());
             assert!(hc.floating_shadow().is_empty());
             assert!(hc.floating_window_shadow().is_empty());
             assert!(hc.tooltip_shadow().is_empty());
@@ -954,5 +961,17 @@ mod tests {
             assert!(hc.sidebar_panel_shadow().is_empty());
             assert!(hc.sidebar_active_rail_shadow().is_empty());
         }
+    }
+
+    #[test]
+    fn blend_rgb_interpolates_linearly_without_hue_wheel_detour() {
+        let from = 0x8f9ea4;
+        let to = 0xfcee0a;
+        assert_eq!(blend_rgb(from, to, 0.), rgb(from));
+        assert_eq!(blend_rgb(from, to, 1.), rgb(to));
+        let mid = blend_rgb(from, to, 0.5);
+        // Red stays above green-dominant cyan/green detours (in sRGB, R >= G at midpoint).
+        assert!(mid.r >= mid.g - 0.02);
+        assert!(mid.r > rgb(from).r && mid.r < rgb(to).r);
     }
 }

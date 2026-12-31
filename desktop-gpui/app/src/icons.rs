@@ -35,6 +35,12 @@ impl AssetSource for Icons {
             "externalLink" => {
                 r#"<path d="M14 3h7v7M21 3 10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>"#
             }
+            "upgradeCircle" => {
+                r#"<circle cx="12" cy="12" r="9"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/>"#
+            }
+            "circleArrow" => {
+                r#"<circle cx="12" cy="12" r="9"/><path d="M9 15 15 9"/><path d="M10 9h5v5"/>"#
+            }
             "bookmark" => {
                 r#"<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/>"#
             }

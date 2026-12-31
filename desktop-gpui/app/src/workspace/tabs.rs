@@ -6,7 +6,7 @@ use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     dialogs::{Dialog, Field},
     theme::{mono, tabular_figures},
-    ui::{ButtonTone, action_button, icon, status_badge, tool},
+    ui::{ButtonTone, action_button, icon, tool},
     workbench::{Environment, Workbench},
     workspace::model::{self, Action},
 };
@@ -288,10 +288,10 @@ impl Workbench {
             let count = env.doc.workspaces.len();
             let is_remote = env.remote.is_some();
             let (_, status) = origin_status(env.remote.as_ref().map(|r| r.access), env.locked);
-            let available = !env.locked && count < 10;
+            let available = !env.locked && count < model::MAX_WORKSPACES;
             let reason = if env.locked {
                 Some(status)
-            } else if count >= 10 {
+            } else if count >= model::MAX_WORKSPACES {
                 Some("已达上限")
             } else {
                 None
@@ -299,7 +299,20 @@ impl Workbench {
             let (title, subtitle, icon_color) = if let Some(remote) = &env.remote {
                 let origin = remote.client.origin();
                 let color = self.server_icon_color(&origin);
-                (origin.clone(), origin, color)
+                let title = self.server_names.get(&origin).cloned().unwrap_or_else(|| {
+                    let host = origin
+                        .strip_prefix("https://")
+                        .or_else(|| origin.strip_prefix("http://"))
+                        .unwrap_or(&origin)
+                        .trim_end_matches('/')
+                        .to_owned();
+                    if host.is_empty() {
+                        origin.clone()
+                    } else {
+                        host
+                    }
+                });
+                (title, origin, color)
             } else {
                 (
                     "本机工作台".to_owned(),
@@ -369,51 +382,30 @@ impl Workbench {
         let header = div()
             .flex()
             .flex_shrink_0()
-            .items_center()
+            .items_start()
             .justify_between()
             .gap(px(space::LG))
-            .px(px(space::XL))
-            .py(px(space::LG))
-            .border_b_1()
-            .border_color(rgb(t.subtle))
+            .px(px(space::XXL))
+            .pt(px(space::XL))
+            .pb(px(space::LG))
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(space::MD))
+                    .flex_col()
+                    .gap(px(space::XXS))
                     .min_w_0()
                     .child(
                         div()
-                            .size(px(30.))
-                            .rounded(px(radius::MD))
-                            .bg(rgb(t.accent_bg))
-                            .border_1()
-                            .border_color(rgb(t.group_heading_border()))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .child(icon("workspace", size::ICON_MD, t.accent)),
+                            .typo(Type::TITLE)
+                            .text_color(rgb(t.text_strong))
+                            .child("选择工作区来源"),
                     )
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::XXS))
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .typo(Type::TITLE)
-                                    .text_color(rgb(t.text_strong))
-                                    .child("选择工作区来源"),
-                            )
-                            .child(
-                                div()
-                                    .typo(Type::CAPTION)
-                                    .text_color(rgb(t.muted))
-                                    .truncate()
-                                    .child("选择要在哪台设备或远程服务器上新建工作区"),
-                            ),
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.muted))
+                            .truncate()
+                            .child("选择要在哪台设备或远程服务器上新建工作区"),
                     ),
             )
             .child(
@@ -424,8 +416,8 @@ impl Workbench {
         let mut list = div()
             .flex()
             .flex_col()
-            .px(px(space::XL))
-            .py(px(space::LG))
+            .px(px(14.))
+            .pb(px(14.))
             .gap(px(space::SM));
 
         for (i, opt) in picker.options.iter().enumerate() {
@@ -437,23 +429,20 @@ impl Workbench {
             } else {
                 "computer"
             };
-            let (icon_fg, icon_bg, icon_border) = if opt.available
-                && let Some(ink) = opt.icon_color
-            {
-                t.server_icon_badge(ink)
-            } else if selected {
-                (t.selection_marker, t.accent_bg, t.group_heading_border())
+            let icon_fg = if !opt.available {
+                t.warning
+            } else if let Some(ink) = opt.icon_color {
+                ink
+            } else if opt.is_remote {
+                t.signature
             } else {
-                (t.icon, t.raised, t.border)
+                t.accent
             };
             let badge_label = opt.reason.unwrap_or(opt.status);
-            let badge_dot = if !opt.available {
-                Some(t.warning)
-            } else if opt.is_remote {
-                Some(t.accent)
-            } else {
-                Some(t.signature)
-            };
+            let dot_color = if !opt.available { t.warning } else { icon_fg };
+            let full = opt.count >= model::MAX_WORKSPACES;
+            let ratio = (opt.count as f32 / model::MAX_WORKSPACES as f32).clamp(0., 1.);
+            let bar_w = 36.;
 
             list = list.child(
                 div()
@@ -462,17 +451,30 @@ impl Workbench {
                     .aria_label(format!("{} · {}", opt.title, badge_label))
                     .relative()
                     .overflow_hidden()
-                    .h(px(48.))
-                    .px(px(space::LG))
+                    .h(px(54.))
+                    .px(px(14.))
                     .rounded(px(radius::LG))
                     .border_1()
-                    .border_color(rgb(if selected {
-                        t.selection_border()
+                    .border_color(if selected {
+                        t.sidebar_active_pill_border().into()
                     } else {
-                        t.subtle
-                    }))
-                    .when(selected, |row| row.bg(t.active_row_bg()))
-                    .when(!selected, |row| row.bg(rgb(t.panel_bg())))
+                        gpui::transparent_black()
+                    })
+                    .when(selected, |row| {
+                        row.bg(t.sidebar_active_pill_bg())
+                            .shadow(t.sidebar_active_row_shadow())
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(space::SM))
+                                    .top(px(10.))
+                                    .bottom(px(10.))
+                                    .w(px(2.5))
+                                    .rounded_full()
+                                    .bg(rgb(t.selection_marker))
+                                    .shadow(t.sidebar_active_rail_shadow()),
+                            )
+                    })
                     .when(!opt.available, |row| row.opacity(opacity::DISABLED))
                     .when(opt.available, |row| {
                         row.cursor_pointer()
@@ -480,7 +482,8 @@ impl Workbench {
                                 if selected {
                                     s
                                 } else {
-                                    s.bg(rgb(t.hover)).border_color(rgb(t.border))
+                                    s.bg(t.sidebar_hover_pill_bg())
+                                        .border_color(t.sidebar_hover_pill_border())
                                 }
                             })
                             .on_mouse_move(cx.listener(move |v, _, _, cx| {
@@ -500,14 +503,15 @@ impl Workbench {
                     })
                     .flex()
                     .items_center()
-                    .gap(px(space::MD))
+                    .gap(px(space::LG))
                     .child(
                         div()
-                            .size(px(size::CONTROL_MD))
-                            .rounded(px(radius::MD))
-                            .bg(rgb(icon_bg))
+                            .ml(px(space::XS))
+                            .size(px(size::CONTROL_LG))
+                            .rounded(px(radius::LG))
+                            .bg(rgb(t.surface))
                             .border_1()
-                            .border_color(rgb(icon_border))
+                            .border_color(rgb(t.subtle))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -525,7 +529,7 @@ impl Workbench {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(space::SM))
+                                    .gap(px(space::MD))
                                     .min_w_0()
                                     .child(
                                         div()
@@ -538,31 +542,29 @@ impl Workbench {
                                             .truncate()
                                             .child(opt.title.clone()),
                                     )
-                                    .child(status_badge(
-                                        badge_label,
-                                        badge_dot,
-                                        if !opt.available {
-                                            t.warning
-                                        } else if selected {
-                                            t.accent
-                                        } else {
-                                            t.muted
-                                        },
-                                        if !opt.available {
-                                            t.warning_bg
-                                        } else if selected {
-                                            t.accent_bg
-                                        } else {
-                                            t.raised
-                                        },
-                                        if !opt.available {
-                                            t.warning
-                                        } else if selected {
-                                            t.group_heading_border()
-                                        } else {
-                                            t.border
-                                        },
-                                    )),
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(space::XS))
+                                            .child(
+                                                div()
+                                                    .size(px(5.))
+                                                    .rounded_full()
+                                                    .bg(rgb(dot_color)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .typo(Type::CAPTION)
+                                                    .text_color(rgb(if !opt.available {
+                                                        t.warning
+                                                    } else {
+                                                        t.muted
+                                                    }))
+                                                    .child(badge_label),
+                                            ),
+                                    ),
                             )
                             .child(
                                 div()
@@ -576,43 +578,76 @@ impl Workbench {
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap(px(space::SM))
+                            .flex_col()
+                            .items_end()
+                            .gap(px(space::XS))
                             .flex_shrink_0()
                             .child(
                                 div()
-                                    .h(px(20.))
-                                    .px(px(space::SM))
-                                    .rounded(px(radius::SM))
-                                    .bg(rgb(t.raised))
-                                    .border_1()
-                                    .border_color(rgb(t.border))
                                     .flex()
                                     .items_center()
                                     .font_family(mono())
                                     .font_features(tabular_figures())
-                                    .typo(Type::MICRO)
-                                    .text_color(rgb(if opt.count >= 10 {
-                                        t.warning
-                                    } else {
-                                        t.muted
-                                    }))
-                                    .child(format!("{} / 10", opt.count)),
+                                    .typo(Type::CAPTION)
+                                    .child(
+                                        div()
+                                            .text_color(rgb(if full {
+                                                t.warning
+                                            } else if selected {
+                                                t.text
+                                            } else {
+                                                t.dim
+                                            }))
+                                            .child(opt.count.to_string()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(rgb(t.dim))
+                                            .child(format!("/{}", model::MAX_WORKSPACES)),
+                                    ),
                             )
-                            .when(opt.available, |r| {
-                                r.child(icon(
-                                    "forward",
-                                    size::ICON_XS,
-                                    if selected { t.selection_marker } else { t.dim },
-                                ))
-                            }),
+                            .child(
+                                div()
+                                    .w(px(bar_w))
+                                    .h(px(3.))
+                                    .rounded_full()
+                                    .bg(rgb(t.subtle))
+                                    .overflow_hidden()
+                                    .child(div().h_full().w(px(bar_w * ratio)).rounded_full().bg(
+                                        rgb(if full {
+                                            t.warning
+                                        } else if selected {
+                                            t.selection_marker
+                                        } else {
+                                            t.muted
+                                        }),
+                                    )),
+                            ),
                     ),
             );
         }
 
+        let keycap = |label: &'static str| {
+            div()
+                .h(px(18.))
+                .min_w(px(18.))
+                .px(px(5.))
+                .rounded(px(radius::SM))
+                .bg(rgb(t.raised))
+                .border_1()
+                .border_color(rgb(t.subtle))
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(mono())
+                .typo(Type::MICRO)
+                .text_color(rgb(t.muted))
+                .child(label)
+        };
+
         let footer = div()
             .h(px(size::DIALOG_FOOTER))
-            .px(px(space::XL))
+            .px(px(space::XXL))
             .border_t_1()
             .border_color(rgb(t.subtle))
             .flex()
@@ -622,9 +657,15 @@ impl Workbench {
             .gap(px(space::MD))
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
                     .typo(Type::CAPTION)
                     .text_color(rgb(t.dim))
-                    .child("↑↓ 选择 · Enter 新建"),
+                    .child(keycap("↑↓"))
+                    .child("选择")
+                    .child(keycap("↵"))
+                    .child("确认"),
             )
             .child(
                 div()

@@ -15,14 +15,14 @@ pub(crate) fn spring_switch(
     muted: bool,
     t: Theme,
 ) -> AnyElement {
-    let off_bg = Hsla::from(rgb(t.border));
-    let on_bg = Hsla::from(rgb(if muted { t.accent_bg } else { t.primary_action }));
-    let off_knob = Hsla::from(rgb(t.muted));
-    let on_knob = Hsla::from(rgb(if muted {
+    let off_bg = t.border;
+    let on_bg = if muted { t.accent_bg } else { t.primary_action };
+    let off_knob = t.muted;
+    let on_knob = if muted {
         t.accent
     } else {
         t.primary_action_contrast
-    }));
+    };
     div()
         .relative()
         .w(px(crate::design::size::SWITCH_WIDTH))
@@ -35,15 +35,16 @@ pub(crate) fn spring_switch(
                 .to(on)
                 .with_epsilon(0.01),
             move |el, phase| {
+                let p = phase.interpolate_clamped(0.0_f32, 1.0_f32);
                 let x = phase.interpolate_clamped(2.0_f32, 15.0_f32);
-                el.bg(phase.interpolate_clamped(off_bg, on_bg)).child(
+                el.bg(crate::theme::blend_rgb(off_bg, on_bg, p)).child(
                     div()
                         .absolute()
                         .top(px(2.))
                         .left(px(x))
                         .size(px(13.))
                         .rounded_full()
-                        .bg(phase.interpolate_clamped(off_knob, on_knob)),
+                        .bg(crate::theme::blend_rgb(off_knob, on_knob, p)),
                 )
             },
         )

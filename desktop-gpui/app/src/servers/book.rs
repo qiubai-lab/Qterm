@@ -12,12 +12,29 @@ impl Workbench {
             .iter()
             .filter_map(|e| e.icon_color.map(|color| (e.origin.clone(), color)))
             .collect();
+        self.server_names = entries
+            .iter()
+            .filter_map(|e| {
+                let name = e.name.trim();
+                (!name.is_empty()).then(|| (e.origin.clone(), name.to_owned()))
+            })
+            .collect();
     }
 
     pub(crate) fn server_icon_color(&self, origin: &str) -> Option<u32> {
         self.server_icon_colors
             .get(origin)
             .map(|&c| self.theme().server_icon(c))
+    }
+
+    pub(crate) fn env_display_name(&self, env: &crate::workbench::Environment) -> String {
+        match &env.remote {
+            Some(remote) => {
+                let origin = remote.client.origin();
+                self.server_names.get(&origin).cloned().unwrap_or(origin)
+            }
+            None => env.title(),
+        }
     }
 
     pub(super) fn device_unlocked(&self) -> bool {

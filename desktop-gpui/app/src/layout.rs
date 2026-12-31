@@ -358,22 +358,32 @@ impl Render for Workbench {
                 }
             }
         } else {
-            let stage = if self.env.locked {
+            let reduced = cx.reduce_motion();
+            let show_lock_card = self.env.locked && self.dialogs.is_empty();
+            let lock_frame =
+                self.lock_transition
+                    .frame(show_lock_card, crate::ui::transition::DIALOG, reduced);
+            let backdrop_frame =
+                self.lock_backdrop
+                    .frame(self.env.locked, crate::ui::transition::SCRIM, reduced);
+
+            let stage_base = if self.env.locked {
                 self.focus_ring.cancel();
                 self.stage_motion.cancel();
-                self.lock_overlay(cx)
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .bg(rgb(t.canvas))
+                    .into_any_element()
             } else {
                 let now = std::time::Instant::now();
-                crate::workspace::stage::StageMotion::sync_from_workbench(
-                    self,
-                    cx.reduce_motion(),
-                    now,
-                );
+                crate::workspace::stage::StageMotion::sync_from_workbench(self, reduced, now);
                 self.focus_ring.sync(
                     self.env.id,
                     &self.env.doc.active_workspace_id,
                     self.env.active(),
-                    cx.reduce_motion()
+                    reduced
                         || self.divider.is_some()
                         || cx.has_active_drag()
                         || self.stage_motion.is_animating(),
@@ -399,6 +409,47 @@ impl Render for Workbench {
                     .child(layout)
                     .into_any_element()
             };
+
+            let mut stage = div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .child(stage_base);
+
+            if !self.env.locked
+                && let Some(bf) = backdrop_frame
+            {
+                let mut bg = rgb(t.canvas);
+                bg.a = bf.opacity;
+                let moving = bf.moving;
+                stage = stage.child(
+                    canvas(
+                        move |_, window, _| {
+                            if moving {
+                                window.request_animation_frame();
+                            }
+                        },
+                        move |bounds, (), window, _| {
+                            window.paint_quad(fill(bounds, bg));
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                );
+            }
+
+            if let Some(lf) = lock_frame {
+                let content = div()
+                    .absolute()
+                    .size_full()
+                    .top(px(lf.offset))
+                    .left_0()
+                    .child(self.lock_overlay(cx));
+                stage = stage.child(Self::overlay_layer(u64::MAX - 1, lf, content, cx));
+            }
+
             root = root.child(
                 div()
                     .flex()

@@ -5,6 +5,8 @@ use qterm_core::domain::workspace::{
 };
 use uuid::Uuid;
 
+pub(crate) const MAX_WORKSPACES: usize = 20;
+
 pub fn id(kind: &str) -> String {
     format!("{kind}-{}", Uuid::new_v4())
 }
@@ -219,11 +221,11 @@ fn update(doc: &mut Doc, action: Action) -> Result<(), &'static str> {
     let missing = "面板或工作区已关闭";
     match action {
         Action::Add => {
-            if doc.workspaces.len() >= 10 {
-                return Err("每个环境最多打开 10 个工作区");
+            if doc.workspaces.len() >= MAX_WORKSPACES {
+                return Err("每个环境最多打开 20 个工作区");
             }
             let mut w = workspace(doc.workspaces.len() + 1);
-            for n in 1..=10 {
+            for n in 1..=MAX_WORKSPACES {
                 let name = format!("工作区-{n}");
                 if doc.workspaces.iter().all(|w| w.name != name) {
                     w.name = name;

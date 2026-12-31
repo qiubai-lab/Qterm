@@ -267,7 +267,6 @@ impl Workbench {
                                 .id(SharedString::from(format!("conn-item-{pid}")))
                                 .role(Role::Tab)
                                 .aria_selected(selected)
-                                .hover_tip(format!("{} · {}", p.name(), endpoint), t)
                                 .relative()
                                 .overflow_hidden()
                                 .h(px(size::CONNECTION_ROW))

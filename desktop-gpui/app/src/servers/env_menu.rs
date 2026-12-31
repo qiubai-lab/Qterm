@@ -1,13 +1,17 @@
-//! Compact floating EnvironmentMenu.
+//! Compact floating Remote Server Connection Hub (`EnvMenu`).
+//! Always lists all connected remote servers regardless of whether the active
+//! workspace is local or remote, with monochrome server icons and direct per-server
+//! inline actions (logs, reload, password, disconnect).
 use crate::{
-    design::{Type, Typography, radius, size, space},
-    theme::mono,
+    design::{Type, Typography, opacity, radius, size, space},
+    theme::{mono, tabular_figures},
     ui::{HoverTipExt, icon},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
 use qterm_client::Access;
 use qterm_runtime::servers::Entry;
+use uuid::Uuid;
 
 pub struct EnvMenu {
     pub saved: Vec<Entry>,
@@ -26,6 +30,33 @@ fn access_status_label(access: Access, locked: bool) -> (&'static str, u8) {
     }
 }
 
+fn display_host(origin: &str) -> String {
+    let host = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))
+        .unwrap_or(origin)
+        .trim_end_matches('/');
+    if host.is_empty() {
+        origin.to_owned()
+    } else {
+        host.to_owned()
+    }
+}
+
+struct ConnectedServer {
+    env_id: Uuid,
+    name: String,
+    host: String,
+    status: &'static str,
+    tone: u8,
+    is_locked: bool,
+    can_log: bool,
+    can_reload: bool,
+    can_password: bool,
+    trusted: bool,
+    legacy_palette: bool,
+}
+
 impl Workbench {
     pub(crate) fn connect_new_server(&mut self, cx: &mut Context<Self>) {
         self.close_top_dialog(cx);
@@ -39,315 +70,456 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
-        let current_remote = self.env.remote.as_ref();
-        let current_origin = current_remote.map(|r| r.client.origin());
-        let current_saved_name = current_origin.as_deref().and_then(|o| {
-            menu.saved
-                .iter()
-                .find(|e| e.origin == o)
-                .map(|e| e.name.clone())
-        });
-        let (summary_title, summary_sub, status_text, status_tone) =
-            if let Some(remote) = current_remote {
-                let (label, tone) = access_status_label(remote.access, self.env.locked);
-                (
-                    current_saved_name.unwrap_or_else(|| remote.client.origin()),
-                    remote.client.origin(),
-                    label,
-                    tone,
-                )
-            } else {
-                (
-                    "本机工作台".to_owned(),
-                    "终端与文件在本机运行".to_owned(),
-                    if self.env.locked {
-                        "已锁定"
-                    } else {
-                        "本机"
-                    },
-                    if self.env.locked { 2 } else { 0 },
-                )
-            };
-        let status_color = match status_tone {
-            1 => t.accent,
-            2 => t.warning,
-            3 => t.danger,
-            _ => t.muted,
-        };
-        let is_remote_active = current_remote.is_some();
-        let is_locked =
-            self.env.locked || current_remote.is_some_and(|r| r.access == Access::Locked);
-        let leading_icon = if !is_remote_active {
-            if is_locked { "lock" } else { "computer" }
-        } else if is_locked {
-            "lock"
-        } else if status_tone == 1 {
-            "serverSolid"
-        } else {
-            "server"
-        };
-        let (leading_color, leading_bg, leading_border) = if is_locked {
-            (t.warning, t.warning_bg, t.warning)
-        } else if let Some(origin) = &current_origin {
-            self.server_icon_color(origin)
-                .map(|ink| t.server_icon_badge(ink))
-                .unwrap_or_else(|| (t.selection_marker, t.accent_bg, t.selection_border()))
-        } else {
-            (t.icon, t.control_bg(), t.subtle)
-        };
+        let local_parked_id = self
+            .parked
+            .iter()
+            .find(|e| e.remote.is_none())
+            .map(|e| e.id);
 
-        let summary = div()
+        let connected: Vec<ConnectedServer> = std::iter::once(&self.env)
+            .chain(&self.parked)
+            .filter_map(|env| {
+                let remote = env.remote.as_ref()?;
+                let origin = remote.client.origin();
+                let saved_name = menu
+                    .saved
+                    .iter()
+                    .find(|e| e.origin == origin)
+                    .map(|e| e.name.trim())
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let host = display_host(&origin);
+                let name = saved_name.unwrap_or_else(|| host.clone());
+                let (status, tone) = access_status_label(remote.access, env.locked);
+                let is_locked = env.locked || remote.access == Access::Locked;
+                let ready = remote.access == Access::Ready;
+                Some(ConnectedServer {
+                    env_id: env.id,
+                    name,
+                    host,
+                    status,
+                    tone,
+                    is_locked,
+                    can_log: ready && !env.locked,
+                    can_reload: ready,
+                    can_password: ready && !env.locked && remote.client.supports_password_change(),
+                    trusted: remote.client.device_trusted(),
+                    legacy_palette: ready
+                        && !is_locked
+                        && !remote.client.supports_terminal_palette(),
+                })
+            })
+            .collect();
+
+        let connected_count = connected.len();
+        let header = div()
+            .px(px(14.))
+            .pt(px(space::LG))
+            .pb(px(space::MD))
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px(px(10.))
-            .py(px(9.))
-            .rounded(px(radius::MD))
-            .when(is_remote_active, |d| {
-                d.bg(t.active_row_bg())
-                    .border_1()
-                    .border_color(rgb(t.selection_border()))
-            })
-            .when(!is_remote_active, |d| {
-                d.bg(rgb(t.raised)).border_1().border_color(rgb(t.subtle))
-            })
+            .justify_between()
+            .gap(px(space::MD))
             .child(
                 div()
-                    .id("env-summary-icon")
-                    .when(is_locked, |d| d.hover_tip("当前环境已锁定", t))
-                    .size(px(size::CONTROL_MD))
-                    .flex_shrink_0()
-                    .rounded(px(radius::SM))
-                    .bg(rgb(leading_bg))
-                    .border_1()
-                    .border_color(rgb(leading_border))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .child(icon(leading_icon, size::ICON_SM, leading_color)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.))
+                    .gap(px(space::SM))
                     .child(
                         div()
-                            .typo(Type::BODY_SM.weight(FontWeight::SEMIBOLD))
-                            .text_color(rgb(if is_remote_active {
-                                t.selection_marker
-                            } else {
-                                t.text_strong
-                            }))
-                            .truncate()
-                            .child(summary_title),
+                            .typo(Type::LABEL)
+                            .text_color(rgb(t.muted))
+                            .child("远程服务"),
                     )
                     .child(
                         div()
-                            .font_family(mono())
+                            .h(px(18.))
+                            .px(px(space::SM))
+                            .rounded_full()
+                            .bg(t.sidebar_hover_pill_bg())
+                            .border_1()
+                            .border_color(rgb(t.subtle))
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .typo(Type::MICRO)
-                            .text_color(rgb(if is_remote_active { t.muted } else { t.dim }))
-                            .truncate()
-                            .child(summary_sub),
+                            .font_features(tabular_figures())
+                            .text_color(rgb(t.dim))
+                            .child(if connected_count > 0 {
+                                format!("{connected_count} 已连接")
+                            } else {
+                                "未连接".to_owned()
+                            }),
                     ),
             )
-            .when(is_remote_active, |d| {
+            .when_some(local_parked_id, |d, local_id| {
                 d.child(
                     div()
-                        .id("env-disconnect")
-                        .group("env-disconnect-btn")
+                        .id("env-back-local")
                         .role(Role::Button)
-                        .aria_label("断开当前服务")
-                        .hover_tip(
-                            if current_remote.is_some_and(|r| r.client.device_trusted()) {
-                                "断开连接，保留设备信任"
-                            } else {
-                                "断开当前服务"
-                            },
-                            t,
-                        )
-                        .size(px(26.))
-                        .flex_shrink_0()
-                        .rounded(px(radius::SM))
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .hover(move |s| s.bg(rgb(t.danger_bg)))
-                        .child(
-                            svg()
-                                .path("disconnect.svg")
-                                .size(px(size::ICON_SM))
-                                .flex_shrink_0()
-                                .text_color(rgb(t.muted))
-                                .group_hover("env-disconnect-btn", move |s| {
-                                    s.text_color(rgb(t.danger))
-                                }),
-                        )
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            v.close_top_dialog(cx);
-                            v.leave_server(false, cx);
-                        })),
-                )
-            })
-            .when(!is_remote_active && !is_locked, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap(px(4.))
-                        .typo(Type::MICRO)
-                        .text_color(rgb(status_color))
-                        .child(status_text),
-                )
-            });
-
-        let mut card = div()
-            .id("dialog")
-            .role(Role::Dialog)
-            .aria_label("切换运行环境")
-            .w(px(256.))
-            .max_h(relative(0.84))
-            .overflow_y_scroll()
-            .p(px(8.))
-            .rounded(px(radius::LG))
-            .bg(t.floating_bg())
-            .border_1()
-            .border_color(t.floating_border())
-            .shadow(t.tooltip_shadow())
-            .flex()
-            .flex_col()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(summary);
-
-        if let Some(remote) = current_remote
-            && remote.access == Access::Ready
-            && !is_locked
-            && !remote.client.supports_terminal_palette()
-        {
-            card = card
-                .child(
-                    div()
-                        .mt(px(space::SM))
-                        .px(px(space::MD))
-                        .typo(Type::BODY_SM)
-                        .text_color(rgb(t.warning))
-                        .child("服务端未同步终端配色，部分应用可能显示灰色。升级 Qterm Server 可自动同步。"),
-                )
-                .child(self.env_menu_row(
-                    "env-copy-palette",
-                    "copy",
-                    "复制临时配色命令（Shell）",
-                    false,
-                    cx.listener(|v, _, _, cx| {
-                        let palette = v.theme().terminal_palette();
-                        let command = qterm_runtime::remote::legacy_palette_command(palette);
-                        cx.write_to_clipboard(ClipboardItem::new_string(command));
-                        v.close_top_dialog(cx);
-                        v.message("已复制，请在目标终端的 Bash 或 Zsh 中执行，再启动应用", cx);
-                    }),
-                ));
-        }
-
-        // Open environments section (compact single-row entries)
-        if !self.parked.is_empty() {
-            let mut sec = div()
-                .mt(px(6.))
-                .pt(px(6.))
-                .border_t_1()
-                .border_color(rgb(t.subtle))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .px(px(8.))
-                        .py(px(3.))
-                        .typo(Type::MICRO)
-                        .text_color(rgb(t.dim))
-                        .child("已打开环境"),
-                );
-            for (idx, env) in self.parked.iter().enumerate() {
-                let id = env.id;
-                let (name, st, ok, color) = if let Some(remote) = &env.remote {
-                    let origin = remote.client.origin();
-                    let entry = menu.saved.iter().find(|e| e.origin == origin);
-                    let (st, tone) = access_status_label(remote.access, env.locked);
-                    (
-                        entry.map_or(origin, |e| e.name.clone()),
-                        st,
-                        tone == 1,
-                        entry.and_then(|e| e.icon_color),
-                    )
-                } else {
-                    (
-                        "本机工作台".to_owned(),
-                        if env.locked { "已锁定" } else { "本机" },
-                        false,
-                        None,
-                    )
-                };
-                sec = sec.child(
-                    div()
-                        .id(("env-switch", idx))
-                        .role(Role::Button)
-                        .h(px(30.))
-                        .flex_shrink_0()
-                        .px(px(8.))
+                        .h(px(20.))
+                        .px(px(space::SM))
                         .rounded(px(radius::SM))
                         .border_1()
                         .border_color(transparent_black())
                         .cursor_pointer()
-                        .hover(move |s| s.bg(t.row_hover_bg()).border_color(t.row_hover_border()))
+                        .hover(move |s| {
+                            s.bg(t.sidebar_hover_pill_bg())
+                                .border_color(t.sidebar_hover_pill_border())
+                        })
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .child(icon(
-                            if env.remote.is_none() {
-                                "computer"
-                            } else if ok {
-                                "serverSolid"
-                            } else {
-                                "server"
-                            },
-                            size::ICON_XS,
-                            color.map_or(if ok { t.accent } else { t.icon }, |c| t.server_icon(c)),
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-                                .text_color(rgb(if ok { t.accent } else { t.text }))
-                                .truncate()
-                                .child(name),
+                        .gap(px(space::XS))
+                        .typo(Type::CAPTION)
+                        .text_color(rgb(t.muted))
+                        .child(icon("computer", 11., t.icon))
+                        .child("切回本机")
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            v.close_top_dialog(cx);
+                            v.switch(local_id, cx);
+                        })),
+                )
+            });
+
+        let mut connected_list = div()
+            .id("env-connected-list")
+            .px(px(10.))
+            .pb(px(10.))
+            .max_h(px(300.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(space::MD));
+
+        if connected.is_empty() {
+            connected_list = connected_list.child(
+                div()
+                    .px(px(space::LG))
+                    .py(px(space::LG))
+                    .rounded(px(radius::LG))
+                    .bg(rgb(t.surface))
+                    .border_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::SM))
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(t.dim))
+                    .child(icon("server", size::ICON_XS, t.dim))
+                    .child("尚未连接远程服务器"),
+            );
+        } else {
+            for (idx, item) in connected.into_iter().enumerate() {
+                let env_id = item.env_id;
+                let dot_color = match item.tone {
+                    1 => t.accent,
+                    2 => t.warning,
+                    3 => t.danger,
+                    _ => t.dim,
+                };
+                let status_color = match item.tone {
+                    2 => t.warning,
+                    3 => t.danger,
+                    _ => t.muted,
+                };
+                let disconnect_tip = if item.trusted {
+                    "断开连接，保留设备信任"
+                } else {
+                    "断开当前服务"
+                };
+
+                let top_row = div()
+                    .id(("env-card-select", idx))
+                    .role(Role::Button)
+                    .px(px(space::LG))
+                    .py(px(9.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .size(px(size::CONTROL_MD))
+                            .flex_shrink_0()
+                            .rounded(px(radius::MD))
+                            .bg(rgb(t.surface))
+                            .border_1()
+                            .border_color(rgb(t.subtle))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(
+                                if item.is_locked { "lock" } else { "server" },
+                                size::ICON_SM,
+                                if item.is_locked { t.warning } else { t.icon },
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::XXS))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(space::SM))
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .typo(Type::BODY_STRONG)
+                                            .text_color(rgb(t.text_strong))
+                                            .truncate()
+                                            .child(item.name),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(space::XS))
+                                            .child(
+                                                div()
+                                                    .size(px(5.))
+                                                    .rounded_full()
+                                                    .bg(rgb(dot_color)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .typo(Type::CAPTION)
+                                                    .text_color(rgb(status_color))
+                                                    .child(item.status),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .font_family(mono())
+                                    .typo(Type::MICRO)
+                                    .text_color(rgb(t.dim))
+                                    .truncate()
+                                    .child(item.host),
+                            ),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.close_top_dialog(cx);
+                        v.switch(env_id, cx);
+                    }));
+
+                let action_cell = |id: SharedString,
+                                   glyph: &'static str,
+                                   label: &'static str,
+                                   tip: &'static str,
+                                   enabled: bool,
+                                   danger: bool,
+                                   left_border: bool| {
+                    div()
+                        .id(id)
+                        .role(Role::Button)
+                        .flex_1()
+                        .h(px(size::CONTROL_MD))
+                        .when(left_border, |d| d.border_l_1().border_color(rgb(t.subtle)))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(space::XS))
+                        .typo(Type::CAPTION)
+                        .text_color(rgb(if danger { t.danger } else { t.muted }))
+                        .when(!enabled, |d| d.opacity(opacity::DISABLED))
+                        .when(enabled, |d| {
+                            d.cursor_pointer().hover_tip(tip, t).hover(move |s| {
+                                if danger {
+                                    s.bg(rgb(t.danger_bg))
+                                } else {
+                                    s.bg(t.sidebar_hover_pill_bg())
+                                        .text_color(rgb(t.text_strong))
+                                }
+                            })
+                        })
+                        .child(icon(glyph, 11., if danger { t.danger } else { t.icon }))
+                        .child(label)
+                };
+
+                let bar = div()
+                    .border_t_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .items_center()
+                    .child(
+                        action_cell(
+                            SharedString::from(format!("env-log-{idx}")),
+                            "history",
+                            "日志",
+                            "日志记录",
+                            item.can_log,
+                            false,
+                            false,
                         )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .typo(Type::MICRO)
-                                .text_color(rgb(if ok { t.accent } else { t.dim }))
-                                .when(ok, |d| {
-                                    d.child(div().size(px(4.)).rounded_full().bg(rgb(t.accent)))
-                                })
-                                .child(st),
+                        .when(item.can_log, |d| {
+                            d.on_click(cx.listener(move |v, _, _, cx| {
+                                v.close_top_dialog(cx);
+                                v.switch(env_id, cx);
+                                v.show_logs(cx);
+                            }))
+                        }),
+                    )
+                    .child(
+                        action_cell(
+                            SharedString::from(format!("env-reload-{idx}")),
+                            "refresh",
+                            "重载",
+                            "重新加载服务端工作区",
+                            item.can_reload,
+                            false,
+                            true,
+                        )
+                        .when(item.can_reload, |d| {
+                            d.on_click(cx.listener(move |v, _, _, cx| {
+                                v.close_top_dialog(cx);
+                                v.switch(env_id, cx);
+                                v.confirm_reload_server_workspace(cx);
+                            }))
+                        }),
+                    )
+                    .child(
+                        action_cell(
+                            SharedString::from(format!("env-password-{idx}")),
+                            "key",
+                            "密码",
+                            "修改连接密码…",
+                            item.can_password,
+                            false,
+                            true,
+                        )
+                        .when(item.can_password, |d| {
+                            d.on_click(cx.listener(move |v, _, _, cx| {
+                                v.close_top_dialog(cx);
+                                v.switch(env_id, cx);
+                                v.show_login_password_change(cx);
+                            }))
+                        }),
+                    )
+                    .child(
+                        action_cell(
+                            SharedString::from(format!("env-disconnect-{idx}")),
+                            "disconnect",
+                            "断开",
+                            disconnect_tip,
+                            true,
+                            true,
+                            true,
                         )
                         .on_click(cx.listener(move |v, _, _, cx| {
                             v.close_top_dialog(cx);
-                            v.switch(id, cx);
+                            v.switch(env_id, cx);
+                            v.leave_server(false, cx);
                         })),
-                );
+                    );
+
+                let mut server_card = div()
+                    .rounded(px(radius::LG))
+                    .overflow_hidden()
+                    .bg(t.sidebar_active_pill_bg())
+                    .border_1()
+                    .border_color(t.sidebar_active_pill_border())
+                    .shadow(t.sidebar_active_row_shadow())
+                    .flex()
+                    .flex_col()
+                    .child(top_row)
+                    .child(bar);
+
+                if item.trusted {
+                    server_card = server_card.child(
+                        div()
+                            .id(("env-forget-device", idx))
+                            .role(Role::Button)
+                            .h(px(26.))
+                            .px(px(space::LG))
+                            .border_t_1()
+                            .border_color(rgb(t.subtle))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.danger_bg)).text_color(rgb(t.danger)))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.muted))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(space::SM))
+                                    .child(icon("logout", 11., t.danger))
+                                    .child("退出登录并取消设备信任"),
+                            )
+                            .child(icon("forward", 10., t.dim))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                v.close_top_dialog(cx);
+                                v.switch(env_id, cx);
+                                v.exit_server(false, true, cx);
+                            })),
+                    );
+                }
+
+                if item.legacy_palette {
+                    server_card = server_card.child(
+                        div()
+                            .id(("env-copy-palette", idx))
+                            .role(Role::Button)
+                            .px(px(space::LG))
+                            .py(px(space::SM))
+                            .border_t_1()
+                            .border_color(rgb(t.subtle))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                            .flex()
+                            .items_center()
+                            .gap(px(space::SM))
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.warning))
+                            .child(icon("copy", 11., t.warning))
+                            .child("复制临时配色命令（旧版服务端）")
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                let palette = v.theme().terminal_palette();
+                                let command =
+                                    qterm_runtime::remote::legacy_palette_command(palette);
+                                cx.write_to_clipboard(ClipboardItem::new_string(command));
+                                v.close_top_dialog(cx);
+                                v.message(
+                                    "已复制，请在目标终端的 Bash 或 Zsh 中执行，再启动应用",
+                                    cx,
+                                );
+                            })),
+                    );
+                }
+
+                connected_list = connected_list.child(server_card);
             }
-            card = card.child(sec);
         }
 
-        // Recent saved servers (not currently open)
+        let mut card = div()
+            .id("dialog")
+            .role(Role::Dialog)
+            .aria_label("远程服务")
+            .w(px(300.))
+            .max_h(relative(0.84))
+            .overflow_hidden()
+            .rounded(px(radius::XL))
+            .bg(t.floating_bg())
+            .border_1()
+            .border_color(t.floating_border())
+            .shadow(t.floating_shadow())
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(connected_list);
+
+        // Quick connect saved servers (not currently connected)
         let recent: Vec<&Entry> = menu
             .saved
             .iter()
@@ -356,24 +528,21 @@ impl Workbench {
             .collect();
         if !recent.is_empty() {
             let mut sec = div()
-                .mt(px(6.))
-                .pt(px(6.))
+                .px(px(10.))
+                .pt(px(space::MD))
+                .pb(px(space::MD))
                 .border_t_1()
                 .border_color(rgb(t.subtle))
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(space::XXS))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(px(8.))
-                        .py(px(3.))
+                        .px(px(space::SM))
+                        .pb(px(space::XXS))
                         .typo(Type::MICRO)
                         .text_color(rgb(t.dim))
-                        .child("最近服务器")
-                        .child(recent.len().to_string()),
+                        .child("快速连接"),
                 );
             for (idx, entry) in recent.into_iter().enumerate() {
                 let origin = entry.origin.clone();
@@ -381,45 +550,43 @@ impl Workbench {
                     div()
                         .id(("env-recent", idx))
                         .role(Role::Button)
-                        .h(px(size::MENU_ROW_DETAIL))
+                        .h(px(size::CONTROL_LG))
                         .flex_shrink_0()
-                        .px(px(8.))
-                        .rounded(px(radius::SM))
+                        .px(px(space::MD))
+                        .rounded(px(radius::MD))
                         .border_1()
                         .border_color(transparent_black())
                         .cursor_pointer()
-                        .hover(move |s| s.bg(t.row_hover_bg()).border_color(t.row_hover_border()))
+                        .hover(move |s| {
+                            s.bg(t.sidebar_hover_pill_bg())
+                                .border_color(t.sidebar_hover_pill_border())
+                        })
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .child(icon(
-                            "server",
-                            size::ICON_XS,
-                            entry.icon_color.map_or(t.icon, |c| t.server_icon(c)),
-                        ))
+                        .justify_between()
+                        .gap(px(space::MD))
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
                                 .flex()
-                                .flex_col()
+                                .items_center()
+                                .gap(px(space::MD))
+                                .min_w_0()
+                                .child(icon("server", size::ICON_XS, t.dim))
                                 .child(
                                     div()
                                         .typo(Type::BODY_SM)
                                         .text_color(rgb(t.text))
                                         .truncate()
                                         .child(entry.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .font_family(mono())
-                                        .typo(Type::MICRO)
-                                        .text_color(rgb(t.dim))
-                                        .truncate()
-                                        .child(entry.origin.clone()),
                                 ),
                         )
-                        .child(icon("forward", 11., t.dim))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .typo(Type::CAPTION)
+                                .text_color(rgb(t.dim))
+                                .child("连接"),
+                        )
                         .on_click(cx.listener(move |v, _, _, cx| {
                             v.close_top_dialog(cx);
                             v.connect_saved_server(origin.clone(), cx);
@@ -429,95 +596,64 @@ impl Workbench {
             card = card.child(sec);
         }
 
-        // Active remote actions (only when server is ready)
-        if let Some(remote) = current_remote
-            && remote.access == Access::Ready
-        {
-            let mut sec = div()
-                .mt(px(6.))
-                .pt(px(6.))
-                .border_t_1()
-                .border_color(rgb(t.subtle))
-                .flex()
-                .flex_col()
-                .gap(px(2.));
-            if !self.env.locked {
-                if remote.client.supports_password_change() {
-                    sec = sec.child(self.env_menu_row(
-                        "env-password",
-                        "key",
-                        "修改连接密码…",
-                        false,
-                        cx.listener(|v, _, _, cx| {
-                            v.close_top_dialog(cx);
-                            v.show_login_password_change(cx);
-                        }),
-                    ));
-                }
-                sec = sec.child(self.env_menu_row(
-                    "env-log",
-                    "history",
-                    "日志记录",
-                    false,
-                    cx.listener(|v, _, _, cx| {
-                        v.close_top_dialog(cx);
-                        v.show_logs(cx);
-                    }),
-                ));
-            }
-            sec = sec.child(self.env_menu_row(
-                "env-reload",
-                "refresh",
-                "重新加载服务端工作区",
-                false,
-                cx.listener(|v, _, _, cx| {
-                    v.close_top_dialog(cx);
-                    v.confirm_reload_server_workspace(cx);
-                }),
-            ));
-            card = card.child(sec);
-        }
-
-        if current_remote.is_some_and(|remote| remote.client.device_trusted()) {
-            card = card.child(self.env_menu_row(
-                "env-forget-device",
-                "logout",
-                "退出登录并取消设备信任",
-                true,
-                cx.listener(|v, _, _, cx| {
-                    v.close_top_dialog(cx);
-                    v.exit_server(false, true, cx);
-                }),
-            ));
-        }
-
-        // Server actions footer section
-        let actions = div()
-            .mt(px(6.))
-            .pt(px(6.))
+        // Split 2-column footer
+        let footer = div()
+            .p(px(space::MD))
             .border_t_1()
             .border_color(rgb(t.subtle))
             .flex()
-            .flex_col()
-            .gap(px(2.))
-            .child(self.env_menu_row(
-                "env-connect-new",
-                "connect",
-                "连接服务器…",
-                false,
-                cx.listener(|v, _, _, cx| v.connect_new_server(cx)),
-            ))
-            .child(self.env_menu_row(
-                "env-manage",
-                "settings",
-                "管理服务器…",
-                false,
-                cx.listener(|v, _, _, cx| {
-                    v.close_top_dialog(cx);
-                    v.open_server_manager(false, None, cx);
-                }),
-            ));
-        card = card.child(actions);
+            .items_center()
+            .gap(px(space::SM))
+            .child(
+                div()
+                    .id("env-connect-new")
+                    .role(Role::Button)
+                    .flex_1()
+                    .h(px(size::CONTROL_MD))
+                    .rounded(px(radius::MD))
+                    .bg(t.sidebar_hover_pill_bg())
+                    .border_1()
+                    .border_color(rgb(t.subtle))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::SM))
+                    .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                    .text_color(rgb(t.text))
+                    .child(icon("plus", size::ICON_XS, t.icon))
+                    .child("连接服务器")
+                    .on_click(cx.listener(|v, _, _, cx| v.connect_new_server(cx))),
+            )
+            .child(
+                div()
+                    .id("env-manage")
+                    .role(Role::Button)
+                    .flex_1()
+                    .h(px(size::CONTROL_MD))
+                    .rounded(px(radius::MD))
+                    .border_1()
+                    .border_color(rgb(t.subtle))
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        s.bg(t.sidebar_hover_pill_bg())
+                            .border_color(t.sidebar_hover_pill_border())
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::SM))
+                    .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                    .text_color(rgb(t.muted))
+                    .child(icon("settings", size::ICON_XS, t.icon))
+                    .child("管理服务器")
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        v.close_top_dialog(cx);
+                        v.open_server_manager(false, None, cx);
+                    })),
+            );
+        card = card.child(footer);
 
         div()
             .id("env-menu-backdrop")
@@ -538,46 +674,5 @@ impl Workbench {
                     .child(card),
             )
             .into_any_element()
-    }
-
-    fn env_menu_row(
-        &self,
-        id: &'static str,
-        glyph: &'static str,
-        label: &'static str,
-        danger: bool,
-        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Stateful<Div> {
-        let t = self.theme();
-        div()
-            .id(id)
-            .role(Role::Button)
-            .h(px(30.))
-            .flex_shrink_0()
-            .px(px(8.))
-            .rounded(px(radius::SM))
-            .border_1()
-            .border_color(transparent_black())
-            .cursor_pointer()
-            .hover(move |s| {
-                if danger {
-                    s.bg(rgb(t.danger_bg)).border_color(rgb(t.danger))
-                } else {
-                    s.bg(t.row_hover_bg()).border_color(t.row_hover_border())
-                }
-            })
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-            .text_color(rgb(if danger { t.danger } else { t.text }))
-            .child(icon(
-                glyph,
-                size::ICON_XS,
-                if danger { t.danger } else { t.icon },
-            ))
-            .child(div().flex_1().min_w_0().truncate().child(label))
-            .child(icon("forward", 11., t.dim))
-            .on_click(on_click)
     }
 }

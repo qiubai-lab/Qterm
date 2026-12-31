@@ -198,6 +198,7 @@ pub(super) struct Sidebar {
     dock_updated: Option<Instant>,
     dock_moving: bool,
     crumb: BreadcrumbMotion,
+    scroll_reveal: crate::ui::ScrollReveal,
     dismiss: Option<Task<()>>,
 }
 
@@ -552,7 +553,7 @@ impl Workbench {
             "展开工作区侧栏"
         };
         let show_origin = available >= size::WORKSPACE_SIDEBAR;
-        let origin = show_origin.then(|| self.env.title());
+        let origin = show_origin.then(|| self.env_display_name(&self.env));
         let name = model::current(&self.env.doc).name.clone();
         let focused = self.focused_connection_label();
         let has_focused = focused.is_some();
@@ -914,6 +915,25 @@ pub(super) fn leaf_count(nodes: &[&LayoutNode]) -> usize {
 }
 
 impl Workbench {
+    pub(super) fn reveal_sidebar_scrollbar(&mut self, cx: &mut Context<Self>) {
+        let seq = self.tab_ui.sidebar.scroll_reveal.trigger();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(
+                    crate::design::motion::SCROLLBAR_HOLD,
+                ))
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if v.tab_ui.sidebar.scroll_reveal.seq == seq {
+                    v.tab_ui.sidebar.scroll_reveal.visible = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn sidebar_scrollbar(
         &self,
         row: Stateful<Div>,
@@ -942,10 +962,7 @@ impl Workbench {
         row.child(crate::ui::overlay_scrollbar(
             "workspace-list-scroll",
             metrics,
-            crate::ui::ScrollReveal {
-                visible: true,
-                ..Default::default()
-            },
+            self.tab_ui.sidebar.scroll_reveal,
             self.theme(),
         ))
         .into_any_element()

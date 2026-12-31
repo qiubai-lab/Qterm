@@ -1,6 +1,6 @@
 //! Top chrome bar, right utility rail, and workspace lock overlay.
 use crate::{
-    design::{Type, Typography, motion, radius, size, space},
+    design::{Type, Typography, radius, size, space},
     platform::window::{bind_maximize, titlebar_drag_region},
     theme::Theme,
     ui::{ButtonTone, HoverTipExt, action_button, icon},
@@ -8,6 +8,10 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::SplitDirection;
+
+// Critically damped fast spring (~80 ms settle) so rapid sweeps across rail
+// buttons feel immediate with a crisp emerge/fade and zero chase lag.
+const RAIL_HOVER_SPRING: SpringConfig = SpringConfig::new(1400.0, 74.0, 1.0);
 
 fn brand_plate(t: Theme) -> Div {
     let right_padding = if cfg!(qterm_dev) {
@@ -112,30 +116,9 @@ impl Workbench {
             .items_center()
             .justify_center()
             .hover(move |s| s.bg(rgb(t.hover)))
-            .on_click(cx.listener(|v, _, _, cx| v.servers(cx)));
-        let environments = if self.env.remote.is_some() {
-            let color = self.server_icon_color(&server);
-            let reduced = cx.reduce_motion() || t.high_contrast;
-            // Keep the animation mounted across remote tabs. Returning to local resets it.
-            environments
-                .with_animation(
-                    "server-highlight",
-                    Animation::new(motion::duration(motion::BASE, reduced))
-                        .with_easing(motion::ease_out_cubic),
-                    move |button, progress| {
-                        let (ink, bg, border) = t.server_highlight(color, progress);
-                        button
-                            .bg(bg)
-                            .border_color(border)
-                            .child(icon("server", size::ICON_SM, ink))
-                    },
-                )
-                .into_any_element()
-        } else {
-            environments
-                .child(icon("server", size::ICON_SM, t.icon))
-                .into_any_element()
-        };
+            .on_click(cx.listener(|v, _, _, cx| v.servers(cx)))
+            .child(icon("server", size::ICON_SM, t.icon))
+            .into_any_element();
         let mut buttons = div()
             .flex()
             .items_center()
@@ -286,6 +269,7 @@ impl Workbench {
     pub(crate) fn rail(&self, height: f32, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let locked = self.env.locked;
+        let reduced = cx.reduce_motion();
         let mut rail = div()
             .flex()
             .flex_col()
@@ -315,36 +299,105 @@ impl Workbench {
             if id == "lock" {
                 rail = rail.child(div().flex_1());
             }
-            let active = !locked && self.rail_active(id);
-            let button_color = if locked {
+            let hovered = !locked && self.rail_hover == Some(id);
+            let base_text = if locked { t.text_disabled } else { t.muted };
+            let base_icon = if locked { t.text_disabled } else { t.icon };
+            let hover_accent = if locked {
                 t.text_disabled
-            } else if active {
-                t.accent
             } else {
-                t.muted
+                t.segmented_thumb_fg()
             };
-            let icon_color = if locked {
-                t.text_disabled
-            } else if active {
-                t.accent
+
+            let hover_box = (!locked).then(|| {
+                let plate = div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(radius::LG))
+                    .bg(t.sidebar_hover_pill_bg())
+                    .border_1()
+                    .border_color(t.sidebar_hover_pill_border());
+                if reduced {
+                    plate
+                        .opacity(if hovered { 1. } else { 0. })
+                        .into_any_element()
+                } else {
+                    plate
+                        .with_spring(
+                            SharedString::from(format!("rail-hover-box-{id}")),
+                            SpringAnimation::new(RAIL_HOVER_SPRING)
+                                .to(hovered)
+                                .with_epsilon(0.01),
+                            |el, op| el.opacity(op.interpolate_clamped(0., 1.)),
+                        )
+                        .into_any_element()
+                }
+            });
+
+            let icon_el = if locked || reduced {
+                icon(
+                    icon_name,
+                    size::ICON_LG,
+                    if hovered { hover_accent } else { base_icon },
+                )
+                .into_any_element()
             } else {
-                t.icon
+                svg()
+                    .path(format!("{icon_name}.svg"))
+                    .size(px(size::ICON_LG))
+                    .flex_shrink_0()
+                    .with_spring(
+                        SharedString::from(format!("rail-icon-tone-{id}")),
+                        SpringAnimation::new(RAIL_HOVER_SPRING)
+                            .to(hovered)
+                            .with_epsilon(0.01),
+                        move |el, phase| {
+                            el.text_color(crate::theme::blend_rgb(
+                                base_icon,
+                                hover_accent,
+                                phase.interpolate_clamped(0., 1.),
+                            ))
+                        },
+                    )
+                    .into_any_element()
             };
+
+            let label_el = if locked || reduced {
+                div()
+                    .typo(Type::MICRO)
+                    .text_color(rgb(if hovered { hover_accent } else { base_text }))
+                    .child(label)
+                    .into_any_element()
+            } else {
+                div()
+                    .typo(Type::MICRO)
+                    .child(label)
+                    .with_spring(
+                        SharedString::from(format!("rail-tone-{id}")),
+                        SpringAnimation::new(RAIL_HOVER_SPRING)
+                            .to(hovered)
+                            .with_epsilon(0.01),
+                        move |el, phase| {
+                            el.text_color(crate::theme::blend_rgb(
+                                base_text,
+                                hover_accent,
+                                phase.interpolate_clamped(0., 1.),
+                            ))
+                        },
+                    )
+                    .into_any_element()
+            };
+
             rail = rail.child(
                 div()
                     .id(SharedString::from(format!("rail-{id}")))
                     .role(Role::Button)
                     .aria_label(label)
-                    .aria_toggled(active.into())
+                    .relative()
                     .children(self.guide_anchor(id, true))
+                    .children(hover_box)
                     .when(locked, |d| d.hover_tip("解锁后可用", t))
                     .border_1()
-                    .border_color(if active {
-                        rgb(t.workspace_tab_active_border).into()
-                    } else {
-                        transparent_black()
-                    })
-                    .when(active, |d| d.bg(rgb(t.accent_bg)))
+                    .border_color(transparent_black())
                     .flex()
                     .flex_col()
                     .gap(px(space::XS))
@@ -354,18 +407,26 @@ impl Workbench {
                     .h(px(item_height))
                     .rounded(px(radius::LG))
                     .when(!locked, |d| {
-                        d.cursor_pointer().hover(move |s| {
-                            if active {
-                                s.bg(rgb(t.accent_bg))
-                            } else {
-                                s.bg(rgb(t.hover)).text_color(rgb(t.text_strong))
-                            }
-                        })
+                        d.cursor_pointer()
+                            .active(|s| s.opacity(crate::design::opacity::PRESSED))
+                            .on_hover(cx.listener(move |v, entering: &bool, _, cx| {
+                                let changed = if *entering {
+                                    let prev = v.rail_hover;
+                                    v.rail_hover = Some(id);
+                                    prev != Some(id)
+                                } else if v.rail_hover == Some(id) {
+                                    v.rail_hover = None;
+                                    true
+                                } else {
+                                    false
+                                };
+                                if changed {
+                                    cx.notify();
+                                }
+                            }))
                     })
-                    .typo(Type::MICRO)
-                    .text_color(rgb(button_color))
-                    .child(icon(icon_name, size::ICON_LG, icon_color))
-                    .child(label)
+                    .child(icon_el)
+                    .child(label_el)
                     .when(!locked, |d| {
                         d.on_click(cx.listener(move |v, _, _, cx| match id {
                             "connect" => v.manage_profiles(cx),
@@ -382,30 +443,12 @@ impl Workbench {
         rail.into_any_element()
     }
 
-    fn rail_active(&self, id: &str) -> bool {
-        let Some(dialog) = self.dialogs.first() else {
-            return false;
-        };
-        match id {
-            "connect" => dialog.connection_editor.is_some() || dialog.title.starts_with("连接管理"),
-            "key" => dialog.credential_manager.is_some() || dialog.title.contains("凭证"),
-            "settings" => dialog.settings_editor.is_some() || dialog.title == "系统设置",
-            "about" => dialog.about_dialog || dialog.title.starts_with("关于"),
-            _ => false,
-        }
-    }
-
     pub(crate) fn open_terminal(&mut self, cx: &mut Context<Self>) {
         self.split(SplitDirection::Horizontal, cx);
     }
 
     pub(crate) fn lock_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
-        // When an unlock/login modal dialog is active, render only the clean canvas
-        // backdrop so two lock cards never stack or offset behind the modal.
-        if !self.dialogs.is_empty() {
-            return div().flex_1().bg(rgb(t.canvas)).into_any_element();
-        }
         let is_locked = self
             .env
             .remote
@@ -595,11 +638,10 @@ impl Workbench {
             );
 
         div()
-            .flex_1()
+            .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(t.canvas))
             .child(
                 div()
                     .w(px(396.))

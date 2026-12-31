@@ -69,7 +69,7 @@ fn moving_keeps_ids_and_closing_collapses_splits() {
 fn tab_bounds_reordering_and_cross_tab_move() {
     let mut doc = initial();
     let first = current(&doc).id.clone();
-    for _ in 1..10 {
+    for _ in 1..MAX_WORKSPACES {
         apply(&mut doc, Action::Add).unwrap();
     }
     let last = current(&doc).id.clone();

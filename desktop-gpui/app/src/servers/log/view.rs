@@ -2,8 +2,8 @@ use super::{Filter, LogDialog, LogTab};
 use crate::{
     design::{Type, Typography, motion, opacity, radius, size, space},
     dialogs::Dialog,
-    theme::tabular_figures,
-    ui::{ButtonTone, HoverTipExt, action_button, dialog_shell, icon, status_badge, tool},
+    theme::{mono, tabular_figures},
+    ui::{ButtonTone, HoverTipExt, action_button, dialog_shell, icon, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -34,31 +34,36 @@ impl Workbench {
             .p(px(space::XXS))
             .gap(px(space::XXS))
             .rounded(px(radius::MD))
-            .bg(rgb(t.panel_bg()))
+            .bg(rgb(t.canvas))
             .border_1()
             .border_color(rgb(t.subtle));
         for (i, label) in labels.into_iter().enumerate() {
             let change = change.clone();
+            let active = selected == i;
             group = group.child(
                 div()
                     .id((id, i))
                     .role(Role::Tab)
                     .aria_label(label)
-                    .aria_selected(selected == i)
+                    .aria_selected(active)
                     .h_full()
                     .px(px(space::MD))
                     .rounded(px(radius::SM))
+                    .border_1()
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
-                    .when(selected == i, |el| {
+                    .when(active, |el| {
                         el.bg(t.segmented_thumb_bg())
+                            .border_color(t.segmented_thumb_border())
+                            .shadow(t.segmented_thumb_shadow())
                             .text_color(rgb(t.segmented_thumb_fg()))
                     })
-                    .when(selected != i, |el| {
-                        el.text_color(rgb(t.muted))
-                            .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text)))
+                    .when(!active, |el| {
+                        el.border_color(transparent_black())
+                            .text_color(rgb(t.muted))
+                            .hover(move |s| s.bg(t.sidebar_hover_pill_bg()).text_color(rgb(t.text)))
                     })
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| change(v, i, cx))),
@@ -102,7 +107,10 @@ impl Workbench {
                     .text_color(rgb(t.muted))
                     .when(!current, |el| {
                         el.cursor_pointer()
-                            .hover(move |s| s.bg(rgb(t.hover)).text_color(rgb(t.text_strong)))
+                            .hover(move |s| {
+                                s.bg(t.sidebar_hover_pill_bg())
+                                    .text_color(rgb(t.text_strong))
+                            })
                             .active(|s| s.opacity(opacity::PRESSED))
                             .on_click(cx.listener(move |v, _, _, cx| v.select_log_tab(tab, cx)))
                     })
@@ -119,7 +127,7 @@ impl Workbench {
             .w(px(WIDTH))
             .rounded(px(radius::SM))
             .bg(t.segmented_thumb_bg())
-            .shadow(t.button_surface_shadow(false))
+            .shadow(t.segmented_thumb_shadow())
             .overflow_hidden()
             .child(
                 div()
@@ -127,7 +135,7 @@ impl Workbench {
                     .inset_0()
                     .rounded(px(radius::SM))
                     .border_1()
-                    .border_color(rgb(t.selection_border())),
+                    .border_color(t.segmented_thumb_border()),
             )
             .with_spring(
                 "log-tab-thumb",
@@ -145,8 +153,8 @@ impl Workbench {
             .p(px(space::XXS))
             .rounded(px(radius::MD))
             .border_1()
-            .border_color(rgb(t.border))
-            .bg(rgb(t.panel_bg()))
+            .border_color(rgb(t.subtle))
+            .bg(rgb(t.canvas))
             .child(track.child(thumb))
     }
 
@@ -187,13 +195,36 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .overflow_hidden();
-        let ink = if warning { t.warning } else { t.accent };
-        let mut header = div()
+
+        let status_meta = div()
+            .flex()
+            .items_center()
+            .gap(px(space::XS))
+            .flex_shrink_0()
+            .when(warning, |el| {
+                el.child(
+                    div()
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(rgb(t.warning))
+                        .flex_shrink_0(),
+                )
+            })
+            .child(
+                div()
+                    .font_family(mono())
+                    .font_features(tabular_figures())
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(if warning { t.warning } else { t.dim }))
+                    .child(status),
+            );
+
+        let header = div()
             .flex()
             .flex_shrink_0()
             .items_center()
             .gap(px(space::MD))
-            .h(px(size::DIALOG_HEADER))
+            .h(px(48.))
             .px(px(space::XL))
             .bg(t.dialog_header_bg(false))
             .border_b_1()
@@ -204,56 +235,40 @@ impl Workbench {
                     .items_center()
                     .justify_center()
                     .flex_shrink_0()
-                    .size(px(size::CONTROL_MD))
+                    .size(px(size::CONTROL_SM))
                     .rounded(px(radius::MD))
-                    .bg(rgb(t.accent_bg))
+                    .bg(rgb(t.surface))
                     .border_1()
-                    .border_color(rgb(t.group_heading_border()))
-                    .child(icon("history", size::ICON_SM, t.accent)),
+                    .border_color(rgb(t.subtle))
+                    .child(icon("history", size::ICON_SM, t.muted)),
             )
             .child(
                 div()
                     .flex_shrink_0()
-                    .typo(Type::TITLE)
+                    .typo(Type::TITLE_SM)
                     .text_color(rgb(t.text_strong))
                     .child(d.title.clone()),
             )
             .child(self.log_tabs(log.tab, cx))
+            .child(div().flex_1().min_w_0())
+            .child(status_meta)
             .child(
-                status_badge(
-                    status,
-                    Some(ink),
-                    ink,
-                    if warning { t.warning_bg } else { t.accent_bg },
-                    if warning {
-                        ink
-                    } else {
-                        t.group_heading_border()
-                    },
-                )
-                .font_features(tabular_figures()),
-            )
-            .child(div().flex_1().min_w_0());
-        let mut extra_row = None;
-        if narrow {
-            extra_row = Some(
-                div()
-                    .px(px(space::XL))
-                    .h(px(size::NOTICE_HEIGHT))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(rgb(t.subtle))
-                    .child(filters),
+                tool("dialog-dismiss", "close", "", t, false)
+                    .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
             );
-        } else {
-            header = header.child(filters);
-        }
-        header = header.child(
-            tool("dialog-dismiss", "close", "", t, false)
-                .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
-        );
+
+        let filter_bar = div()
+            .h(px(40.))
+            .px(px(space::XL))
+            .flex_shrink_0()
+            .bg(rgb(t.panel_bg()))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .flex()
+            .items_center()
+            .gap(px(space::MD))
+            .child(filters);
+
         let tab = log.tab;
         let footer = div()
             .h(px(size::DIALOG_FOOTER))
@@ -280,7 +295,7 @@ impl Workbench {
                 action_button(
                     "log-refresh",
                     "refresh",
-                    "最新记录",
+                    "刷新",
                     ButtonTone::Default,
                     t,
                     false,
@@ -291,13 +306,13 @@ impl Workbench {
                 })),
             )
             .child(
-                action_button("log-close", "check", "关闭", ButtonTone::Primary, t, true)
+                action_button("log-close", "close", "关闭", ButtonTone::Default, t, false)
                     .on_click(cx.listener(|v, _, w, cx| v.dismiss(w, cx))),
             );
-        let panel = dialog_shell("dialog", d.title.clone(), 740., t)
-            .h(px(520.))
+        let panel = dialog_shell("dialog", d.title.clone(), 840., t)
+            .h(px(540.))
             .child(header)
-            .children(extra_row)
+            .child(filter_bar)
             .child(body)
             .child(footer);
         self.dialog_backdrop(d, panel, cx)

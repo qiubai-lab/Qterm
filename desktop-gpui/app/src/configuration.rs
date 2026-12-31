@@ -3,12 +3,70 @@ use crate::{
     dialogs::Dialog,
     settings::controls::spring_switch,
     theme::{Theme, mono, tabular_figures},
-    ui::{ButtonTone, HoverTipExt, action_button, badge, icon, status_badge, tool},
+    ui::{ButtonTone, HoverTipExt, action_button, icon, tool},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
 
+const GITHUB_REPO: &str = "qiubai-lab/Qterm";
+const GITHUB_REPO_URL: &str = "https://github.com/qiubai-lab/Qterm";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum UpdateCheckState {
+    #[default]
+    Idle,
+    Checking,
+    Latest,
+    Available {
+        version: String,
+        url: String,
+    },
+    Error(String),
+}
+
 impl Workbench {
+    pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update_check, UpdateCheckState::Checking) {
+            return;
+        }
+        self.update_check_seq = self.update_check_seq.wrapping_add(1);
+        let seq = self.update_check_seq;
+        self.update_check = UpdateCheckState::Checking;
+        cx.notify();
+
+        let current = env!("CARGO_PKG_VERSION").to_owned();
+        let user_agent = format!("Qterm-Desktop/{current}");
+        let job = self.host.handle.spawn(async move {
+            qterm_client::latest_github_release(GITHUB_REPO, &user_agent).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = match job.await {
+                Ok(inner) => inner,
+                Err(_) => Err("检查任务被取消".to_owned()),
+            };
+            let _ = this.update(cx, |v, cx| {
+                if v.update_check_seq != seq {
+                    return;
+                }
+                v.update_check = match result {
+                    Ok(release) => {
+                        if qterm_client::is_newer_version(&current, &release.tag_name) {
+                            UpdateCheckState::Available {
+                                version: release.tag_name,
+                                url: release.html_url,
+                            }
+                        } else {
+                            UpdateCheckState::Latest
+                        }
+                    }
+                    Err(err) => UpdateCheckState::Error(err),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn backup(&mut self, cx: &mut Context<Self>) {
         self.show(
             Dialog::new("创建配置备份")
@@ -75,31 +133,29 @@ impl Workbench {
                 .h(px(18.))
                 .px(px(5.))
                 .rounded(px(radius::SM))
-                .bg(rgb(t.raised))
+                .bg(rgb(t.canvas))
                 .border_1()
-                .border_color(rgb(t.border))
-                .shadow(t.button_surface_shadow(false))
+                .border_color(rgb(t.subtle))
                 .font_family(mono())
                 .font_features(tabular_figures())
                 .typo(Type::MICRO)
-                .text_color(rgb(t.text_strong))
+                .text_color(rgb(t.text))
                 .child(text)
         };
 
         let shortcut_cell = |label: &'static str, keys: &[&'static str], t: Theme| {
-            let mut kbd_row = div().flex().items_center().gap(px(2.)).flex_shrink_0();
+            let mut kbd_row = div()
+                .flex()
+                .items_center()
+                .gap(px(space::XXS))
+                .flex_shrink_0();
             for &k in keys {
                 kbd_row = kbd_row.child(keycap(k, t));
             }
             div()
                 .flex_1()
                 .min_w_0()
-                .h(px(26.))
-                .px(px(space::MD))
-                .rounded(px(radius::SM))
-                .bg(rgb(t.surface))
-                .border_1()
-                .border_color(rgb(t.subtle))
+                .h(px(24.))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -134,7 +190,7 @@ impl Workbench {
             ]
         };
 
-        // 1. Clean Brand Header
+        // 1. Brand Hero Header (Scheme 1)
         let header = div()
             .flex()
             .flex_shrink_0()
@@ -142,34 +198,35 @@ impl Workbench {
             .justify_between()
             .gap(px(space::LG))
             .px(px(space::XL))
-            .py(px(14.))
-            .bg(rgb(t.surface))
+            .py(px(space::LG + 2.))
+            .bg(t.dialog_header_bg(false))
             .border_b_1()
             .border_color(rgb(t.subtle))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(space::MD + 2.))
+                    .gap(px(space::LG))
                     .min_w_0()
                     .child(
                         div()
-                            .size(px(34.))
-                            .rounded(px(radius::MD))
-                            .bg(rgb(t.raised))
+                            .size(px(40.))
+                            .rounded(px(radius::LG))
+                            .bg(t.sidebar_active_pill_bg())
                             .border_1()
-                            .border_color(rgb(t.border))
+                            .border_color(t.sidebar_active_pill_border())
+                            .shadow(t.sidebar_active_row_shadow())
                             .flex()
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
-                            .child(icon("terminal", 17., t.accent)),
+                            .child(icon("terminalPrompt", 18., t.text_strong)),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
+                            .gap(px(space::XXS))
                             .min_w_0()
                             .child(
                                 div()
@@ -183,9 +240,20 @@ impl Workbench {
                                             .child("Qterm"),
                                     )
                                     .child(
-                                        badge(format!("v{version}"), t.muted, t.raised, t.subtle)
+                                        div()
+                                            .h(px(18.))
+                                            .px(px(space::SM))
+                                            .rounded(px(radius::SM))
+                                            .bg(rgb(t.canvas))
+                                            .border_1()
+                                            .border_color(rgb(t.subtle))
+                                            .flex()
+                                            .items_center()
                                             .font_family(mono())
-                                            .font_features(tabular_figures()),
+                                            .font_features(tabular_figures())
+                                            .typo(Type::MICRO)
+                                            .text_color(rgb(t.muted))
+                                            .child(format!("v{version}")),
                                     ),
                             )
                             .child(
@@ -204,15 +272,25 @@ impl Workbench {
                     .items_center()
                     .gap(px(space::SM))
                     .child(
-                        action_button(
-                            "about-replay",
-                            "refresh",
-                            "重新引导",
-                            ButtonTone::Default,
-                            t,
-                            d.selected == 0,
-                        )
-                        .on_click(cx.listener(|v, _, w, cx| v.finish(Some(0), w, cx))),
+                        div()
+                            .id("about-replay")
+                            .role(Role::Button)
+                            .h(px(size::CONTROL_MD))
+                            .px(px(space::MD + 2.))
+                            .rounded(px(radius::MD))
+                            .border_1()
+                            .border_color(rgb(if d.selected == 0 { t.focus } else { t.subtle }))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                            .text_color(rgb(t.muted))
+                            .hover(move |s| {
+                                s.bg(t.sidebar_hover_pill_bg())
+                                    .text_color(rgb(t.text_strong))
+                            })
+                            .child("重新引导")
+                            .on_click(cx.listener(|v, _, w, cx| v.finish(Some(0), w, cx))),
                     )
                     .child(
                         tool("dialog-dismiss", "close", "", t, false)
@@ -220,143 +298,219 @@ impl Workbench {
                     ),
             );
 
-        // 2. Environment & Config Metadata Card
-        let path_for_reveal = root_path.clone();
-        let path_for_copy = root_display.clone();
-        let config_row = div()
-            .h(px(38.))
-            .px(px(space::LG))
-            .border_b_1()
-            .border_color(rgb(t.subtle))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(space::MD))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .min_w_0()
-                    .flex_1()
-                    .child(icon("files", size::ICON_SM, t.icon))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .typo(Type::LABEL)
-                            .text_color(rgb(t.muted))
-                            .child("配置目录"),
-                    )
-                    .child(
-                        div()
-                            .id("about-config-path")
-                            .hover_tip(root_display.clone(), t)
-                            .min_w_0()
-                            .flex_1()
-                            .font_family(mono())
-                            .typo(Type::CAPTION)
-                            .text_color(rgb(t.text_strong))
-                            .truncate()
-                            .child(root_display),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::XS))
-                    .flex_shrink_0()
-                    .child(
-                        tool("about-copy-path", "copy", "", t, false).on_click(cx.listener(
-                            move |v, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    path_for_copy.clone(),
-                                ));
-                                if let Some(top) = v.dialogs.last_mut() {
-                                    top.error = Some("已复制配置目录路径".into());
-                                }
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        crate::ui::tool_with_hint(
-                            "about-open-path",
-                            "externalLink",
-                            "",
-                            t,
-                            false,
-                            "在文件管理器中打开",
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.reveal_path(&path_for_reveal);
-                        })),
-                    ),
-            );
-
-        let update_row = div()
-            .id("about-update-toggle")
-            .h(px(38.))
-            .px(px(space::LG))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(space::MD))
-            .when(is_local, |row| {
-                row.cursor_pointer()
-                    .hover(move |s| s.bg(rgb(t.hover)))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        let next = !v.app_settings.updates.auto_check_on_startup;
-                        v.save_update_preference(next, cx);
-                    }))
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .child(icon("refresh", size::ICON_SM, t.icon))
-                    .child(
-                        div()
-                            .typo(Type::LABEL)
-                            .text_color(rgb(t.muted))
-                            .child("启动检查更新"),
-                    )
-                    .child(status_badge(
-                        if auto_check { "已开启" } else { "已关闭" },
-                        Some(if auto_check { t.accent } else { t.dim }),
-                        if auto_check { t.accent } else { t.muted },
-                        if auto_check { t.accent_bg } else { t.raised },
-                        if auto_check {
-                            t.group_heading_border()
-                        } else {
-                            t.border
-                        },
-                    )),
-            )
-            .when(is_local, |row| {
-                row.child(spring_switch("about-auto-update-sw", auto_check, false, t))
-            });
-
-        let meta_row = |label: &'static str, value: AnyElement, border_bottom: bool| {
-            div()
-                .h(px(34.))
-                .px(px(space::LG))
-                .when(border_bottom, |r| {
-                    r.border_b_1().border_color(rgb(t.subtle))
-                })
+        // 2. Software Update Hub Card (zero-shift status line + C-scheme Check Updates button)
+        let checking = matches!(self.update_check, UpdateCheckState::Checking);
+        let check_label = match &self.update_check {
+            UpdateCheckState::Checking => "检查中…",
+            UpdateCheckState::Error(_) => "重试检查",
+            _ => "检查更新",
+        };
+        let status_line: AnyElement = match &self.update_check {
+            UpdateCheckState::Idle => div()
+                .typo(Type::CAPTION)
+                .text_color(rgb(t.dim))
+                .child(format!("当前版本 v{version} · 点击右侧立即检查"))
+                .into_any_element(),
+            UpdateCheckState::Checking => div()
                 .flex()
                 .items_center()
-                .gap(px(space::LG))
+                .gap(px(space::SM))
+                .typo(Type::CAPTION)
+                .text_color(rgb(t.muted))
+                .child(icon("spinner", size::ICON_XS, t.muted))
+                .child("正在检查 GitHub Releases…")
+                .into_any_element(),
+            UpdateCheckState::Latest => div()
+                .flex()
+                .items_center()
+                .gap(px(space::SM))
+                .typo(Type::CAPTION)
+                .text_color(rgb(t.success_ink()))
                 .child(
                     div()
-                        .w(px(64.))
-                        .flex_shrink_0()
-                        .typo(Type::LABEL)
-                        .text_color(rgb(t.dim))
-                        .child(label),
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(rgb(t.success_ink()))
+                        .flex_shrink_0(),
                 )
-                .child(div().flex_1().min_w_0().child(value))
+                .child(format!("当前已是最新版本 (v{version})"))
+                .into_any_element(),
+            UpdateCheckState::Available {
+                version: latest,
+                url,
+            } => {
+                let open_url = url.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::SM))
+                            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                            .text_color(rgb(t.segmented_thumb_fg()))
+                            .child(
+                                div()
+                                    .size(px(6.))
+                                    .rounded_full()
+                                    .bg(rgb(t.segmented_thumb_fg()))
+                                    .flex_shrink_0(),
+                            )
+                            .child(format!("发现新版本 {latest}")),
+                    )
+                    .child(
+                        div()
+                            .id("about-open-release")
+                            .role(Role::Link)
+                            .h(px(20.))
+                            .px(px(space::MD))
+                            .rounded_full()
+                            .bg(rgb(t.surface))
+                            .border_1()
+                            .border_color(rgb(t.border))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::XS))
+                            .typo(Type::MICRO)
+                            .text_color(rgb(t.text_strong))
+                            .hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                            .child(icon("upgradeCircle", 11., t.text_strong))
+                            .child("前往下载")
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.open_url(&open_url);
+                            })),
+                    )
+                    .into_any_element()
+            }
+            UpdateCheckState::Error(err) => div()
+                .id("about-update-error")
+                .flex()
+                .items_center()
+                .gap(px(space::SM))
+                .typo(Type::CAPTION)
+                .text_color(rgb(t.danger))
+                .hover_tip(err.clone(), t)
+                .child(
+                    div()
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(rgb(t.danger))
+                        .flex_shrink_0(),
+                )
+                .child(err.clone())
+                .into_any_element(),
+        };
+
+        let check_btn = div()
+            .id("about-check-update")
+            .role(Role::Button)
+            .h(px(size::CONTROL_MD))
+            .px(px(space::LG))
+            .rounded(px(radius::MD))
+            .bg(t.segmented_thumb_bg())
+            .border_1()
+            .border_color(t.segmented_thumb_border())
+            .shadow(t.segmented_thumb_shadow())
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(space::SM))
+            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+            .text_color(rgb(t.segmented_thumb_fg()))
+            .when(checking, |el| el.opacity(0.72))
+            .when(!checking, |el| {
+                el.cursor_pointer()
+                    .hover(move |s| s.opacity(0.9))
+                    .on_click(cx.listener(|v, _, _, cx| v.check_for_updates(cx)))
+            })
+            .child(icon(
+                if checking { "spinner" } else { "refresh" },
+                size::ICON_XS,
+                t.segmented_thumb_fg(),
+            ))
+            .child(check_label);
+
+        let update_card = div()
+            .rounded(px(radius::LG))
+            .bg(rgb(t.panel_bg()))
+            .border_1()
+            .border_color(rgb(t.subtle))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(px(space::LG + 2.))
+                    .py(px(space::MD + 2.))
+                    .border_b_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::MD))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::XXS))
+                            .child(
+                                div()
+                                    .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
+                                    .text_color(rgb(t.text_strong))
+                                    .child("软件更新"),
+                            )
+                            .child(div().h(px(20.)).flex().items_center().child(status_line)),
+                    )
+                    .child(check_btn),
+            )
+            .child(
+                div()
+                    .id("about-update-toggle")
+                    .h(px(36.))
+                    .px(px(space::LG + 2.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::MD))
+                    .when(is_local, |row| {
+                        row.cursor_pointer()
+                            .hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                let next = !v.app_settings.updates.auto_check_on_startup;
+                                v.save_update_preference(next, cx);
+                            }))
+                    })
+                    .child(
+                        div()
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.muted))
+                            .child("启动时自动检查更新"),
+                    )
+                    .when(is_local, |row| {
+                        row.child(spring_switch("about-auto-update-sw", auto_check, false, t))
+                    }),
+            );
+
+        // 3. Project Metadata (3-col) & Config Directory Unified Card
+        let meta_cell = |label: &'static str, value: AnyElement, border_right: bool| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .px(px(space::LG + 2.))
+                .py(px(space::MD + 2.))
+                .when(border_right, |el| {
+                    el.border_r_1().border_color(rgb(t.subtle))
+                })
+                .flex()
+                .flex_col()
+                .gap(px(space::XXS))
+                .child(div().typo(Type::MICRO).text_color(rgb(t.dim)).child(label))
+                .child(value)
         };
 
         let repo_link = div()
@@ -368,16 +522,117 @@ impl Workbench {
             .items_center()
             .gap(px(space::XS))
             .font_family(mono())
-            .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-            .text_color(rgb(t.accent))
+            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+            .text_color(rgb(t.segmented_thumb_fg()))
             .hover(|s| s.underline())
-            .child("github.com/qiubai-lab/Qterm")
-            .child(icon("externalLink", 11., t.accent))
+            .child("GitHub")
+            .child(icon("circleArrow", 11., t.segmented_thumb_fg()))
             .on_click(cx.listener(|_, _, _, cx| {
-                cx.open_url("https://github.com/qiubai-lab/Qterm");
+                cx.open_url(GITHUB_REPO_URL);
             }));
 
-        let project_card = div()
+        let path_for_reveal = root_path.clone();
+        let path_for_copy = root_display.clone();
+        let config_row = div()
+            .h(px(38.))
+            .px(px(space::LG + 2.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.dim))
+                            .child("配置目录"),
+                    )
+                    .child(
+                        div()
+                            .id("about-config-path")
+                            .hover_tip(root_display.clone(), t)
+                            .min_w_0()
+                            .flex_1()
+                            .font_family(mono())
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.text))
+                            .truncate()
+                            .child(root_display),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .id("about-copy-path")
+                            .role(Role::Button)
+                            .h(px(22.))
+                            .px(px(space::MD))
+                            .rounded_full()
+                            .bg(rgb(t.surface))
+                            .border_1()
+                            .border_color(rgb(t.subtle))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::XS))
+                            .typo(Type::MICRO)
+                            .text_color(rgb(t.muted))
+                            .hover(move |s| {
+                                s.bg(t.sidebar_hover_pill_bg())
+                                    .text_color(rgb(t.text_strong))
+                            })
+                            .child(icon("copy", 10., t.muted))
+                            .child("复制")
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    path_for_copy.clone(),
+                                ));
+                                if let Some(top) = v.dialogs.last_mut() {
+                                    top.error = Some("已复制配置目录路径".into());
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("about-open-path")
+                            .role(Role::Button)
+                            .aria_label("在文件管理器中打开")
+                            .h(px(22.))
+                            .px(px(space::MD))
+                            .rounded_full()
+                            .bg(rgb(t.surface))
+                            .border_1()
+                            .border_color(rgb(t.border))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::XS))
+                            .typo(Type::MICRO)
+                            .text_color(rgb(t.text_strong))
+                            .hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                            .hover_tip("在文件管理器中打开", t)
+                            .child(icon("upgradeCircle", 11., t.text_strong))
+                            .child("打开")
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.reveal_path(&path_for_reveal);
+                            })),
+                    ),
+            );
+
+        let project_config_card = div()
             .rounded(px(radius::LG))
             .bg(rgb(t.panel_bg()))
             .border_1()
@@ -385,41 +640,37 @@ impl Workbench {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .child(meta_row(
-                "作者",
+            .child(
                 div()
-                    .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-                    .text_color(rgb(t.text_strong))
-                    .child("秋白")
-                    .into_any_element(),
-                true,
-            ))
-            .child(meta_row("项目地址", repo_link.into_any_element(), true))
-            .child(meta_row(
-                "开源许可",
-                div()
-                    .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
-                    .text_color(rgb(t.text_strong))
-                    .child("GNU GPL v3.0")
-                    .into_any_element(),
-                false,
-            ));
+                    .flex()
+                    .border_b_1()
+                    .border_color(rgb(t.subtle))
+                    .child(meta_cell(
+                        "作者",
+                        div()
+                            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                            .text_color(rgb(t.text_strong))
+                            .child("秋白")
+                            .into_any_element(),
+                        true,
+                    ))
+                    .child(meta_cell(
+                        "开源许可",
+                        div()
+                            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                            .text_color(rgb(t.text_strong))
+                            .child("GNU GPL v3.0")
+                            .into_any_element(),
+                        true,
+                    ))
+                    .child(meta_cell("项目主页", repo_link.into_any_element(), false)),
+            )
+            .child(config_row);
 
-        let info_card = div()
-            .rounded(px(radius::LG))
-            .bg(rgb(t.panel_bg()))
-            .border_1()
-            .border_color(rgb(t.subtle))
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .child(config_row)
-            .child(update_row);
-
-        // 3. Shortcuts 2-Column Keycap Grid
-        let mut shortcuts_grid = div().flex().flex_col().gap(px(space::XS));
+        // 4. Shortcuts 2-Column Keycap Grid (no heading title)
+        let mut shortcuts_grid = div().flex().flex_col().gap(px(space::SM));
         for pair in shortcuts.chunks(2) {
-            let mut row = div().flex().items_center().gap(px(space::SM));
+            let mut row = div().flex().items_center().gap(px(space::XL));
             for &(label, keys) in pair {
                 row = row.child(shortcut_cell(label, keys, t));
             }
@@ -431,30 +682,21 @@ impl Workbench {
             .bg(rgb(t.panel_bg()))
             .border_1()
             .border_color(rgb(t.subtle))
-            .p(px(10.))
-            .flex()
-            .flex_col()
-            .gap(px(space::SM))
-            .child(
-                div()
-                    .px(px(space::XXS))
-                    .typo(Type::MICRO)
-                    .text_color(rgb(t.dim))
-                    .child("常用快捷键"),
-            )
+            .px(px(space::LG + 2.))
+            .py(px(space::MD + 2.))
             .child(shortcuts_grid);
 
         let body = div()
             .flex()
             .flex_col()
             .px(px(space::XL))
-            .py(px(14.))
+            .py(px(space::LG + 2.))
             .gap(px(space::MD))
-            .child(project_card)
-            .child(info_card)
+            .child(update_card)
+            .child(project_config_card)
             .child(shortcuts_card);
 
-        // 4. Clean 48px Footer
+        // 5. Quiet 48px Footer
         let status_note = d.error.as_deref();
         let footer = div()
             .h(px(size::DIALOG_FOOTER))
@@ -473,9 +715,10 @@ impl Workbench {
                     .h(px(size::FEEDBACK_LINE))
                     .flex()
                     .items_center()
+                    .font_family(mono())
                     .typo(Type::CAPTION)
                     .text_color(rgb(if status_note.is_some() {
-                        t.accent
+                        t.success_ink()
                     } else {
                         t.dim
                     }))
@@ -505,9 +748,9 @@ impl Workbench {
                     .child(
                         action_button(
                             "about-close",
-                            "check",
+                            "close",
                             "关闭",
-                            ButtonTone::Primary,
+                            ButtonTone::Default,
                             t,
                             d.selected == 2,
                         )
@@ -521,7 +764,7 @@ impl Workbench {
             .aria_label(d.title.clone())
             .flex()
             .flex_col()
-            .w(px(476.))
+            .w(px(520.))
             .max_w(relative(0.92))
             .overflow_hidden()
             .rounded(px(radius::XL))

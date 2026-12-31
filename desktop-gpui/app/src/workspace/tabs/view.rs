@@ -49,8 +49,9 @@ impl Workbench {
             .flat_map(|env| {
                 let (glyph, status) =
                     origin_status(env.remote.as_ref().map(|r| r.access), env.locked);
-                let origin = env.title();
-                let icon_color = self.server_icon_color(&origin);
+                let origin_key = env.title();
+                let icon_color = self.server_icon_color(&origin_key);
+                let origin = self.env_display_name(env);
                 let side = self.tab_ui.is_sidebar();
                 env.doc.workspaces.iter().map(move |w| {
                     let nodes = model::all(&w.layout);
@@ -196,7 +197,11 @@ impl Workbench {
                     if next != v.tab_ui.offset {
                         v.tab_ui.offset = next;
                         v.tab_ui.motion.snap_scroll(next);
-                        cx.notify();
+                        if side {
+                            v.reveal_sidebar_scrollbar(cx);
+                        } else {
+                            cx.notify();
+                        }
                     }
                 }
             }))
@@ -215,7 +220,11 @@ impl Workbench {
                 v.tab_ui.offset = next;
                 v.tab_ui.motion.snap_scroll(next);
                 cx.stop_propagation();
-                cx.notify();
+                if side && max > 0. {
+                    v.reveal_sidebar_scrollbar(cx);
+                } else {
+                    cx.notify();
+                }
             }));
         if moving || edge_scroll {
             strip = strip.child(
@@ -311,10 +320,10 @@ impl Workbench {
 
     pub(super) fn add_tab_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
-        let full = self.parked.is_empty() && self.env.doc.workspaces.len() >= 10;
+        let full = self.parked.is_empty() && self.env.doc.workspaces.len() >= model::MAX_WORKSPACES;
         let disabled = full || (self.parked.is_empty() && self.env.locked);
         let label = if full {
-            "已达到 10 个工作区上限，请先关闭一个工作区"
+            "已达到 20 个工作区上限，请先关闭一个工作区"
         } else if disabled {
             "解锁后可新建工作区"
         } else {
@@ -502,8 +511,8 @@ impl Workbench {
             && hovered
             && (side || card.extent >= CLOSE_MIN_WIDTH);
         let tooltip = format!("{} · {} · {}", tab.title, tab.origin, tab.status);
-        let inactive_text = Hsla::from(rgb(if side { t.text } else { t.muted }));
-        let strong_text = Hsla::from(rgb(t.text_strong));
+        let inactive_text = if side { t.text } else { t.muted };
+        let strong_text = t.text_strong;
         let title_label = div()
             .min_w_0()
             .truncate()
@@ -515,7 +524,11 @@ impl Workbench {
                     .to(current)
                     .with_epsilon(0.01),
                 move |el, phase| {
-                    el.text_color(phase.interpolate_clamped(inactive_text, strong_text))
+                    el.text_color(crate::theme::blend_rgb(
+                        inactive_text,
+                        strong_text,
+                        phase.interpolate_clamped(0., 1.),
+                    ))
                 },
             );
         // Share the free space on either side of the intrinsic text run.
@@ -568,8 +581,7 @@ impl Workbench {
                 !dragging
                     && (!card.expanded
                         || (!side && card.extent < 110.)
-                        || tab.title.chars().count() > 12
-                        || (side && tab.origin.len() > 16)),
+                        || tab.title.chars().count() > 12),
                 |d| d.hover_tip(tooltip, t),
             )
             .child(title)

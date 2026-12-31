@@ -221,3 +221,77 @@ impl Drop for Client {
         self.shutdown.cancel();
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseInfo {
+    pub tag_name: String,
+    pub html_url: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GithubReleaseResponse {
+    tag_name: String,
+    html_url: String,
+}
+
+/// Query GitHub Releases for the latest published tag of `repo` (e.g. `"qiubai-lab/Qterm"`).
+pub async fn latest_github_release(
+    repo: &str,
+    user_agent: &str,
+) -> std::result::Result<ReleaseInfo, String> {
+    let client = HttpClient::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent(user_agent)
+        .build()
+        .map_err(|_| "无法初始化网络客户端".to_owned())?;
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let response = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| "网络连接失败，请稍后重试".to_owned())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "更新服务返回异常状态 ({})",
+            response.status().as_u16()
+        ));
+    }
+    let body: GithubReleaseResponse = response
+        .json()
+        .await
+        .map_err(|_| "无法解析版本信息".to_owned())?;
+    Ok(ReleaseInfo {
+        tag_name: body.tag_name,
+        html_url: body.html_url,
+    })
+}
+
+/// Compare two semver-like version strings (`1.0.4` vs `v1.1.0`) and return true when `latest` is newer.
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    let parse = |raw: &str| -> Option<(u64, u64, u64)> {
+        let core = raw.trim().trim_start_matches(['v', 'V']);
+        let core = core.split(['-', '+']).next().unwrap_or(core);
+        let mut parts = core.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next().unwrap_or("0").parse().ok()?;
+        let patch = parts.next().unwrap_or("0").parse().ok()?;
+        Some((major, minor, patch))
+    };
+    matches!((parse(current), parse(latest)), (Some(cur), Some(lat)) if lat > cur)
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::is_newer_version;
+
+    #[test]
+    fn compares_semver_tags_with_optional_prefix() {
+        assert!(is_newer_version("1.0.4", "v1.0.5"));
+        assert!(is_newer_version("1.0.4", "v1.1.0"));
+        assert!(is_newer_version("1.0.4", "2.0.0"));
+        assert!(!is_newer_version("1.0.4", "v1.0.4"));
+        assert!(!is_newer_version("1.0.4", "v1.0.3"));
+        assert!(!is_newer_version("1.0.4", "invalid"));
+    }
+}

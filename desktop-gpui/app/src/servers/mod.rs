@@ -249,8 +249,18 @@ impl Workbench {
                 error: None,
             }),
         });
+        let closing_login: Vec<_> = self
+            .closing_dialogs
+            .drain(..)
+            .filter(|d| d.server_login_dialog.is_some())
+            .collect();
+        let scrim = (!closing_login.is_empty()).then(|| self.scrim.clone());
         self.switch(id, cx);
         self.access_change(id, access, cx);
+        if let Some(scrim) = scrim {
+            self.closing_dialogs.extend(closing_login);
+            self.scrim = scrim;
+        }
         cx.spawn(async move |view, cx| {
             while events.changed().await.is_ok() {
                 let state = *events.borrow_and_update();
@@ -283,7 +293,18 @@ impl Workbench {
         env.pause_tools();
         if active {
             self.marked.abandon();
+            let preserve_exit = next == Access::Ready && !self.closing_dialogs.is_empty();
+            let closing = if preserve_exit {
+                std::mem::take(&mut self.closing_dialogs)
+            } else {
+                Vec::new()
+            };
+            let scrim = preserve_exit.then(|| self.scrim.clone());
             self.clear_overlays(cx);
+            if let Some(scrim) = scrim {
+                self.closing_dialogs = closing;
+                self.scrim = scrim;
+            }
             self.lock_password.take();
             self.lock_error = None;
             self.notice = None;

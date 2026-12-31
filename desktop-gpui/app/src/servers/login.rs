@@ -270,7 +270,7 @@ impl Workbench {
                         Err(error) if !takeover => {
                             return submission.fail(v, error.to_string(), cx);
                         }
-                        Ok(Access::Ready | Access::Locked) => {} // Switching clears the overlays.
+                        Ok(Access::Ready | Access::Locked) => submission.close(v, cx),
                         _ => submission.close(v, cx),
                     }
                 }
