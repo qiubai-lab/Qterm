@@ -522,10 +522,10 @@ impl Workbench {
                 .right_0()
                 .h(px(size::CONNECTION_ROW))
                 .rounded(px(radius::MD))
-                .bg(t.sidebar_active_pill_bg())
+                .bg(t.segmented_thumb_bg())
                 .border_1()
-                .border_color(t.sidebar_active_pill_border())
-                .shadow(t.sidebar_active_row_shadow())
+                .border_color(t.segmented_thumb_border())
+                .shadow(t.segmented_thumb_shadow())
                 .child(
                     div()
                         .absolute()
