@@ -1,10 +1,12 @@
-//! Connection Manager shell: DialogFrame wide header, 210px sidebar,
-//! GPUI spring-animated 3-tab bar with dot indicators, and status-slot footer.
-use super::manager::{ConnectionEditor, EditorTab};
+//! Connection Manager shell (Scheme 2 — clean architectural layout):
+//! 48px header, 236px sidebar, live connection summary strip, C-scheme
+//! spring-animated 3-tab bar, global overlay scrollbar, and quiet footer.
+use super::manager::{ConnectionEditor, EditorTab, auth_short_label};
 use crate::{
-    design::space,
+    design::{Type, Typography, radius, size, space},
     dialogs::Dialog,
-    ui::{ButtonTone, action_button, icon, tool, transition},
+    theme::{mono, tabular_figures},
+    ui::{ButtonTone, ScrollMetrics, action_button, icon, overlay_scrollbar, tool, transition},
     workbench::Workbench,
 };
 use gpui::{prelude::*, *};
@@ -28,7 +30,7 @@ impl Workbench {
         let header_actions = div()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(space::SM))
             .child(
                 div()
                     .id("conn-vault-status")
@@ -40,23 +42,19 @@ impl Workbench {
                     })
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .h(px(26.))
-                    .px(px(9.))
+                    .gap(px(space::SM))
+                    .h(px(size::CONTROL_SM + 2.))
+                    .px(px(space::MD + 2.))
                     .rounded_full()
                     .cursor_pointer()
-                    .bg(rgb(if unlocked { t.accent_bg } else { t.panel_bg() }))
+                    .bg(rgb(t.surface))
                     .border_1()
-                    .border_color(rgb(if unlocked {
-                        t.group_heading_border()
-                    } else {
-                        t.border
-                    }))
-                    .text_size(px(10.))
-                    .text_color(rgb(if unlocked { t.accent } else { t.muted }))
-                    .hover(move |s| s.bg(rgb(t.hover)))
-                    .child(div().size(px(5.)).rounded_full().bg(rgb(if unlocked {
-                        t.accent
+                    .border_color(rgb(t.subtle))
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(if unlocked { t.success_ink() } else { t.muted }))
+                    .hover(move |s| s.bg(t.sidebar_hover_pill_bg()))
+                    .child(div().size(px(6.)).rounded_full().bg(rgb(if unlocked {
+                        t.success_ink()
                     } else {
                         t.dim
                     })))
@@ -74,24 +72,26 @@ impl Workbench {
                     .aria_label("导入")
                     .flex()
                     .items_center()
-                    .gap(px(5.))
-                    .h(px(26.))
-                    .px(px(9.))
-                    .rounded(px(6.))
-                    .bg(rgb(t.panel_bg()))
+                    .gap(px(space::XS + 1.))
+                    .h(px(size::CONTROL_SM + 2.))
+                    .px(px(space::MD + 2.))
+                    .rounded(px(radius::MD))
                     .border_1()
-                    .border_color(rgb(t.border))
-                    .text_size(px(10.))
-                    .text_color(rgb(if remote { t.text_disabled } else { t.text }))
+                    .border_color(rgb(t.subtle))
+                    .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+                    .text_color(rgb(if remote { t.text_disabled } else { t.muted }))
                     .when(!remote, |d| {
                         d.cursor_pointer()
-                            .hover(move |s| s.bg(rgb(t.hover)))
+                            .hover(move |s| {
+                                s.bg(t.sidebar_hover_pill_bg())
+                                    .text_color(rgb(t.text_strong))
+                            })
                             .on_click(cx.listener(|v, _, _, cx| v.choose_ssh_config(cx)))
                     })
                     .child(icon(
                         "upload",
                         12.,
-                        if remote { t.text_disabled } else { t.icon },
+                        if remote { t.text_disabled } else { t.muted },
                     ))
                     .child("导入"),
             )
@@ -105,44 +105,50 @@ impl Workbench {
             .flex_shrink_0()
             .items_center()
             .justify_between()
-            .gap_4()
-            .px(px(18.))
-            .py(px(13.))
+            .gap(px(space::LG))
+            .h(px(48.))
+            .px(px(space::XL))
+            .bg(t.dialog_header_bg(false))
             .border_b_1()
-            .border_color(rgb(t.border))
+            .border_color(rgb(t.subtle))
             .child(
                 div()
                     .flex()
-                    .flex_col()
+                    .items_center()
+                    .gap(px(space::MD))
                     .min_w_0()
-                    .gap(px(2.))
                     .child(
                         div()
+                            .size(px(size::CONTROL_SM))
+                            .rounded(px(radius::MD))
+                            .bg(rgb(t.surface))
+                            .border_1()
+                            .border_color(rgb(t.subtle))
                             .flex()
-                            .items_baseline()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(14.))
-                                    .line_height(px(19.))
-                                    .text_color(rgb(t.text_strong))
-                                    .child("连接管理"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .line_height(px(15.))
-                                    .text_color(rgb(t.muted))
-                                    .child(self.env.title()),
-                            ),
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(icon("computer", size::ICON_SM, t.muted)),
                     )
                     .child(
                         div()
-                            .text_size(px(10.))
-                            .line_height(px(14.))
-                            .text_color(rgb(t.dim))
-                            .child("管理 SSH 连接配置"),
+                            .typo(Type::TITLE_SM)
+                            .text_color(rgb(t.text_strong))
+                            .child("连接管理"),
+                    )
+                    .child(
+                        div()
+                            .h(px(18.))
+                            .px(px(space::SM))
+                            .rounded(px(radius::SM))
+                            .bg(rgb(t.canvas))
+                            .border_1()
+                            .border_color(rgb(t.subtle))
+                            .flex()
+                            .items_center()
+                            .typo(Type::MICRO)
+                            .text_color(rgb(t.muted))
+                            .child(self.env.title()),
                     ),
             )
             .child(header_actions);
@@ -156,12 +162,12 @@ impl Workbench {
             .aria_label("连接管理")
             .flex()
             .flex_col()
-            .w(px(790.))
+            .w(px(840.))
             .max_w(relative(0.94))
             .h(px(548.))
             .max_h(relative(0.88))
             .overflow_hidden()
-            .rounded(px(10.))
+            .rounded(px(radius::XL))
             .bg(t.floating_bg())
             .border_1()
             .border_color(t.floating_border())
@@ -196,8 +202,102 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme();
-        let dim = t.dim;
+        let dim = t.muted;
         let strong = t.segmented_thumb_fg();
+
+        // Live connection summary header
+        let name_preview = ed.fields[0].value().trim();
+        let title_display = if name_preview.is_empty() {
+            "新建连接".to_owned()
+        } else {
+            name_preview.to_owned()
+        };
+        let host_preview = ed.fields[1].value().trim();
+        let port_preview = ed.fields[2].value().trim();
+        let user_preview = ed.fields[3].value().trim();
+        let endpoint_preview = if host_preview.is_empty() {
+            "填写主机地址与登录信息".to_owned()
+        } else {
+            let user = if user_preview.is_empty() {
+                "user"
+            } else {
+                user_preview
+            };
+            let port = if port_preview.is_empty() {
+                "22"
+            } else {
+                port_preview
+            };
+            format!("{user}@{host_preview}:{port}")
+        };
+        let auth_label = auth_short_label(ed.mode);
+
+        let summary_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::XXS))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::SM))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .typo(Type::TITLE_SM)
+                                    .text_color(rgb(t.text_strong))
+                                    .truncate()
+                                    .child(title_display),
+                            )
+                            .child(
+                                div()
+                                    .h(px(18.))
+                                    .px(px(space::SM))
+                                    .rounded(px(radius::SM))
+                                    .bg(rgb(t.canvas))
+                                    .border_1()
+                                    .border_color(rgb(t.subtle))
+                                    .flex()
+                                    .items_center()
+                                    .flex_shrink_0()
+                                    .typo(Type::MICRO)
+                                    .text_color(rgb(t.muted))
+                                    .child(auth_label),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .font_family(mono())
+                            .font_features(tabular_figures())
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(t.dim))
+                            .truncate()
+                            .child(endpoint_preview),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(20.))
+                    .px(px(space::MD))
+                    .rounded_full()
+                    .bg(rgb(t.panel_bg()))
+                    .border_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .typo(Type::MICRO)
+                    .text_color(rgb(t.muted))
+                    .child(ed.group_name().to_owned()),
+            );
 
         let mut tab_track = div()
             .relative()
@@ -211,7 +311,7 @@ impl Workbench {
                     .top_0()
                     .bottom_0()
                     .w(relative(1.0 / 3.0))
-                    .rounded(px(crate::design::radius::MD))
+                    .rounded(px(radius::MD))
                     .bg(t.segmented_thumb_bg())
                     .border_1()
                     .border_color(t.segmented_thumb_border())
@@ -238,23 +338,15 @@ impl Workbench {
                     .aria_selected(active)
                     .flex_1()
                     .h_full()
-                    .rounded(px(6.))
+                    .rounded(px(radius::MD))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(7.))
+                    .gap(px(space::SM))
                     .child(
                         div()
-                            .size(px(4.))
-                            .rounded_full()
-                            .bg(rgb(if active { t.selection_marker } else { t.dim }))
-                            .when(!active, |d| d.opacity(0.42)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
                             .child(label)
                             .with_spring(
                                 ("conn-tab-tone", tab as usize),
@@ -275,13 +367,11 @@ impl Workbench {
                             div()
                                 .px(px(5.))
                                 .py(px(1.))
-                                .rounded_full()
+                                .rounded(px(radius::SM))
                                 .bg(rgb(t.warning_bg))
                                 .border_1()
-                                .border_color(rgb(t.warning))
-                                .text_size(px(9.))
-                                .line_height(px(10.))
-                                .font_weight(FontWeight::BOLD)
+                                .border_color(rgb(t.subtle))
+                                .typo(Type::MICRO)
                                 .text_color(rgb(t.warning))
                                 .child("实验"),
                         )
@@ -306,15 +396,26 @@ impl Workbench {
         let tabs = div()
             .flex()
             .flex_shrink_0()
-            .mx(px(17.))
-            .mt(px(11.))
-            .h(px(36.))
-            .p(px(3.))
-            .rounded(px(9.))
-            .bg(rgb(t.panel_bg()))
+            .h(px(32.))
+            .p(px(space::XXS))
+            .rounded(px(radius::LG))
+            .bg(rgb(t.canvas))
             .border_1()
-            .border_color(rgb(t.border))
+            .border_color(rgb(t.subtle))
             .child(tab_track);
+
+        let detail_top = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(space::LG))
+            .px(px(space::XXL))
+            .pt(px(space::XL))
+            .pb(px(space::LG))
+            .border_b_1()
+            .border_color(rgb(t.subtle))
+            .child(summary_row)
+            .child(tabs);
 
         let mut animated_body = ed.pages.pages(
             ed.tab,
@@ -346,81 +447,110 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&ed.detail_scroll)
-            .px(px(17.))
-            .pt(px(14.))
-            .pb(px(8.))
+            .on_scroll(cx.listener(|v, _, _, cx| v.reveal_conn_scroll(false, cx)))
+            .px(px(space::XXL))
+            .py(px(space::XL))
             .child(animated_body);
+
+        let scroll_wrap = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(scroll)
+            .child(overlay_scrollbar(
+                "conn-detail-scrollbar",
+                ScrollMetrics::Handle(ed.detail_scroll.clone()),
+                ed.detail_scroll_reveal,
+                t,
+            ));
 
         let status_text = d.error.as_ref().or(self.notice.as_ref()).cloned();
         let status_is_error = d.error.is_some();
 
-        let mut footer_buttons = div().flex().items_center().gap(px(8.));
-        if let Some(id) = ed.editing_id.clone() {
+        let delete_btn = ed.editing_id.clone().map(|id| {
             let name = ed.fields[0].value().to_owned();
-            footer_buttons = footer_buttons.child(
-                action_button("conn-delete", "trash", "删除", ButtonTone::Danger, t, false)
-                    .h(px(30.))
-                    .px(px(12.))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        let id = id.clone();
-                        v.show(
-                            Dialog::new("删除连接？")
-                                .subtitle(name.clone())
-                                .description("删除后将同时移除此连接及其关联的网络转发规则；共享凭证保持不变。此操作无法撤销。")
-                                .footer()
-                                .action("close", "取消", |_, _, _, _| {})
-                                .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
-                                    v.close_top_dialog(cx);
-                                    v.edit_directory(Edit::Remove(id), cx);
-                                }),
-                            cx,
-                        );
-                    })),
-            );
-        }
-        footer_buttons = footer_buttons.child(
-            action_button(
-                "conn-save",
-                "save",
-                if ed.saving {
-                    "保存中…"
-                } else {
-                    "保存配置"
-                },
-                ButtonTone::Primary,
-                t,
-                false,
-            )
-            .h(px(30.))
-            .px(px(14.))
-            .on_click(cx.listener(|v, _, _, cx| v.save_inline_profile(cx))),
-        );
+            action_button("conn-delete", "trash", "删除", ButtonTone::Danger, t, false)
+                .h(px(size::CONTROL_MD))
+                .px(px(space::LG))
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    let id = id.clone();
+                    v.show(
+                        Dialog::new("删除连接？")
+                            .subtitle(name.clone())
+                            .description("删除后将同时移除此连接及其关联的网络转发规则；共享凭证保持不变。此操作无法撤销。")
+                            .footer()
+                            .action("close", "取消", |_, _, _, _| {})
+                            .danger_filled_action("trash", "确认删除", move |v, _, _, cx| {
+                                v.close_top_dialog(cx);
+                                v.edit_directory(Edit::Remove(id), cx);
+                            }),
+                        cx,
+                    );
+                }))
+        });
+
+        let save_btn = div()
+            .id("conn-save")
+            .role(Role::Button)
+            .h(px(size::CONTROL_MD))
+            .px(px(space::LG + 2.))
+            .rounded(px(radius::MD))
+            .bg(t.segmented_thumb_bg())
+            .border_1()
+            .border_color(t.segmented_thumb_border())
+            .shadow(t.segmented_thumb_shadow())
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(space::SM))
+            .typo(Type::CAPTION.weight(FontWeight::MEDIUM))
+            .text_color(rgb(t.segmented_thumb_fg()))
+            .hover(move |s| s.opacity(0.9))
+            .child(icon("save", size::ICON_XS, t.segmented_thumb_fg()))
+            .child(if ed.saving {
+                "保存中…"
+            } else {
+                "保存配置"
+            })
+            .on_click(cx.listener(|v, _, _, cx| v.save_inline_profile(cx)));
 
         let footer = div()
             .flex()
             .flex_shrink_0()
             .items_center()
             .justify_between()
-            .gap_3()
-            .px(px(17.))
-            .pt(px(11.))
-            .pb(px(14.))
+            .gap(px(space::MD))
+            .h(px(size::DIALOG_FOOTER))
+            .px(px(space::XXL))
             .border_t_1()
             .border_color(rgb(t.subtle))
-            .bg(rgb(t.raised))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(22.))
                     .flex()
                     .items_center()
-                    .text_size(px(10.))
-                    .text_color(rgb(if status_is_error { t.danger } else { t.accent }))
-                    .truncate()
-                    .child(status_text.unwrap_or_default()),
+                    .gap(px(space::MD))
+                    .flex_1()
+                    .min_w_0()
+                    .children(delete_btn)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(size::FEEDBACK_LINE))
+                            .flex()
+                            .items_center()
+                            .typo(Type::CAPTION)
+                            .text_color(rgb(if status_is_error {
+                                t.danger
+                            } else {
+                                t.success_ink()
+                            }))
+                            .truncate()
+                            .child(status_text.unwrap_or_default()),
+                    ),
             )
-            .child(footer_buttons);
+            .child(save_btn);
 
         div()
             .flex_1()
@@ -428,9 +558,9 @@ impl Workbench {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(t.raised))
-            .child(tabs)
-            .child(scroll)
+            .bg(rgb(t.surface))
+            .child(detail_top)
+            .child(scroll_wrap)
             .child(footer)
     }
 }

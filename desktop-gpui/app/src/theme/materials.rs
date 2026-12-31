@@ -359,13 +359,6 @@ impl Theme {
         blend(self.accent_bg, self.surface, 62)
     }
 
-    pub fn group_heading_hover_bg(&self) -> u32 {
-        if self.high_contrast {
-            return self.hover;
-        }
-        blend(self.accent_bg, self.hover, 78)
-    }
-
     pub fn group_heading_border(&self) -> u32 {
         if self.high_contrast {
             return self.accent;

@@ -1,6 +1,8 @@
 //! Connection Manager Basic & Authentication tab panels.
 use super::manager::ConnectionEditor;
 use crate::{
+    design::{Type, Typography, radius, size, space},
+    theme::{mono, tabular_figures},
     ui::{ButtonTone, action_button, icon},
     workbench::Workbench,
 };
@@ -51,11 +53,10 @@ impl Workbench {
         let group_selector = div()
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(px(space::XS))
             .child(
                 div()
-                    .text_size(px(10.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .typo(Type::LABEL)
                     .text_color(rgb(t.muted))
                     .child("分组"),
             )
@@ -64,7 +65,7 @@ impl Workbench {
                     .id("conn-group-select")
                     .role(Role::Button)
                     .h(px(crate::design::CONTROL_HEIGHT))
-                    .px(px(9.))
+                    .px(px(space::MD + 2.))
                     .rounded(px(crate::design::CONTROL_RADIUS))
                     .cursor_pointer()
                     .flex()
@@ -72,32 +73,115 @@ impl Workbench {
                     .justify_between()
                     .bg(rgb(t.control_bg()))
                     .border_1()
-                    .border_color(rgb(t.border))
-                    .text_size(px(11.))
-                    .text_color(rgb(t.text))
-                    .hover(move |s| s.bg(rgb(t.hover)))
+                    .border_color(rgb(t.subtle))
+                    .typo(Type::BODY_SM)
+                    .text_color(rgb(t.text_strong))
+                    .hover(move |s| {
+                        s.bg(t.sidebar_hover_pill_bg())
+                            .border_color(t.sidebar_hover_pill_border())
+                    })
                     .child(ed.group_name().to_owned())
-                    .child(icon("chevronDown", 12., t.muted))
+                    .child(icon("chevronDown", 11., t.muted))
                     .on_click(cx.listener(|v, e: &ClickEvent, _, cx| {
                         v.last_pointer = point(e.position().x, e.position().y + px(6.));
                         v.pick_inline_group(cx)
                     })),
             );
 
+        let host_val = ed.fields[1].value().trim();
+        let user_val = ed.fields[3].value().trim();
+        let cmd_preview = if host_val.is_empty() {
+            "ssh user@host".to_owned()
+        } else if user_val.is_empty() {
+            format!("ssh {host_val}")
+        } else {
+            format!("ssh {user_val}@{host_val}")
+        };
+
+        let preview_box = div()
+            .flex()
+            .flex_col()
+            .gap(px(space::XS))
+            .child(
+                div()
+                    .typo(Type::LABEL)
+                    .text_color(rgb(t.dim))
+                    .child("命令预览"),
+            )
+            .child(
+                div()
+                    .h(px(size::CONTROL_MD + 2.))
+                    .px(px(space::MD + 2.))
+                    .rounded(px(radius::MD))
+                    .bg(rgb(t.canvas))
+                    .border_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .items_center()
+                    .font_family(mono())
+                    .font_features(tabular_figures())
+                    .typo(Type::CAPTION)
+                    .text_color(rgb(t.muted))
+                    .truncate()
+                    .child(cmd_preview),
+            );
+
+        // Scheme 2: Clean borderless sections separated by subtle hairlines
         div()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .child(name_field)
-            .child(group_selector)
+            .gap(px(space::XL))
+            .child(
+                div()
+                    .pb(px(space::XL))
+                    .border_b_1()
+                    .border_color(rgb(t.subtle))
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::MD))
+                    .child(
+                        div()
+                            .typo(Type::MICRO)
+                            .text_color(rgb(t.dim))
+                            .child("基本标识"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(space::LG))
+                            .child(div().flex_1().min_w_0().child(name_field))
+                            .child(div().w(px(164.)).flex_shrink_0().child(group_selector)),
+                    ),
+            )
             .child(
                 div()
                     .flex()
-                    .gap(px(10.))
-                    .child(div().flex_1().min_w_0().child(host_field))
-                    .child(div().w(px(95.)).flex_shrink_0().child(port_field)),
+                    .flex_col()
+                    .gap(px(space::MD))
+                    .child(
+                        div()
+                            .typo(Type::MICRO)
+                            .text_color(rgb(t.dim))
+                            .child("SSH 端点"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(space::LG))
+                            .child(div().flex_1().min_w_0().child(host_field))
+                            .child(div().w(px(96.)).flex_shrink_0().child(port_field)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(space::LG))
+                            .child(div().flex_1().min_w_0().child(user_field))
+                            .child(div().w(px(210.)).flex_shrink_0().child(preview_box)),
+                    ),
             )
-            .child(user_field)
     }
 
     pub(super) fn connection_auth_tab(&self, ed: &ConnectionEditor, cx: &mut Context<Self>) -> Div {

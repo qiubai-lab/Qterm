@@ -86,6 +86,11 @@ pub struct ConnectionEditor {
     pub collapsed: HashSet<String>,
     pub sidebar_scroll: gpui::ScrollHandle,
     pub detail_scroll: gpui::ScrollHandle,
+    pub(super) hovered_id: Option<String>,
+    pub(super) hover_anchor_id: Option<String>,
+    pub(super) hover_entry_epoch: u64,
+    pub(super) sidebar_scroll_reveal: crate::ui::ScrollReveal,
+    pub(super) detail_scroll_reveal: crate::ui::ScrollReveal,
 }
 
 impl ConnectionEditor {
@@ -117,12 +122,34 @@ impl ConnectionEditor {
             collapsed,
             sidebar_scroll: Default::default(),
             detail_scroll: Default::default(),
+            hovered_id: None,
+            hover_anchor_id: None,
+            hover_entry_epoch: 0,
+            sidebar_scroll_reveal: Default::default(),
+            detail_scroll_reveal: Default::default(),
         };
         if let Some(profile) = initial {
             editor.load_profile(profile);
             editor.profile_entry = None;
         }
         editor
+    }
+
+    pub fn set_hovered(&mut self, id: &str, entering: bool) -> bool {
+        if entering {
+            let changed = self.hovered_id.as_deref() != Some(id);
+            if self.hovered_id.is_none() {
+                self.hover_entry_epoch = self.hover_entry_epoch.wrapping_add(1);
+            }
+            self.hovered_id = Some(id.to_owned());
+            self.hover_anchor_id = Some(id.to_owned());
+            changed
+        } else if self.hovered_id.as_deref() == Some(id) {
+            self.hovered_id = None;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn open_new(directory: Rc<Directory>) -> Self {
