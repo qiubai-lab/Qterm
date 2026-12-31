@@ -136,7 +136,7 @@ struct Placement {
 impl Placement {
     fn bounds(&self, displays: &[Bounds<Pixels>]) -> Option<WindowBounds> {
         if self.schema_version != 1
-            || !(520.0..=16384.).contains(&self.width)
+            || !(crate::design::size::MAIN_MIN_WIDTH..=16384.).contains(&self.width)
             || !(410.0..=16384.).contains(&self.height)
             || !self.x.is_finite()
             || !self.y.is_finite()

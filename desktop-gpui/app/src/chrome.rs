@@ -85,7 +85,11 @@ impl Workbench {
             server_width
         };
         let available = width - brand - controls - environment_controls - 28. - 10.;
-        let tabs = self.workspace_tabs(available, cx);
+        let tabs = if self.tab_ui.is_sidebar() {
+            self.sidebar_title(available, window, cx)
+        } else {
+            self.workspace_tabs(available, cx)
+        };
         let server = self.env.title();
         let status = if self.env.locked {
             self.server_status()
@@ -212,14 +216,26 @@ impl Workbench {
                     }),
             );
         }
+        let divider_left = self.tab_ui.sidebar_inset();
         div()
+            .relative()
             .flex()
             .items_center()
             .h(px(size::TITLEBAR))
             .flex_shrink_0()
-            .bg(rgb(t.chrome))
-            .border_b(px(size::TITLEBAR_DIVIDER))
-            .border_color(rgb(t.subtle))
+            .bg(t.chrome_bg())
+            .shadow(t.chrome_top_shadow())
+            .when(t.high_contrast, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left(px(divider_left))
+                        .right(px(size::RAIL_WIDTH))
+                        .h(px(size::TITLEBAR_DIVIDER))
+                        .bg(rgb(t.subtle)),
+                )
+            })
             .child(
                 titlebar_drag_region()
                     .w(px(brand))
@@ -278,9 +294,10 @@ impl Workbench {
             .w(px(size::RAIL_WIDTH))
             .gap(px(space::XS))
             .py(px(space::MD))
-            .bg(rgb(t.chrome))
-            .border_l_1()
-            .border_color(rgb(t.subtle));
+            .bg(t.sidebar_bg())
+            .when(t.high_contrast, |d| {
+                d.border_l_1().border_color(rgb(t.subtle))
+            });
         // Keep rail buttons at a steady compact height across normal window
         // sizes; only compress when the viewport gets very short.
         let item_height = ((height - 84.) / 9.).clamp(size::RAIL_ITEM_MIN, size::RAIL_ITEM_MAX);
@@ -501,7 +518,7 @@ impl Workbench {
                     } else if is_locked {
                         "输入主密码以同时解锁终端和凭证库；终端和文件会话继续在后台运行。"
                     } else {
-                        "顶部工作区与窗口控制仍可使用；请重新验证并恢复服务器工作区。"
+                        "工作区导航与窗口控制仍可使用，请重新验证并恢复服务器工作区。"
                     }),
             );
 

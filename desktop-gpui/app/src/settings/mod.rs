@@ -16,7 +16,7 @@ use crate::{
     settings::editor::{SettingsEditor, SettingsTab},
     theme::FontPreset,
     workbench::Workbench,
-    workspace::stage::SwitchEffect,
+    workspace::{stage::SwitchEffect, tabs::WorkspaceTabLayout},
 };
 use gpui::Context;
 use qterm_client::Error;
@@ -33,13 +33,47 @@ use qterm_core::{
 };
 use qterm_runtime::Desktop;
 use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, Read},
+    path::Path,
+};
+
+// Keep the original {"effect":"…"} format readable in both directions.
+// Layout and animation are a single atomic, device-local preference.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct WorkspacePreferences {
+    pub effect: SwitchEffect,
+    pub layout: WorkspaceTabLayout,
+}
+
+const WORKSPACE_FILE: &str = "workspace-switch-gpui.json";
+
+impl WorkspacePreferences {
+    pub(crate) fn load(root: &Path) -> Self {
+        fs::File::open(root.join("device").join(WORKSPACE_FILE))
+            .ok()
+            .and_then(|file| serde_json::from_reader(file.take(4096)).ok())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save(self, root: &Path) -> io::Result<()> {
+        let dir = root.join("device");
+        fs::create_dir_all(&dir)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        serde_json::to_writer(&mut temp, &self)?;
+        temp.persist(dir.join(WORKSPACE_FILE))?;
+        Ok(())
+    }
+}
 
 /// Owned by the workbench, independently of which environment is active.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppPreferences {
     pub appearance: AppearanceSettings,
     pub font_preset: FontPreset,
-    pub switch_effect: SwitchEffect,
+    pub workspace: WorkspacePreferences,
     pub updates: UpdateSettings,
 }
 
@@ -54,7 +88,7 @@ impl AppPreferences {
         Self {
             appearance: appearance.ok().flatten().unwrap_or_default(),
             font_preset: font_preset.unwrap_or_default(),
-            switch_effect: SwitchEffect::load(&host.root),
+            workspace: WorkspacePreferences::load(&host.root),
             updates: updates.ok().flatten().unwrap_or_default(),
         }
     }
@@ -130,7 +164,7 @@ impl EnvironmentPreferences {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Setting {
-    Appearance(AppTheme, SwitchEffect),
+    Appearance(AppTheme, WorkspacePreferences),
     Typography(AppearanceSettings, FontPreset),
     Security(SecuritySettings),
     Terminal(TerminalSettings),
@@ -162,7 +196,7 @@ impl Setting {
     fn save_local(self, host: &Desktop, app: &mut AppPreferences) -> Result<(), &'static str> {
         const FAILED: &str = "设置保存失败，请检查本机配置目录";
         match self {
-            Self::Appearance(theme, effect) => {
+            Self::Appearance(theme, workspace) => {
                 if theme != app.appearance.theme {
                     host.appearance
                         .save(AppearanceSettingsPatch {
@@ -172,11 +206,11 @@ impl Setting {
                         .map_err(|_| FAILED)?;
                     app.appearance.theme = theme;
                 }
-                if effect != app.switch_effect {
-                    effect
+                if workspace != app.workspace {
+                    workspace
                         .save(&host.root)
-                        .map_err(|_| "无法保存切换动画，请检查本机配置目录")?;
-                    app.switch_effect = effect;
+                        .map_err(|_| "无法保存工作区外观，请检查本机配置目录")?;
+                    app.workspace = workspace;
                 }
             }
             Self::Typography(mut sizes, preset) => {
@@ -487,7 +521,7 @@ impl Workbench {
         let Some(ed) = dialog.settings_editor.as_mut() else {
             return;
         };
-        let setting = Setting::Appearance(ed.theme, ed.switch_effect);
+        let setting = Setting::Appearance(ed.theme, ed.workspace);
         ed.clear_feedback();
         self.save_settings(setting, cx);
     }

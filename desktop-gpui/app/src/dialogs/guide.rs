@@ -28,7 +28,7 @@ const STEPS: &[Step] = &[
         target: "workspaces",
         icon: "workspace",
         title: "组织你的工作区",
-        body: "点击顶部标签切换工作区，用加号新建一个。每个工作区都可以排列自己的终端和工具面板。",
+        body: "点击标签或侧栏中的名称切换工作区，用加号新建一个。每个工作区都可以排列自己的终端和工具面板。",
     },
     Step {
         target: "connection",

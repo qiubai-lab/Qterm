@@ -380,7 +380,9 @@ impl Workbench {
                     SettingsTab::General => {
                         return self.settings_general_stage(ed, viewport, a11y, cx);
                     }
-                    SettingsTab::Appearance => self.settings_appearance_stage(ed, cx),
+                    SettingsTab::Appearance => {
+                        self.settings_appearance_stage(ed, viewport.height, cx)
+                    }
                     SettingsTab::Typography => self.settings_typography_stage(ed, a11y, cx),
                     SettingsTab::Security => self.settings_security_stage(ed, a11y, cx),
                     SettingsTab::Advanced => self.settings_advanced_stage(cx),

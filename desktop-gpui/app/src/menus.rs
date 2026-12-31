@@ -33,10 +33,15 @@ impl Workbench {
                 })
                 .divider()
                 .danger();
+            let (before, after) = if self.tab_ui.is_sidebar() {
+                ("关闭上方工作区", "关闭下方工作区")
+            } else {
+                ("关闭左侧工作区", "关闭右侧工作区")
+            };
             for (side, label) in [
                 (model::CloseSide::Others, "关闭其他工作区"),
-                (model::CloseSide::Left, "关闭左侧工作区"),
-                (model::CloseSide::Right, "关闭右侧工作区"),
+                (model::CloseSide::Left, before),
+                (model::CloseSide::Right, after),
             ] {
                 let tabs = model::close_targets(&self.env.doc, &id, side);
                 if tabs.is_empty() {

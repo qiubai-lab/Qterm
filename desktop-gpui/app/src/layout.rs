@@ -76,7 +76,7 @@ impl Workbench {
                 cx.notify();
             }
         } else if self.tab_ui.pressed() {
-            self.track_tab(position.x, release, cx);
+            self.track_tab(position, release, cx);
         } else {
             self.extend_field_selection(position.x, release, cx);
         }
@@ -288,6 +288,13 @@ impl Render for Workbench {
         self.sync_terminal_palette(t.terminal_palette());
         let content = self.content_bounds(window);
         let inset = content.left();
+        // Keep tab order and the stage animation index current even with the drawer shut.
+        let sidebar = if self.owner.is_none() {
+            self.workspace_sidebar(window.viewport_size(), cx)
+        } else {
+            None
+        };
+        let sidebar_inset = self.tab_ui.sidebar_visual_inset();
         let mut root = div()
             .id("workbench")
             .role(Role::Application)
@@ -376,10 +383,18 @@ impl Render for Workbench {
                 let layout = self.layout(&node, self.stage_motion.cascade(), window, cx);
                 let layout = self.focus_ring.wrap(layout, self.env.active(), t, cx);
                 let layout = self.stage_motion.wrap(layout);
+                let left_radius =
+                    px((sidebar_inset / size::WORKSPACE_SIDEBAR).clamp(0., 1.) * radius::MD);
                 div()
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
+                    .bg(rgb(t.canvas))
+                    .rounded_tl(left_radius)
+                    .rounded_bl(left_radius)
+                    .rounded_tr(px(radius::MD))
+                    .rounded_br(px(radius::MD))
+                    .shadow(t.stage_well_shadow())
                     .p(px(size::STAGE_GUTTER))
                     .child(layout)
                     .into_any_element()
@@ -389,8 +404,12 @@ impl Render for Workbench {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .relative()
+                    .bg(t.sidebar_bg())
+                    .pl(px(sidebar_inset))
                     .child(stage)
-                    .child(self.rail(window.viewport_size().height.into(), cx)),
+                    .child(self.rail(window.viewport_size().height.into(), cx))
+                    .children(sidebar),
             );
         }
         if !self.env.locked
@@ -453,7 +472,7 @@ impl Render for Workbench {
                     div()
                         .absolute()
                         .bottom(px(space::LG - frame.offset))
-                        .left(px(space::LG))
+                        .left(px(sidebar_inset + space::LG))
                         .right(px(if self.owner.is_some() {
                             space::LG
                         } else {

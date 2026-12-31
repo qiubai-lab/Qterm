@@ -1,42 +1,21 @@
 use gpui::{
     AnyElement, Div, IntoElement, ParentElement, SpringAnimation, Styled, canvas, div, px, relative,
 };
-use std::{
-    fs,
-    io::{self, Read},
-    path::Path,
-};
 
 /// A device preference shared by local and remote workspaces.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "effect", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum SwitchEffect {
-    #[default]
-    Slide,
     Float,
+    #[default]
+    #[serde(other)]
+    Slide,
 }
 
-const FILE: &str = "workspace-switch-gpui.json";
 const INCOMING_TRAVEL: f32 = 34.;
 const OUTGOING_PARALLAX: f32 = 22.;
 
 impl SwitchEffect {
-    pub(crate) fn load(root: &Path) -> Self {
-        fs::File::open(root.join("device").join(FILE))
-            .ok()
-            .and_then(|file| serde_json::from_reader(file.take(4096)).ok())
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn save(self, root: &Path) -> io::Result<()> {
-        let dir = root.join("device");
-        fs::create_dir_all(&dir)?;
-        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
-        serde_json::to_writer(&mut temp, &self)?;
-        temp.persist(dir.join(FILE))?;
-        Ok(())
-    }
-
     pub(crate) fn slide(
         progress: f32,
         direction: f32,
@@ -281,25 +260,5 @@ mod tests {
         }
         assert_eq!(last.incoming().scale, 1.);
         assert_eq!(last.incoming().opacity, 1.);
-    }
-
-    #[test]
-    fn device_preference_round_trips_and_falls_back_to_slide() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        assert_eq!(SwitchEffect::load(root), SwitchEffect::Slide);
-        for effect in [SwitchEffect::Float, SwitchEffect::Slide] {
-            effect.save(root).unwrap();
-            assert_eq!(SwitchEffect::load(root), effect);
-        }
-        let path = root.join("device").join(FILE);
-        fs::write(&path, br#"{"effect":"future"}"#).unwrap();
-        assert_eq!(SwitchEffect::load(root), SwitchEffect::Slide);
-        assert_eq!(fs::read(path).unwrap(), br#"{"effect":"future"}"#);
-        assert!(
-            SwitchEffect::Float
-                .save(&root.join("device").join(FILE))
-                .is_err()
-        );
     }
 }

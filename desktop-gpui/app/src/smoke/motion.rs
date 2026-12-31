@@ -19,8 +19,9 @@ pub(super) async fn workspace_switch(
     handle: AnyWindowHandle,
     view: &WeakEntity<Workbench>,
     cx: &mut AsyncApp,
+    sidebar: bool,
 ) -> Result<()> {
-    use crate::workspace::{model::Action, stage::SwitchEffect};
+    use crate::workspace::{model::Action, stage::SwitchEffect, tabs::WorkspaceTabLayout};
     use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, size};
     use qterm_core::domain::workspace::SplitDirection;
 
@@ -66,8 +67,20 @@ pub(super) async fn workspace_switch(
             );
         })
     };
-    // Hit the bottom of the right-hand card, in the space above the footer
-    // that would be empty if the samples didn't stretch with the detail page.
+    let layout = if sidebar {
+        click(
+            point(
+                bounds.left() + bounds.size.width * 0.75,
+                bounds.bottom() - px(126.),
+            ),
+            cx,
+        )?;
+        wait(cx, 100).await;
+        WorkspaceTabLayout::Sidebar
+    } else {
+        WorkspaceTabLayout::Top
+    };
+    // The compact effect selection is independent of the layout draft.
     click(
         point(
             bounds.left() + bounds.size.width * 0.75,
@@ -78,11 +91,14 @@ pub(super) async fn workspace_switch(
     wait(cx, 600).await;
     ensure!(
         view.update(cx, |v, _| {
-            v.app_settings.switch_effect == SwitchEffect::Slide
+            v.app_settings.workspace.effect == SwitchEffect::Slide
+                && v.app_settings.workspace.layout == WorkspaceTabLayout::Top
                 && v.dialogs
                     .last()
                     .and_then(|d| d.settings_editor.as_ref())
-                    .is_some_and(|ed| ed.switch_effect == SwitchEffect::Float)
+                    .is_some_and(|ed| {
+                        ed.workspace.effect == SwitchEffect::Float && ed.workspace.layout == layout
+                    })
         })?,
         "preview did not preserve the saved animation"
     );
@@ -93,8 +109,10 @@ pub(super) async fn workspace_switch(
     wait(cx, 260).await;
     ensure!(
         view.update(cx, |v, _| {
-            v.app_settings.switch_effect == SwitchEffect::Float
-                && SwitchEffect::load(&v.host.root) == SwitchEffect::Float
+            v.app_settings.workspace.effect == SwitchEffect::Float
+                && v.app_settings.workspace.layout == layout
+                && crate::settings::WorkspacePreferences::load(&v.host.root)
+                    == v.app_settings.workspace
         })?,
         "animation was not persisted"
     );
@@ -106,6 +124,58 @@ pub(super) async fn workspace_switch(
         view.update(cx, |v, _| v.env.pane()?.grid)?
             .context("missing live grid")
     };
+    if sidebar {
+        super::drag::sidebar(handle, view, cx).await?;
+        // Switch back at minimum size. Layout changes must preserve the PTY,
+        // selected workspace and animation, even when the sidebar is folded.
+        let (id, generation, scroll) = view
+            .update(cx, |v, cx| {
+                v.settings_at(1, cx);
+                let ed = v.dialogs.last()?.settings_editor.as_ref()?;
+                Some((
+                    v.env.doc.active_workspace_id.clone(),
+                    v.terminal()?.generation,
+                    ed.detail_scroll.clone(),
+                ))
+            })?
+            .context("missing sidebar appearance settings")?;
+        wait(cx, 320).await;
+        let bounds = scroll.bounds();
+        ensure!(bounds.size.height > px(0.) && scroll.max_offset().y == px(0.));
+        click(
+            point(
+                bounds.left() + bounds.size.width * 0.25,
+                bounds.bottom() - px(112.),
+            ),
+            cx,
+        )?;
+        wait(cx, 120).await;
+        ensure!(
+            view.update(cx, |v, _| {
+                v.tab_ui.is_sidebar()
+                    && v.dialogs
+                        .last()
+                        .and_then(|d| d.settings_editor.as_ref())
+                        .is_some_and(|ed| ed.workspace.layout == WorkspaceTabLayout::Top)
+            })?,
+            "top layout preview not reachable at minimum size"
+        );
+        click(
+            point(bounds.right() - px(54.), bounds.bottom() + px(20.)),
+            cx,
+        )?;
+        wait(cx, 300).await;
+        ensure!(
+            view.update(cx, |v, _| !v.tab_ui.is_sidebar()
+                && v.env.doc.active_workspace_id == id
+                && v.terminal().is_some_and(|s| s.generation == generation)
+                && v.app_settings.workspace.effect == SwitchEffect::Float
+                && crate::settings::WorkspacePreferences::load(&v.host.root)
+                    == v.app_settings.workspace)?,
+            "restoring top tabs disturbed the active workspace or preferences"
+        );
+        return Ok(());
+    }
     let single = grid(cx)?;
     view.update(cx, |v, cx| {
         v.change(Action::Add, cx);
@@ -142,7 +212,7 @@ pub(super) async fn workspace_switch(
         .update(cx, |v, cx| {
             v.settings_at(1, cx);
             let ed = v.dialogs.last()?.settings_editor.as_ref()?;
-            Some((ed.switch_effect, ed.detail_scroll.clone()))
+            Some((ed.workspace.effect, ed.detail_scroll.clone()))
         })?
         .context("appearance did not reopen")?;
     wait(cx, 260).await;

@@ -1,4 +1,5 @@
 mod deck;
+mod sidebar;
 mod view;
 
 use crate::{
@@ -13,6 +14,15 @@ use gpui::{prelude::*, *};
 use qterm_client::Access;
 use std::time::Instant;
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceTabLayout {
+    Sidebar,
+    #[default]
+    #[serde(other)]
+    Top,
+}
 
 pub struct OriginOption {
     pub env_id: Uuid,
@@ -54,25 +64,45 @@ pub struct TabUi {
     reveal_hover: bool,
     rename: Option<Rename>,
     offset: f32,
-    width: f32,
+    extent: f32,
+    layout: WorkspaceTabLayout,
+    sidebar: sidebar::Sidebar,
     motion: deck::Motion,
 }
 
+impl WorkspaceTabLayout {
+    fn coordinate(self, position: Point<Pixels>) -> f32 {
+        match self {
+            Self::Top => position.x.into(),
+            Self::Sidebar => position.y.into(),
+        }
+    }
+}
+
 impl TabUi {
+    fn deck(&self, active: usize, preview: Option<usize>) -> deck::Deck {
+        match self.layout {
+            WorkspaceTabLayout::Top => {
+                deck::Deck::new(self.extent, self.keys.len(), active, preview)
+            }
+            WorkspaceTabLayout::Sidebar => deck::Deck::sidebar(self.extent, &self.keys),
+        }
+    }
+
     pub fn pressed(&self) -> bool {
         self.drag.is_some()
     }
 
     pub fn cancel_drag(&mut self) {
         if let Some(drag) = self.drag.take()
-            && drag.x.is_some()
+            && drag.position.is_some()
         {
-            let deck = deck::Deck::new(self.width, self.keys.len(), drag.from, None);
+            let deck = self.deck(drag.from, None);
             self.offset = deck.reveal(drag.from, self.offset);
         }
     }
 
-    fn press(&mut self, key: &TabKey, pointer: f32, left: f32) {
+    fn press(&mut self, key: &TabKey, pointer: Point<Pixels>, start: f32) {
         let Some(from) = self.keys.iter().position(|k| k == key) else {
             return;
         };
@@ -83,8 +113,13 @@ impl TabUi {
             .filter(|(_, k)| k.env == key.env);
         let first = group.next().unwrap().0;
         let last = group.next_back().map_or(first, |(i, _)| i);
-        if first != last {
-            self.drag = Some(deck::Drag::new(from, first..=last, pointer, left));
+        if first != last || self.sidebar.drawer {
+            self.drag = Some(deck::Drag::new(
+                from,
+                first..=last,
+                self.layout.coordinate(pointer),
+                start,
+            ));
         }
     }
 
@@ -131,27 +166,32 @@ fn clean_name(draft: &str) -> String {
 }
 
 impl Workbench {
-    pub(crate) fn track_tab(&mut self, x: Pixels, release: bool, cx: &mut Context<Self>) {
+    pub(crate) fn track_tab(
+        &mut self,
+        position: Point<Pixels>,
+        release: bool,
+        cx: &mut Context<Self>,
+    ) {
         let ui = &mut self.tab_ui;
         let Some(drag) = ui.drag.as_mut() else { return };
-        drag.track(x.into());
-        if drag.x.is_none() {
+        drag.track(ui.layout.coordinate(position));
+        if drag.position.is_none() {
             if release {
                 ui.cancel_drag();
+                self.defer_drawer_dismiss(cx);
             }
             return;
         }
-        ui.hover = None;
         ui.reveal_hover = false;
         cx.notify();
         if !release {
             return;
         }
+        let drag = ui.drag.take().unwrap();
         let from = drag.from;
-        let mut deck = deck::Deck::new(ui.width, ui.keys.len(), from, None);
-        let to = deck.preview(drag, ui.motion.scroll_offset().clamp(0., deck.max_offset));
-        ui.drag = None;
-        ui.offset = deck::Deck::new(ui.width, ui.keys.len(), to, None).reveal(to, ui.offset);
+        let mut deck = ui.deck(from, None);
+        let to = deck.preview(&drag, ui.motion.scroll_offset().clamp(0., deck.max_offset));
+        ui.offset = ui.deck(to, None).reveal(to, ui.offset);
         let source = &ui.keys[from];
         if from == to
             || self.env.locked
@@ -654,34 +694,6 @@ impl Workbench {
             })
             .child(panel)
             .into_any_element()
-    }
-
-    pub fn workspace_picker(&mut self, cx: &mut Context<Self>) {
-        let mut dialog = Dialog::new("切换工作区");
-        for env in self.origins() {
-            for w in &env.doc.workspaces {
-                let key = TabKey {
-                    env: env.id,
-                    id: w.id.clone(),
-                };
-                let icon = if env.id == self.env.id && w.id == env.doc.active_workspace_id {
-                    "check"
-                } else if env.locked {
-                    "lock"
-                } else if env.remote.is_some() {
-                    "server"
-                } else {
-                    "workspace"
-                };
-                let label = if self.parked.is_empty() {
-                    w.name.clone()
-                } else {
-                    format!("{} · {}", w.name, env.title())
-                };
-                dialog = dialog.action(icon, label, move |v, _, _, cx| v.activate_tab(&key, cx));
-            }
-        }
-        self.show(dialog, cx)
     }
 
     pub fn rename_tab(&mut self, id: String, select_all: bool, cx: &mut Context<Self>) {

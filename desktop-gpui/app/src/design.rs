@@ -78,6 +78,15 @@ pub mod size {
     pub const FLOAT_PREVIEW_HEIGHT: f32 = 60.;
     /// Both labeled buttons, their gap and a small inset on either side.
     pub const FLOAT_ACTIONS_WIDTH: f32 = 224.;
+    pub const MAIN_MIN_WIDTH: f32 = 520.;
+    pub const WORKSPACE_SIDEBAR: f32 = 220.;
+    pub const WORKSPACE_LIST_TOP: f32 = super::space::XS;
+    pub const WORKSPACE_GROUP: f32 = 24.;
+    pub const WORKSPACE_GROUP_GAP: f32 = super::space::LG;
+    pub const WORKSPACE_ROW: f32 = 44.;
+    pub const WORKSPACE_ROW_GAP: f32 = super::space::XS;
+    pub const LAYOUT_SAMPLE: f32 = 84.;
+    pub const EFFECT_SAMPLE: f32 = 52.;
     pub const RAIL_WIDTH: f32 = 58.;
     pub const RAIL_ITEM_WIDTH: f32 = 48.;
     pub const RAIL_ITEM_MIN: f32 = 38.;

@@ -204,6 +204,11 @@ pub(super) async fn file_filter(
     for _ in 0..30 {
         frame(cx).await;
         list = view.update(cx, |v, _| {
+            // A list can already be laid out behind the closing settings page.
+            // Wait for the live workspace to own the hitboxes before clicking.
+            if !v.closing_dialogs.is_empty() || v.stage_motion.is_animating() {
+                return None;
+            }
             let files = &v.env.tools.get(v.env.active())?.files;
             let scroll = files.scroll.0.borrow().base_handle.clone();
             (scroll.bounds().size.height > px(0.)).then_some(scroll)

@@ -41,6 +41,11 @@ impl Workbench {
             }
             return;
         }
+        if e.keystroke.key == "escape" && !self.tab_ui.editing() && self.tab_ui.dismiss_drawer() {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.env.locked {
             if self.lock_screen_accepts_password() {
                 let key = e.keystroke.key.as_str();

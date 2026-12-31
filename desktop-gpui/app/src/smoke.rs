@@ -74,25 +74,26 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         return;
     }
     // macOS stops requesting frames for a fully occluded window. Keep the
-    // disposable test window's layout and hit testing current without presenting it.
+    // test window and its detached terminals laid out without presenting them.
     #[cfg(target_os = "macos")]
     let _hidden_frames = cx.spawn(async move |cx| {
         loop {
             cx.background_executor()
                 .timer(Duration::from_millis(40))
                 .await;
-            if handle
-                .update(cx, |_, window, cx| {
+            let windows = cx.update(|cx| cx.windows());
+            if !windows.contains(&handle) {
+                break;
+            }
+            for test_window in windows {
+                let _ = test_window.update(cx, |_, window, cx| {
                     if !window.is_visible() {
                         // A manual draw skips the frame callbacks that normally
                         // invalidate cached panels during a transition.
                         window.refresh();
                         window.draw(cx).clear(cx);
                     }
-                })
-                .is_err()
-            {
-                break;
+                });
             }
         }
     });
@@ -111,7 +112,9 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "auth-progress" => Some(auth_progress::exercise(handle, &this, cx).await),
         "links" => Some(links::exercise(handle, &this, cx).await),
         "motion" => Some(motion::exercise(handle, &this, cx).await),
-        "workspace-motion" => Some(motion::workspace_switch(handle, &this, cx).await),
+        "workspace-motion" | "workspace-sidebar" => {
+            Some(motion::workspace_switch(handle, &this, cx, mode == "workspace-sidebar").await)
+        }
         "guide" => Some(guide::exercise(handle, &this, cx).await),
         "key-generation" => Some(key_generation::exercise(handle, &this, cx).await),
         "public-key" => Some(public_key::exercise(handle, &this, cx).await),
@@ -314,7 +317,6 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
                         );
                         assert_eq!(v.env.doc.workspaces.len(), 10);
                         if mode == "tabs" {
-                            v.workspace_picker(cx);
                             return 9;
                         }
                         step = 7;

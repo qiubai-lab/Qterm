@@ -1,7 +1,10 @@
 //! Dispatch only to the temporary smoke window. This uses GPUI's real hit
 //! testing, active drag and drop callbacks without moving the OS cursor.
 use super::{Workbench, tui, type_text};
-use crate::{design::size, workspace::model};
+use crate::{
+    design::{size, space},
+    workspace::model,
+};
 use anyhow::{Context, Result, ensure};
 use gpui::{
     AnyWindowHandle, AsyncApp, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
@@ -60,12 +63,24 @@ fn release(position: Point<Pixels>) -> PlatformInput {
     })
 }
 
-/// Exercise the real hitboxes, including a frame between press and release
-/// where the path preview has been replaced by its editable control.
-pub(super) async fn horizontal(
+fn sidebar_row(index: usize) -> Point<Pixels> {
+    point(
+        px(size::WORKSPACE_SIDEBAR / 2.),
+        px(size::TITLEBAR
+            + size::ROW_DETAIL
+            + size::WORKSPACE_LIST_TOP
+            + size::WORKSPACE_GROUP
+            + space::SM
+            + index as f32 * (size::WORKSPACE_ROW + size::WORKSPACE_ROW_GAP)
+            + size::WORKSPACE_ROW / 2.),
+    )
+}
+
+async fn tab_gestures(
     handle: AnyWindowHandle,
     view: &View,
     cx: &mut AsyncApp,
+    vertical: bool,
 ) -> Result<()> {
     let send = |event, cx: &mut AsyncApp| handle.update(cx, |_, w, cx| w.dispatch_event(event, cx));
     let key = |key, cx: &mut AsyncApp| {
@@ -73,19 +88,42 @@ pub(super) async fn horizontal(
             w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx)
         })
     };
-    let first = view.update(cx, |v, cx| {
-        let first = v.env.doc.active_workspace_id.clone();
-        v.new_workspace(cx);
-        first
-    })?;
+    let first = view.update(cx, |v, _| v.env.doc.active_workspace_id.clone())?;
+    if vertical {
+        let add = point(
+            px(size::WORKSPACE_SIDEBAR - space::MD - size::CONTROL_SM / 2.),
+            px(size::TITLEBAR + size::ROW_DETAIL / 2.),
+        );
+        send(press(add), cx)?;
+        send(release(add), cx)?;
+    } else {
+        view.update(cx, |v, cx| v.new_workspace(cx))?;
+    }
     wait(cx, 350).await;
-    let start = point(
-        px(size::TITLEBAR_BRAND_WIDTH + 40.),
-        px(size::TITLEBAR / 2.),
+    ensure!(
+        view.update(cx, |v, _| v.env.doc.workspaces.len() == 2)?,
+        "new workspace button failed"
     );
-    let below = start + point(px(0.), px(110.));
-    let across = below + point(px(115.), px(0.));
-    for (end, cancel) in [(below, false), (across, true), (across, false)] {
+    let start = if vertical {
+        sidebar_row(0)
+    } else {
+        point(
+            px(size::TITLEBAR_BRAND_WIDTH + 40.),
+            px(size::TITLEBAR / 2.),
+        )
+    };
+    let perpendicular = start
+        + if vertical {
+            point(px(110.), px(0.))
+        } else {
+            point(px(0.), px(110.))
+        };
+    let across = if vertical {
+        sidebar_row(1)
+    } else {
+        perpendicular + point(px(115.), px(0.))
+    };
+    for (end, cancel) in [(perpendicular, false), (across, true), (across, false)] {
         send(press(start), cx)?;
         wait(cx, 60).await;
         send(pointer(end, true), cx)?;
@@ -117,7 +155,14 @@ pub(super) async fn horizontal(
     // After reordering, cancel closing the active tab, then close the inactive one.
     // Each close icon sits on top of the tab's selection and drag target.
     for (x, confirm) in [(246., false), (115., true)] {
-        let close = point(px(size::TITLEBAR_BRAND_WIDTH + x), start.y);
+        let close = if vertical {
+            point(
+                px(size::WORKSPACE_SIDEBAR - 10. - space::SM - size::CONTROL_XS / 2.),
+                sidebar_row(usize::from(!confirm)).y,
+            )
+        } else {
+            point(px(size::TITLEBAR_BRAND_WIDTH + x), start.y)
+        };
         send(pointer(close - point(px(50.), px(0.)), false), cx)?;
         wait(cx, 150).await;
         send(pointer(close, false), cx)?;
@@ -153,6 +198,23 @@ pub(super) async fn horizontal(
         );
     }
 
+    Ok(())
+}
+
+/// Exercise the real hitboxes, including a frame between press and release
+/// where the path preview has been replaced by its editable control.
+pub(super) async fn horizontal(
+    handle: AnyWindowHandle,
+    view: &View,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let send = |event, cx: &mut AsyncApp| handle.update(cx, |_, w, cx| w.dispatch_event(event, cx));
+    let key = |key, cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx)
+        })
+    };
+    tab_gestures(handle, view, cx, false).await?;
     view.update(cx, |v, cx| {
         v.open_tool_at(
             "files",
@@ -575,4 +637,197 @@ pub(super) async fn scrollbar(
         )
     })?;
     anyhow::bail!("scrollable document did not load (busy, error, open) = {status:?}")
+}
+
+// Exercise the same real title/row hitboxes with live PTYs, including a
+// moving terminal and a drawer over a minimum-size terminal grid.
+pub(super) async fn sidebar(handle: AnyWindowHandle, view: &View, cx: &mut AsyncApp) -> Result<()> {
+    use gpui::{EntityInputHandler, Keystroke};
+    let send = |event, cx: &mut AsyncApp| handle.update(cx, |_, w, cx| w.dispatch_event(event, cx));
+    let key = |key, cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+        })
+    };
+    let grid = |cx: &mut AsyncApp| {
+        view.update(cx, |v, _| v.env.pane()?.grid)?
+            .context("missing sidebar grid")
+    };
+    let toggle = point(
+        px(size::TITLEBAR_BRAND_WIDTH + size::TAB / 2.),
+        px(size::TITLEBAR / 2.),
+    );
+    let first = sidebar_row(0);
+    let second = sidebar_row(1);
+    let docked = grid(cx)?;
+    ensure!(
+        docked.bounds.left() >= px(size::WORKSPACE_SIDEBAR),
+        "sidebar overlapped the terminal"
+    );
+    tab_gestures(handle, view, cx, true).await?;
+    send(
+        PlatformInput::MouseDown(MouseDownEvent {
+            position: first,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        }),
+        cx,
+    )?;
+    send(release(first), cx)?;
+    wait(cx, 100).await;
+    ensure!(
+        view.update(cx, |v, _| v
+            .tab_ui
+            .caret()
+            .is_some_and(|b| b.left() < px(size::WORKSPACE_SIDEBAR)))?,
+        "missing sidebar IME caret"
+    );
+    handle.update(cx, |_, w, cx| {
+        view.update(cx, |v, cx| v.replace_text_in_range(None, "开发", w, cx))
+    })??;
+    key("enter", cx)?;
+    ensure!(view.update(cx, |v, _| model::current(&v.env.doc).name.ends_with("开发"))?);
+    view.update(cx, |v, cx| v.new_workspace(cx))?;
+    tui::until(view, cx, "sidebar second shell", |_| true).await?;
+    wait(cx, 400).await;
+    send(
+        PlatformInput::MouseDown(MouseDownEvent {
+            position: second,
+            button: MouseButton::Right,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    )?;
+    ensure!(
+        view.update(cx, |v, _| v.popover.as_ref().is_some_and(|m| m
+            .items
+            .iter()
+            .any(|i| i.label == "关闭上方工作区")))?,
+        "vertical context menu did not open"
+    );
+    key("escape", cx)?;
+    wait(cx, 180).await;
+    send(press(toggle), cx)?;
+    send(release(toggle), cx)?;
+    wait(cx, 220).await;
+    let wide = grid(cx)?;
+    ensure!(
+        wide.bounds.left() + px(size::WORKSPACE_SIDEBAR) == docked.bounds.left(),
+        "folding did not release the full width"
+    );
+    let keys = if cfg!(target_os = "macos") {
+        ["cmd-1", "cmd-2"]
+    } else {
+        ["ctrl-shift-1", "ctrl-shift-2"]
+    };
+    for (index, chord) in keys.into_iter().enumerate() {
+        key(chord, cx)?;
+        wait(cx, 130).await;
+        ensure!(
+            view.update(cx, |v, _| v.tab_ui.active_index() == index
+                && v.env.doc.active_workspace_id == v.env.doc.workspaces[index].id
+                && v.tab_ui.sidebar_inset() == 0.)?,
+            "hidden sidebar lost keyboard order"
+        );
+    }
+    send(press(toggle), cx)?;
+    send(release(toggle), cx)?;
+    wait(cx, 500).await;
+    ensure!(grid(cx)? == docked, "reopening sidebar moved grid");
+    view.update(cx, |v, cx| v.split(SplitDirection::Vertical, cx))?;
+    tui::until(view, cx, "sidebar split shell", |_| true).await?;
+    wait(cx, 300).await;
+    let session = view.update(cx, |v, _| v.terminal().unwrap().generation)?;
+    let start = grid(cx)?.bounds.origin + point(px(62.), px(-22.));
+    for event in [
+        pointer(start, false),
+        press(start),
+        pointer(start + point(px(16.), px(0.)), true),
+        pointer(first, true),
+        release(first),
+    ] {
+        send(event, cx)?;
+        wait(cx, 70).await;
+    }
+    wait(cx, 500).await;
+    ensure!(
+        view.update(cx, |v, _| v.tab_ui.active_index() == 0
+            && v.terminal().is_some_and(|s| s.generation == session)
+            && model::all(&model::current(&v.env.doc).layout).len() == 2)?,
+        "panel drop did not preserve its PTY"
+    );
+    handle.update(cx, |_, w, _| {
+        w.resize(gpui::size(px(size::MAIN_MIN_WIDTH), px(410.)))
+    })?;
+    wait(cx, 400).await;
+    let small = grid(cx)?;
+    // The moved pane is the right child of the destination split.
+    ensure!(
+        view.update(cx, |v, _| v.tab_ui.sidebar_inset() == 0.
+            && model::all(&model::current(&v.env.doc).layout)
+                .iter()
+                .filter_map(|n| v
+                    .env
+                    .panes
+                    .get(model::key(n))?
+                    .grid
+                    .map(|g| g.bounds.left()))
+                .min()
+                == Some(wide.bounds.left()))?,
+        "narrow window retained docked space"
+    );
+    for rename in [false, true] {
+        send(press(toggle), cx)?;
+        send(release(toggle), cx)?;
+        for _ in 0..8 {
+            wait(cx, 30).await;
+            ensure!(grid(cx)? == small, "drawer animation resized the terminal");
+        }
+        ensure!(
+            view.update(cx, |v, _| v.tab_ui.sidebar_visible())?,
+            "drawer did not open"
+        );
+        if rename {
+            // The first click queues dismissal. The second must keep the
+            // editor open even after that deadline, and own the first Escape.
+            send(press(first), cx)?;
+            send(release(first), cx)?;
+            wait(cx, 80).await;
+            send(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: first,
+                    button: MouseButton::Left,
+                    click_count: 2,
+                    ..Default::default()
+                }),
+                cx,
+            )?;
+            send(release(first), cx)?;
+            wait(cx, 450).await;
+            ensure!(view.update(cx, |v, _| v.tab_ui.sidebar_visible() && v.tab_ui.editing())?);
+            key("escape", cx)?;
+            ensure!(view.update(cx, |v, _| v.tab_ui.sidebar_visible() && !v.tab_ui.editing())?);
+        }
+        key("escape", cx)?;
+        wait(cx, 200).await;
+        ensure!(
+            !view.update(cx, |v, _| v.tab_ui.sidebar_visible())?,
+            "drawer did not close"
+        );
+        ensure!(grid(cx)? == small);
+    }
+    send(press(toggle), cx)?;
+    send(release(toggle), cx)?;
+    wait(cx, 200).await;
+    send(press(second), cx)?;
+    send(release(second), cx)?;
+    wait(cx, 650).await;
+    ensure!(
+        view.update(cx, |v, _| v.tab_ui.active_index() == 1
+            && !v.tab_ui.sidebar_visible())?,
+        "drawer failed to switch workspaces"
+    );
+    Ok(())
 }

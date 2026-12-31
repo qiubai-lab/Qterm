@@ -5,7 +5,10 @@ use crate::{
     theme::{FontPreset, Theme, mono},
     ui::icon,
     workbench::Workbench,
-    workspace::stage::{Cascade, SwitchEffect},
+    workspace::{
+        stage::{Cascade, SwitchEffect},
+        tabs::WorkspaceTabLayout,
+    },
 };
 use gpui::{prelude::*, *};
 use qterm_core::domain::settings::AppTheme;
@@ -19,9 +22,17 @@ impl Workbench {
     pub(super) fn settings_appearance_stage(
         &self,
         ed: &SettingsEditor,
+        height: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
+        // Keep the navigation and text at their usual size. Spend less space
+        // between sections before shrinking either pair of window previews.
+        let (gap, section) = if height < px(460.) {
+            (space::XXS, space::XXS)
+        } else {
+            (space::XS, space::MD)
+        };
         let heading = |label: &'static str| {
             div()
                 .typo(Type::CAPTION.weight(FontWeight::SEMIBOLD))
@@ -33,16 +44,18 @@ impl Workbench {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .gap(px(space::XS))
+            .gap(px(gap))
             .child(heading("主题预设"))
             .child(self.theme_preset_row(ed, cx))
+            .child(heading("工作区布局").mt(px(section)))
+            .child(self.workspace_layout_row(ed, cx))
             .child(
                 div()
-                    .mt(px(space::MD))
+                    .mt(px(section))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(heading("工作区标签切换动画"))
+                    .child(heading("工作区切换动画"))
                     .child(div().typo(Type::CAPTION).text_color(rgb(t.dim)).child(
                         if cx.reduce_motion() {
                             "减少动态效果已开启"
@@ -55,9 +68,53 @@ impl Workbench {
             .into_any_element()
     }
 
+    fn workspace_layout_row(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
+        let t = self.theme();
+        let mut row = div()
+            .flex()
+            .gap(px(space::MD))
+            .min_h_0()
+            .flex_basis(px(size::LAYOUT_SAMPLE));
+        for (i, (layout, label)) in [
+            (WorkspaceTabLayout::Top, "顶部标签"),
+            (WorkspaceTabLayout::Sidebar, "左侧栏"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let preview = workspace_sample(Theme::from(ed.theme), layout, true);
+            row = row.child(
+                appearance_card(
+                    ("settings-workspace-layout", i),
+                    label,
+                    ed.workspace.layout == layout,
+                    preview,
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(ed) = v
+                        .dialogs
+                        .last_mut()
+                        .and_then(|d| d.settings_editor.as_mut())
+                    {
+                        ed.workspace.layout = layout;
+                        ed.clear_feedback();
+                    }
+                    cx.notify();
+                })),
+            );
+        }
+        row
+    }
+
     fn switch_effect_row(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
-        let mut row = div().flex().gap(px(space::MD)).flex_1().min_h_0();
+        let mut row = div()
+            .flex()
+            .gap(px(space::MD))
+            .h(px(size::EFFECT_SAMPLE))
+            .flex_shrink_0();
         for (i, (effect, label)) in [
             (SwitchEffect::Slide, "左右滑动"),
             (SwitchEffect::Float, "瀑布式浮沉"),
@@ -65,7 +122,7 @@ impl Workbench {
         .into_iter()
         .enumerate()
         {
-            let selected = ed.switch_effect == effect;
+            let selected = ed.workspace.effect == effect;
             let replay = if selected && !cx.reduce_motion() {
                 ed.switch_preview
             } else {
@@ -73,23 +130,30 @@ impl Workbench {
             };
             let preview = switch_sample(effect, replay, t);
             row = row.child(
-                appearance_card(("settings-switch-effect", i), label, selected, preview, t)
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        if let Some(ed) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.settings_editor.as_mut())
-                        {
-                            ed.switch_effect = effect;
-                            ed.switch_preview = if cx.reduce_motion() {
-                                0
-                            } else {
-                                ed.switch_preview + 1
-                            };
-                            ed.clear_feedback();
-                        }
-                        cx.notify();
-                    })),
+                appearance_card(
+                    ("settings-switch-effect", i),
+                    label,
+                    selected,
+                    preview,
+                    true,
+                    t,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(ed) = v
+                        .dialogs
+                        .last_mut()
+                        .and_then(|d| d.settings_editor.as_mut())
+                    {
+                        ed.workspace.effect = effect;
+                        ed.switch_preview = if cx.reduce_motion() {
+                            0
+                        } else {
+                            ed.switch_preview + 1
+                        };
+                        ed.clear_feedback();
+                    }
+                    cx.notify();
+                })),
             );
         }
         row
@@ -252,7 +316,11 @@ impl Workbench {
 
     fn theme_preset_row(&self, ed: &SettingsEditor, cx: &mut Context<Self>) -> Div {
         let t = self.theme();
-        let mut row = div().flex().gap(px(9.)).flex_shrink_0();
+        let mut row = div()
+            .flex()
+            .gap(px(space::MD))
+            .min_h_0()
+            .flex_basis(px(size::LAYOUT_SAMPLE + space::MD));
         for (i, (theme, label)) in [
             (AppTheme::Dark, "深色"),
             (AppTheme::Light, "亮色"),
@@ -263,164 +331,27 @@ impl Workbench {
         {
             let sample = Theme::from(theme);
             let selected = ed.theme == theme;
-            let tab_bar_accent = if theme == AppTheme::Cyberpunk {
-                sample.selection_marker
-            } else {
-                sample.accent
-            };
-            let rail_icon_color = if theme == AppTheme::Light {
-                sample.dim
-            } else {
-                sample.muted
-            };
-            let dot_color = if theme == AppTheme::Light {
-                0x9aa4a0_u32
-            } else {
-                0x545b66_u32
-            };
-
-            // Explicit matching corner radii on top/bottom children prevent GPUI's rectangular
-            // overflow clip from ever letting square inner corners bleed outside rounded borders.
-            let preview = div()
-                .rounded(px(6.))
-                .bg(rgb(sample.canvas))
-                .border_1()
-                .border_color(rgb(sample.border))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .rounded_t(px(5.))
-                        .h(px(12.))
-                        .px(px(6.))
-                        .bg(rgb(sample.chrome))
-                        .border_b_1()
-                        .border_color(rgb(sample.subtle))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .child(div().flex().items_center().gap(px(2.5)).children(
-                            (0..3).map(|_| div().size(px(3.5)).rounded_full().bg(rgb(dot_color))),
-                        ))
-                        .child(
-                            div()
-                                .w(px(24.))
-                                .h(px(3.5))
-                                .rounded_full()
-                                .bg(rgb(tab_bar_accent))
-                                .opacity(0.65),
-                        ),
-                )
-                .child(
-                    div()
-                        .rounded_b(px(5.))
-                        .h(px(44.))
-                        .flex()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .rounded_bl(px(5.))
-                                .bg(rgb(sample.canvas))
-                                .px(px(6.))
-                                .py(px(5.))
-                                .flex()
-                                .flex_col()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(4.))
-                                        .child(
-                                            div()
-                                                .font_family(mono())
-                                                .text_size(px(9.))
-                                                .line_height(px(8.))
-                                                .text_color(rgb(tab_bar_accent))
-                                                .child("›"),
-                                        )
-                                        .child(
-                                            div()
-                                                .w(px(62.))
-                                                .h(px(3.))
-                                                .rounded_full()
-                                                .bg(rgb(sample.muted))
-                                                .opacity(0.72),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .ml(px(7.))
-                                        .w(px(44.))
-                                        .h(px(3.))
-                                        .rounded_full()
-                                        .bg(rgb(sample.accent))
-                                        .opacity(0.85),
-                                )
-                                .child(
-                                    div()
-                                        .ml(px(7.))
-                                        .w(px(30.))
-                                        .h(px(3.))
-                                        .rounded_full()
-                                        .bg(rgb(sample.dim))
-                                        .opacity(0.75),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(4.))
-                                        .child(
-                                            div()
-                                                .font_family(mono())
-                                                .text_size(px(9.))
-                                                .line_height(px(8.))
-                                                .text_color(rgb(sample.dim))
-                                                .child("›"),
-                                        )
-                                        .child(
-                                            div()
-                                                .w(px(4.))
-                                                .h(px(5.5))
-                                                .rounded(px(1.))
-                                                .bg(rgb(tab_bar_accent)),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .w(px(17.))
-                                .flex_shrink_0()
-                                .rounded_br(px(5.))
-                                .bg(rgb(sample.chrome))
-                                .border_l_1()
-                                .border_color(rgb(sample.subtle))
-                                .py(px(6.))
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(icon("terminal", 8., sample.accent))
-                                .child(icon("files", 8., rail_icon_color)),
-                        ),
-                );
-
+            let preview = workspace_sample(sample, WorkspaceTabLayout::Top, false);
             row = row.child(
-                appearance_card(("settings-theme-card", i), label, selected, preview, t).on_click(
-                    cx.listener(move |v, _, _, cx| {
-                        if let Some(ed) = v
-                            .dialogs
-                            .last_mut()
-                            .and_then(|d| d.settings_editor.as_mut())
-                        {
-                            ed.theme = theme;
-                            ed.clear_feedback();
-                        }
-                        cx.notify();
-                    }),
-                ),
+                appearance_card(
+                    ("settings-theme-card", i),
+                    label,
+                    selected,
+                    preview,
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if let Some(ed) = v
+                        .dialogs
+                        .last_mut()
+                        .and_then(|d| d.settings_editor.as_mut())
+                    {
+                        ed.theme = theme;
+                        ed.clear_feedback();
+                    }
+                    cx.notify();
+                })),
             );
         }
         row
@@ -833,11 +764,115 @@ impl Workbench {
     }
 }
 
+// Use proportions throughout. At 520 × 410 the two preview rows can shrink
+// while all labels, selection marks, and the animation controls stay readable.
+fn workspace_sample(t: Theme, layout: WorkspaceTabLayout, show_tabs: bool) -> Div {
+    let side = layout == WorkspaceTabLayout::Sidebar;
+    let bar = |width, ink| {
+        div()
+            .w(relative(width))
+            .h(px(space::XXS))
+            .rounded_full()
+            .bg(rgb(ink))
+    };
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .bg(rgb(t.canvas))
+        .rounded(px(radius::MD))
+        .border_1()
+        .border_color(rgb(t.border))
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(space::XS))
+                .px(px(space::SM))
+                .h(relative(0.22))
+                .min_h(px(space::SM))
+                .rounded_t(px(radius::SM))
+                .bg(rgb(t.chrome))
+                .children((0..3).map(|_| div().size(px(radius::XS)).rounded_full().bg(rgb(t.dim))))
+                .child(bar(0.18, if side { t.dim } else { t.selection_marker }))
+                .when(show_tabs && !side, |d| {
+                    d.child(bar(0.13, t.dim)).child(bar(0.13, t.dim))
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .when(side, |d| {
+                    d.child(
+                        div()
+                            .w(relative(0.24))
+                            .bg(rgb(t.chrome))
+                            .rounded_bl(px(radius::SM))
+                            .border_r_1()
+                            .border_color(rgb(t.border))
+                            .px(px(space::XS))
+                            .flex()
+                            .flex_col()
+                            .justify_evenly()
+                            .child(bar(0.75, t.dim))
+                            .child(
+                                div()
+                                    .h(relative(0.26))
+                                    .rounded(px(radius::XS))
+                                    .bg(rgb(t.selection_surface))
+                                    .flex()
+                                    .items_center()
+                                    .px(px(space::XXS))
+                                    .child(bar(0.92, t.selection_marker)),
+                            )
+                            .child(bar(0.6, t.dim)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(space::MD))
+                        .flex()
+                        .flex_col()
+                        .justify_evenly()
+                        .child(bar(0.56, t.muted))
+                        .child(bar(0.4, t.accent))
+                        .child(bar(0.26, t.dim))
+                        .child(
+                            div()
+                                .w(px(space::XS))
+                                .h(relative(0.13))
+                                .bg(rgb(t.selection_marker)),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(relative(0.10))
+                        .bg(rgb(t.chrome))
+                        .rounded_br(px(radius::SM))
+                        .border_l_1()
+                        .border_color(rgb(t.subtle))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_evenly()
+                        .child(bar(0.44, t.accent))
+                        .child(bar(0.44, t.dim)),
+                ),
+        )
+}
+
 fn appearance_card(
     id: impl Into<ElementId>,
     label: &'static str,
     selected: bool,
     preview: impl IntoElement,
+    inline: bool,
     t: Theme,
 ) -> Stateful<Div> {
     let accent = if t.kind() == AppTheme::Cyberpunk {
@@ -854,7 +889,8 @@ fn appearance_card(
         .min_w_0()
         .cursor_pointer()
         .rounded(px(radius::LG))
-        .p(px(space::SM))
+        .px(px(space::SM))
+        .py(px(space::XS))
         .bg(rgb(if selected {
             t.selection_surface
         } else {
@@ -864,13 +900,14 @@ fn appearance_card(
         .border_color(rgb(if selected { accent } else { t.border }))
         .when(!selected, |d| d.hover(move |s| s.bg(rgb(t.hover))))
         .flex()
-        .flex_col()
         .gap(px(space::XS))
+        .when_else(inline, |d| d.items_center(), |d| d.flex_col())
         .child(preview)
         .child(
             div()
                 .h(px(Type::BODY_SM.line))
                 .flex_shrink_0()
+                .when(inline, |d| d.flex_1().min_w_0())
                 .px(px(space::XXS))
                 .flex()
                 .items_center()
@@ -882,18 +919,18 @@ fn appearance_card(
                     t.text
                 }))
                 .child(label)
-                .when(selected, |d| {
-                    d.child(
-                        div()
-                            .size(px(size::ICON_SM))
-                            .rounded_full()
-                            .bg(rgb(accent))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon("check", Type::MICRO.size, t.primary_action_contrast)),
-                    )
-                }),
+                .child(
+                    div()
+                        .size(px(size::ICON_SM))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(rgb(accent))
+                        .opacity(if selected { 1. } else { 0. })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon("check", Type::MICRO.size, t.primary_action_contrast)),
+                ),
         )
 }
 
@@ -922,8 +959,9 @@ fn switch_sample(effect: SwitchEffect, replay: usize, t: Theme) -> Div {
             .into_any_element(),
     };
     div()
-        .flex_1()
-        .min_h_0()
+        .w(relative(0.30))
+        .max_w(px(size::LAYOUT_SAMPLE))
+        .h_full()
         .rounded(px(radius::MD))
         .bg(rgb(t.canvas))
         .border_1()
@@ -932,14 +970,7 @@ fn switch_sample(effect: SwitchEffect, replay: usize, t: Theme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(effect == SwitchEffect::Slide, |d| {
-            d.typo(Type::TITLE)
-                .font_family(mono())
-                .text_color(rgb(t.muted))
-                .child("←")
-        })
         .child(stage)
-        .when(effect == SwitchEffect::Slide, |d| d.child("→"))
 }
 
 // Use proportions so the diagrams can follow the available height down to the

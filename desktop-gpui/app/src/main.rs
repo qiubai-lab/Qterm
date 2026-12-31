@@ -122,7 +122,7 @@ fn run() -> anyhow::Result<()> {
             let bounds = platform::window::restore(&host, cx);
             let options = WindowOptions {
                 window_bounds: Some(bounds),
-                window_min_size: Some(size(px(520.), px(410.))),
+                window_min_size: Some(size(px(design::size::MAIN_MIN_WIDTH), px(410.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some(APP_TITLE.into()),
                     appears_transparent: cfg!(any(windows, target_os = "macos")),

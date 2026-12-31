@@ -108,7 +108,7 @@ impl StageMotion {
         if changed {
             let prev = workbench.stage_motion.active.clone().unwrap();
             let outgoing = capture_outgoing(workbench, &prev);
-            let playback = match workbench.app_settings.switch_effect {
+            let playback = match workbench.app_settings.workspace.effect {
                 SwitchEffect::Slide => {
                     let direction = if prev.index <= key.index { 1. } else { -1. };
                     let velocity = match workbench

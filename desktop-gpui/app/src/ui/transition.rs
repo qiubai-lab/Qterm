@@ -32,7 +32,7 @@ pub const DIALOG: Timing = Timing::new(motion::DIALOG, motion::DIALOG_EXIT, 6., 
 pub const SCRIM: Timing = Timing::new(motion::SCRIM, motion::DIALOG_EXIT, 0., 0.);
 pub const MENU: Timing = Timing::new(motion::POPOVER, motion::POPOVER_EXIT, 4., 3.);
 pub const PICKER: Timing = Timing::new(motion::PICKER, motion::POPOVER_EXIT, 4., 3.);
-pub const DRAWER: Timing = Timing::new(motion::PICKER, motion::DRAWER_EXIT, 8., 6.);
+pub const DRAWER: Timing = Timing::new(motion::BASE, motion::POPOVER, 24., 18.);
 // Let the thumb return to its slim width before the longer fade finishes.
 pub const SCROLLBAR: Timing = Timing::new(motion::FAST, motion::SLOW, 0., 0.);
 pub const SCROLLBAR_EXPANSION: Timing = Timing {

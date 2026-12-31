@@ -1,6 +1,6 @@
 //! Pure state machine and validation rules for the redesigned Settings dialog.
-use super::{AppPreferences, Setting};
-use crate::{dialogs::Field, workspace::stage::SwitchEffect};
+use super::{AppPreferences, Setting, WorkspacePreferences};
+use crate::dialogs::Field;
 use gpui::ScrollHandle;
 use qterm_core::domain::settings::{AppTheme, AppearanceSettings, SecuritySettings};
 
@@ -51,9 +51,9 @@ impl SettingsTab {
             Self::Appearance => (
                 "eye",
                 "外观",
-                "主题与切换动画",
+                "主题、布局与动画",
                 "外观",
-                "主题和切换动画在本机所有环境中生效。",
+                "主题、布局与动画对本机所有环境生效。",
             ),
             Self::Typography => (
                 "edit",
@@ -157,7 +157,7 @@ pub struct SettingsEditor {
     pub prev_direction: f32,
     pub pages: crate::ui::transition::Switch<SettingsTab>,
     pub theme: AppTheme,
-    pub switch_effect: SwitchEffect,
+    pub workspace: WorkspacePreferences,
     pub switch_preview: usize,
     pub font_preset: crate::theme::FontPreset,
     /// Fields: 0..3 = font sizes, 3..5 = security lock seconds, 5 = config root path.
@@ -211,7 +211,7 @@ impl SettingsEditor {
             prev_direction: 0.0,
             pages: Default::default(),
             theme: a.theme,
-            switch_effect: app.switch_effect,
+            workspace: app.workspace,
             switch_preview: 0,
             font_preset: app.font_preset,
             fields,
@@ -521,7 +521,10 @@ mod tests {
             SettingsTab::Typography,
         );
         ed.set_field_value(1, "21");
-        ed.sync_saved(Setting::Appearance(AppTheme::Light, SwitchEffect::Slide));
+        ed.sync_saved(Setting::Appearance(
+            AppTheme::Light,
+            WorkspacePreferences::default(),
+        ));
         assert_eq!(ed.fields[1].value(), "21");
 
         ed.set_field_value(1, "18");

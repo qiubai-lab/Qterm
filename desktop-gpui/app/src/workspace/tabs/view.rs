@@ -1,7 +1,4 @@
-use super::{
-    deck::{Card, Deck},
-    *,
-};
+use super::{deck::Card, *};
 use crate::{
     design::{Type, Typography, radius, size, space},
     theme::{CYBER_RED, Theme},
@@ -11,6 +8,8 @@ use crate::{
 
 const TAB_TONE_SPRING: SpringConfig = SpringConfig::new(420.0, 38.0, 1.0);
 const TITLE_INSET: f32 = size::CONTROL_XS + space::SM;
+const SIDEBAR_TITLE_START: f32 = 10.;
+const SIDEBAR_TITLE_END: f32 = size::CONTROL_XS + space::MD;
 const CLOSE_MIN_WIDTH: f32 = 90.;
 
 // Reserve the close slot before the button appears. Narrow cards gradually
@@ -33,6 +32,9 @@ struct Tab {
     key: TabKey,
     title: String,
     origin: String,
+    status: &'static str,
+    detail: String,
+    leaf_count: usize,
     glyph: &'static str,
     icon_color: Option<u32>,
     locked: bool,
@@ -49,45 +51,51 @@ impl Workbench {
                     origin_status(env.remote.as_ref().map(|r| r.access), env.locked);
                 let origin = env.title();
                 let icon_color = self.server_icon_color(&origin);
-                let origin = format!("{origin} · {status}");
-                env.doc.workspaces.iter().map(move |w| Tab {
-                    key: TabKey {
-                        env: env.id,
-                        id: w.id.clone(),
-                    },
-                    title: w.name.clone(),
-                    origin: origin.clone(),
-                    glyph,
-                    icon_color,
-                    locked: env.locked,
-                    closable: !env.locked && env.doc.workspaces.len() > 1,
-                    unread: model::all(&w.layout)
-                        .iter()
-                        .any(|node| env.panes.get(model::key(node)).is_some_and(|p| p.unread)),
+                let side = self.tab_ui.is_sidebar();
+                env.doc.workspaces.iter().map(move |w| {
+                    let nodes = model::all(&w.layout);
+                    Tab {
+                        key: TabKey {
+                            env: env.id,
+                            id: w.id.clone(),
+                        },
+                        title: w.name.clone(),
+                        origin: origin.clone(),
+                        status,
+                        detail: if side && !env.locked {
+                            sidebar::summary(&nodes)
+                        } else {
+                            String::new()
+                        },
+                        leaf_count: if side && !env.locked {
+                            sidebar::leaf_count(&nodes)
+                        } else {
+                            0
+                        },
+                        glyph,
+                        icon_color,
+                        locked: env.locked,
+                        closable: !env.locked && env.doc.workspaces.len() > 1,
+                        unread: nodes
+                            .iter()
+                            .any(|node| env.panes.get(model::key(node)).is_some_and(|p| p.unread)),
+                    }
                 })
             })
             .collect()
     }
 
-    pub(crate) fn workspace_tabs(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
-        let t = self.theme();
-        let origins = self.origins().into_iter().map(|e| e.id).collect::<Vec<_>>();
-        self.tab_ui.sync_order(&origins);
-        let tabs = self.tab_list();
-        let keys: Vec<_> = tabs.iter().map(|tab| tab.key.clone()).collect();
+    pub(super) fn sync_tabs(&mut self, keys: Vec<TabKey>, extent: f32) -> (bool, bool) {
         let active = keys
             .iter()
             .position(|k| k.env == self.env.id && k.id == self.env.doc.active_workspace_id)
             .unwrap_or(0);
         let ui = &mut self.tab_ui;
-        let now = Instant::now();
         let changed = ui.active.as_ref() != Some(&keys[active]);
-        let resized = ui.width != width || ui.keys != keys;
+        let resized = ui.extent != extent || ui.keys != keys;
         if resized || self.env.locked || ui.drag.as_ref().is_some_and(|d| d.from != active) {
             ui.cancel_drag();
         }
-        let dragging = ui.drag.as_ref().is_some_and(|d| d.x.is_some());
-        let reduced = cx.reduce_motion();
         ui.active_index = active;
         if changed {
             ui.active = Some(keys[active].clone());
@@ -101,17 +109,31 @@ impl Workbench {
             ui.cancel_edit();
             self.marked.abandon();
         }
+        ui.extent = extent;
+        ui.keys = keys;
+        (changed, resized)
+    }
+
+    pub(crate) fn workspace_tabs(&mut self, extent: f32, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.theme();
+        let tabs = self.tab_list();
+        let keys = tabs.iter().map(|tab| tab.key.clone()).collect();
+        let (changed, resized) = self.sync_tabs(keys, extent);
+        let ui = &mut self.tab_ui;
+        let now = Instant::now();
+        let active = ui.active_index;
+        let layout = ui.layout;
+        let side = ui.is_sidebar();
+        let dragging = ui.drag.as_ref().is_some_and(|d| d.position.is_some());
         let preview = ui
             .rename
             .as_ref()
             .map(|edit| &edit.key)
-            .or(ui.hover.as_ref().filter(|_| !dragging))
-            .and_then(|k| keys.iter().position(|id| id == k));
-        ui.width = width;
-        ui.keys = keys;
-        let mut deck = Deck::new(width, tabs.len(), active, preview);
+            .or(ui.hover.as_ref().filter(|_| !dragging && !side))
+            .and_then(|k| ui.keys.iter().position(|id| id == k));
+        let mut deck = ui.deck(active, preview);
         let mut edge_scroll = false;
-        if let Some(drag) = ui.drag.as_mut().filter(|drag| drag.x.is_some()) {
+        if let Some(drag) = ui.drag.as_mut().filter(|drag| drag.position.is_some()) {
             let offset = ui.motion.scroll_offset().clamp(0., deck.max_offset);
             ui.offset = drag.scroll(&deck, offset, now);
             edge_scroll = ui.offset != offset;
@@ -127,37 +149,50 @@ impl Workbench {
             ui.offset = ui.offset.clamp(0., deck.max_offset);
         }
         ui.reveal_hover = false;
+        let hovered_index = ui
+            .hover
+            .as_ref()
+            .and_then(|k| ui.keys.iter().position(|id| id == k));
         let moving = ui.motion.update(
             &mut deck,
             active,
+            hovered_index,
             ui.offset,
-            reduced || resized || cx.has_active_drag(),
+            cx.reduce_motion() || resized || cx.has_active_drag(),
             now,
         );
         let offset = ui.offset;
         let lifting = ui.motion.reordering();
         let visual_offset = ui.motion.scroll_offset();
         let (pill_x, pill_w) = ui.motion.pill_rect();
+        let (side_pill_y, side_pill_h) = ui.motion.sidebar_pill_rect();
+        let (hover_y, hover_op) = ui.motion.hover_pill();
         let max = deck.max_offset;
         let step = (deck.viewport - 43.).max(43.);
         let mut strip = div()
             .relative()
             .flex_shrink_0()
-            .w(px(deck.viewport))
-            .h_full()
+            .when_else(
+                side,
+                |d| d.w_full().h(px(deck.viewport)),
+                |d| d.w(px(deck.viewport)).h_full(),
+            )
             .overflow_hidden()
             .on_drag_move::<Item>(cx.listener(move |v, event: &DragMoveEvent<Item>, _, cx| {
                 let bounds = event.bounds;
                 let pos = event.event.position;
                 if max > 0. && bounds.contains(&pos) {
-                    let dx = if pos.x < bounds.left() + px(18.) {
-                        -8.
-                    } else if pos.x > bounds.right() - px(18.) {
-                        8.
+                    let pos = layout.coordinate(pos);
+                    let start = layout.coordinate(bounds.origin);
+                    let end = layout.coordinate(bounds.bottom_right());
+                    let step = if pos < start + space::XL {
+                        -space::MD
+                    } else if pos > end - space::XL {
+                        space::MD
                     } else {
                         return;
                     };
-                    let next = (v.tab_ui.offset + dx).clamp(0., max);
+                    let next = (v.tab_ui.offset + step).clamp(0., max);
                     if next != v.tab_ui.offset {
                         v.tab_ui.offset = next;
                         v.tab_ui.motion.snap_scroll(next);
@@ -166,7 +201,10 @@ impl Workbench {
                 }
             }))
             .on_scroll(cx.listener(move |v, event: &ScrollEvent, _, cx| {
-                let delta = event.delta.pixel_delta(px(43.));
+                let delta =
+                    event
+                        .delta
+                        .pixel_delta(px(if side { size::WORKSPACE_ROW } else { 43. }));
                 let distance: f32 = if delta.x.abs() > delta.y.abs() {
                     delta.x
                 } else {
@@ -189,7 +227,36 @@ impl Workbench {
                 .inset_0(),
             );
         }
-        if !deck.stacked && !lifting {
+        if side {
+            for &(top, bottom) in &deck.group_rails {
+                strip = strip.child(sidebar::group_rail(
+                    top - visual_offset,
+                    bottom - visual_offset,
+                    t,
+                ));
+            }
+            if hover_op > 0.005 {
+                strip = strip.child(sidebar::hover_layers(hover_y - visual_offset, hover_op, t));
+            }
+            if !lifting {
+                strip = strip.child(sidebar::active_layers(
+                    side_pill_y - visual_offset,
+                    side_pill_h,
+                    t,
+                ));
+            }
+            for &(i, start) in &deck.headings {
+                let tab = &tabs[i];
+                strip = strip.child(sidebar::group(
+                    &tab.origin,
+                    tab.status,
+                    tab.glyph,
+                    tab.icon_color,
+                    start - visual_offset,
+                    t,
+                ));
+            }
+        } else if !deck.stacked && !lifting {
             strip = strip.child(
                 div()
                     .absolute()
@@ -206,7 +273,7 @@ impl Workbench {
         }
         let mut lifted = None;
         for (i, (tab, mut card)) in tabs.into_iter().zip(deck.cards).enumerate() {
-            card.x -= visual_offset;
+            card.start -= visual_offset;
             let top = lifting && i == active;
             let node = self.tab_card(tab, card, i == active, deck.stacked || top, cx);
             if top {
@@ -216,10 +283,15 @@ impl Workbench {
             }
         }
         strip = strip.children(lifted);
-        let mut row = div()
+        let row = div()
             .id("workspace-tabs")
             .role(Role::TabList)
-            .aria_label("工作区")
+            .aria_label("工作区");
+        if side {
+            let row = row.relative().flex_1().min_h_0().child(strip);
+            return self.sidebar_scrollbar(row, deck.viewport, max, visual_offset, cx);
+        }
+        let mut row = row
             .children(self.guide_anchor("workspaces", true))
             .flex()
             .items_center()
@@ -234,6 +306,11 @@ impl Workbench {
         if deck.arrows {
             row = row.child(self.scroll_tabs(step, offset < max, max, cx));
         }
+        row.child(self.add_tab_button(cx)).into_any_element()
+    }
+
+    pub(super) fn add_tab_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.theme();
         let full = self.parked.is_empty() && self.env.doc.workspaces.len() >= 10;
         let disabled = full || (self.parked.is_empty() && self.env.locked);
         let label = if full {
@@ -243,29 +320,29 @@ impl Workbench {
         } else {
             "新建工作区"
         };
-        row.child(
-            div()
-                .id("add-tab")
-                .role(Role::Button)
-                .aria_label(label)
-                .hover_tip(label, t)
-                .size(px(size::CONTROL_SM))
-                .rounded(px(radius::MD))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(!disabled, |d| {
-                    d.cursor_pointer()
-                        .hover(move |s| s.bg(rgb(t.hover)))
-                        .on_click(cx.listener(|v, _, _, cx| v.new_workspace(cx)))
-                })
-                .child(icon(
-                    "plus",
-                    size::ICON_SM,
-                    if disabled { t.text_disabled } else { t.icon },
-                )),
-        )
-        .into_any_element()
+        div()
+            .id("add-tab")
+            .role(Role::Button)
+            .aria_label(label)
+            .hover_tip(label, t)
+            .size(px(size::CONTROL_SM))
+            .rounded(px(radius::MD))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(!disabled, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
+                    .on_click(cx.listener(|v, _, _, cx| v.new_workspace(cx)))
+            })
+            .child(icon(
+                "plus",
+                size::ICON_SM,
+                if disabled { t.text_disabled } else { t.icon },
+            ))
+            .into_any_element()
     }
 
     fn scroll_tabs(
@@ -285,11 +362,7 @@ impl Workbench {
             .id(id)
             .role(Role::Button)
             .aria_label(label)
-            .hover_tip(format!("{label} · 右键切换工作区"), t)
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|v, _, _, cx| v.workspace_picker(cx)),
-            )
+            .hover_tip(label, t)
             .size(px(size::CONTROL_SM))
             .rounded(px(radius::MD))
             .flex()
@@ -320,21 +393,27 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = self.theme();
+        let side = self.tab_ui.is_sidebar();
         let key = tab.key;
         let env = key.env;
         let id = format!("tab-{env}-{}", key.id);
         let editing = self.tab_ui.rename.as_ref().filter(|edit| edit.key == key);
         let hover = key.clone();
         let hovered = self.tab_ui.hover.as_ref() == Some(&key);
-        let dragging = self.tab_ui.drag.as_ref().is_some_and(|d| d.x.is_some());
+        let dragging = self
+            .tab_ui
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.position.is_some());
         let mut node = div()
             .id(SharedString::from(id.clone()))
             .role(Role::Tab)
             .aria_label(tab.title.clone())
             .aria_selected(current)
             .aria_description(format!(
-                "{}{}",
+                "{} · {}{}",
                 tab.origin,
+                tab.status,
                 if tab.unread {
                     " · 有未读终端通知"
                 } else {
@@ -343,17 +422,35 @@ impl Workbench {
             ))
             .absolute()
             .block_mouse_except_scroll()
-            .left(px(card.x))
-            .top(px(5.))
-            .h(px(size::TAB))
-            .w(px(card.width))
-            .rounded(px(radius::MD))
+            .when_else(
+                side,
+                |d| {
+                    d.left(px(sidebar::ROW_LEFT))
+                        .right(px(sidebar::ROW_RIGHT))
+                        .top(px(card.start))
+                        .h(px(card.extent))
+                        .rounded(px(radius::LG))
+                },
+                |d| {
+                    d.left(px(card.start))
+                        .top(px(5.))
+                        .h(px(size::TAB))
+                        .w(px(card.extent))
+                        .rounded(px(radius::MD))
+                },
+            )
+            .flex_shrink_0()
             .flex()
             .items_center()
             .overflow_hidden()
             .border_1()
             .border_color(gpui::transparent_black())
-            .when(stacked, |d| {
+            .when(side && stacked && current, |d| {
+                d.bg(t.sidebar_active_pill_bg())
+                    .border_color(t.sidebar_active_pill_border())
+                    .shadow(t.sidebar_active_row_shadow())
+            })
+            .when(!side && stacked, |d| {
                 d.bg(rgb(if current {
                     t.workspace_tab_active_bg
                 } else {
@@ -366,18 +463,17 @@ impl Workbench {
                 }))
                 .when(current, |d| d.shadow(t.tab_active_shadow()))
             })
-            .when(!current && !dragging, |d| {
+            .when(!side && !current && !dragging, |d| {
                 d.hover(move |s| s.bg(rgb(t.hover)).border_color(rgb(t.border)))
             })
             .text_color(rgb(if current { t.text_strong } else { t.muted }))
             .typo(Type::BODY_SM.weight(FontWeight::MEDIUM))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                if v.tab_ui.pressed() {
-                    return;
-                }
+                // Keep tracking the row under a captured reorder. GPUI does not
+                // emit another enter when the pointer stays on the released tab.
                 if *over {
                     v.tab_ui.hover = Some(hover.clone());
-                    v.tab_ui.reveal_hover = true;
+                    v.tab_ui.reveal_hover = !v.tab_ui.pressed();
                 } else if v.tab_ui.hover.as_ref() == Some(&hover) {
                     v.tab_ui.hover = None;
                 } else {
@@ -385,11 +481,13 @@ impl Workbench {
                 }
                 cx.notify();
             }))
-            .child(div().absolute().left(px(8.)).child(icon(
-                tab.glyph,
-                13.,
-                tab_icon_color(t, tab.glyph, tab.icon_color, tab.unread, current),
-            )));
+            .when(!side, |d| {
+                d.child(div().absolute().left(px(8.)).child(icon(
+                    tab.glyph,
+                    13.,
+                    tab_icon_color(t, tab.glyph, tab.icon_color, tab.unread, current),
+                )))
+            });
         if let Some(edit) = editing {
             return node
                 .child(self.tab_editor(&edit.field, cx))
@@ -398,36 +496,66 @@ impl Workbench {
         }
         let select = key.clone();
         let menu = key.clone();
-        let drop_key = key.clone();
-        let can_close =
-            !dragging && tab.closable && card.expanded && hovered && card.width >= CLOSE_MIN_WIDTH;
-        let tooltip = format!("{} · {}", tab.title, tab.origin);
-        let muted_text = Hsla::from(rgb(t.muted));
+        let can_close = !dragging
+            && tab.closable
+            && card.expanded
+            && hovered
+            && (side || card.extent >= CLOSE_MIN_WIDTH);
+        let tooltip = format!("{} · {} · {}", tab.title, tab.origin, tab.status);
+        let inactive_text = Hsla::from(rgb(if side { t.text } else { t.muted }));
         let strong_text = Hsla::from(rgb(t.text_strong));
         let title_label = div()
             .min_w_0()
             .truncate()
+            .when(side, |d| d.typo(Type::BODY_STRONG))
             .child(tab.title.clone())
             .with_spring(
                 SharedString::from(format!("{id}-tone")),
                 SpringAnimation::new(TAB_TONE_SPRING)
                     .to(current)
                     .with_epsilon(0.01),
-                move |el, phase| el.text_color(phase.interpolate_clamped(muted_text, strong_text)),
+                move |el, phase| {
+                    el.text_color(phase.interpolate_clamped(inactive_text, strong_text))
+                },
             );
         // Share the free space on either side of the intrinsic text run.
         // Truncated labels have no free space and stay anchored by the icon.
         let expansion = card.expansion.clamp(0., 1.);
-        let title = div()
-            .absolute()
-            .left(px(TITLE_INSET))
-            .right(px(title_end_inset(card.width)))
-            .h_full()
-            .flex()
-            .items_center()
-            .child(div().flex_grow(expansion))
-            .child(title_label)
-            .child(div().flex_grow(2. - expansion));
+        let title = if side {
+            div()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(space::XXS))
+                .flex_1()
+                .min_w_0()
+                .pl(px(SIDEBAR_TITLE_START))
+                .pr(px(SIDEBAR_TITLE_END))
+                .child(title_label)
+                .child(
+                    div()
+                        .truncate()
+                        .typo(Type::CAPTION)
+                        .font_features(tabular_figures())
+                        .text_color(rgb(if current { t.muted } else { t.dim }))
+                        .child(if tab.locked {
+                            tab.status.to_owned()
+                        } else {
+                            tab.detail
+                        }),
+                )
+        } else {
+            div()
+                .absolute()
+                .left(px(TITLE_INSET))
+                .right(px(title_end_inset(card.extent)))
+                .h_full()
+                .flex()
+                .items_center()
+                .child(div().flex_grow(expansion))
+                .child(title_label)
+                .child(div().flex_grow(2. - expansion))
+        };
         let mut target = div()
             .id(SharedString::from(format!("{id}-select")))
             .flex_1()
@@ -438,7 +566,10 @@ impl Workbench {
             .cursor_pointer()
             .when(
                 !dragging
-                    && (!card.expanded || card.width < 110. || tab.title.chars().count() > 12),
+                    && (!card.expanded
+                        || (!side && card.extent < 110.)
+                        || tab.title.chars().count() > 12
+                        || (side && tab.origin.len() > 16)),
                 |d| d.hover_tip(tooltip, t),
             )
             .child(title)
@@ -446,6 +577,9 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |v, event: &MouseDownEvent, _, cx| {
                     v.activate_tab(&select, cx);
+                    if v.env.locked && v.tab_ui.dismiss_drawer() {
+                        cx.notify();
+                    }
                     if v.env.id != select.env
                         || v.env.locked
                         || v.env.doc.active_workspace_id != select.id
@@ -455,7 +589,7 @@ impl Workbench {
                     if event.click_count == 2 {
                         v.rename_tab(select.id.clone(), false, cx);
                     } else if event.click_count == 1 {
-                        v.tab_ui.press(&select, event.position.x.into(), card.x);
+                        v.tab_ui.press(&select, event.position, card.start);
                     }
                 }),
             );
@@ -471,8 +605,12 @@ impl Workbench {
                     cx.stop_propagation();
                 }),
             );
+        }
+        // The drag carries a block id. It can only come from the current
+        // workspace, and a block id cannot identify the destination tab.
+        if !tab.locked && !current {
             node = node.drag_over::<Item>(move |s, item, _, _| {
-                if item.env == env && item.id != drop_key.id {
+                if item.env == env {
                     s.bg(rgb(t.accent_bg)).border_color(rgb(t.accent))
                 } else {
                     s
@@ -480,17 +618,111 @@ impl Workbench {
             });
             let dest = key.clone();
             node = node.on_drop(cx.listener(move |v, item: &Item, _, cx| {
-                if item.env != dest.env || item.id == dest.id {
-                    return;
-                }
-                if v.env.id != dest.env || v.env.locked {
+                if item.env != dest.env || v.env.id != dest.env || v.env.locked {
                     return;
                 }
                 v.drop_tab(item, &dest.id, cx);
+                v.tab_ui.dismiss_drawer();
             }));
         }
         node = node.child(target);
-        if can_close {
+        if side {
+            let slot_top = (size::WORKSPACE_ROW - size::CONTROL_XS) / 2. - 1.;
+            let reduced = cx.reduce_motion();
+            if !tab.unread && !tab.locked && tab.leaf_count > 0 {
+                let count_target = if can_close { 0.0_f32 } else { 1.0 };
+                let count_el = div()
+                    .absolute()
+                    .right(px(space::SM))
+                    .size(px(size::CONTROL_XS))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .typo(Type::CAPTION)
+                    .font_features(tabular_figures())
+                    .text_color(rgb(if current { t.muted } else { t.dim }))
+                    .child(tab.leaf_count.to_string());
+                if reduced {
+                    if !can_close {
+                        node = node.child(count_el.top(px(slot_top)));
+                    }
+                } else {
+                    node = node.child(
+                        count_el.with_spring(
+                            SharedString::from(format!("{id}-count")),
+                            SpringAnimation::new(crate::design::motion::SPRING_TONE)
+                                .to(count_target)
+                                .with_epsilon(0.01),
+                            move |d, amount| {
+                                let a = amount.clamp(0., 1.);
+                                d.top(px(slot_top - (1. - a) * 2.)).opacity(a)
+                            },
+                        ),
+                    );
+                }
+            }
+            if tab.closable {
+                let label = format!("关闭 {}", tab.title);
+                let close_target = if can_close { 1.0_f32 } else { 0.0 };
+                let close_el = div()
+                    .id(SharedString::from(format!("{id}-close")))
+                    .group("workspace-tab-close")
+                    .absolute()
+                    .right(px(space::SM))
+                    .size(px(size::CONTROL_XS))
+                    .rounded(px(radius::SM))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(can_close, |d| {
+                        d.role(Role::Button)
+                            .aria_label(label.clone())
+                            // The select target underneath would start a drag and capture mouse-up.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .hover_tip(label, t)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.danger_bg)))
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                cx.stop_propagation();
+                                v.switch(key.env, cx);
+                                if v.env.id == key.env
+                                    && !v.env.locked
+                                    && v.env.doc.workspaces.len() > 1
+                                {
+                                    v.confirm_tab_close(Action::CloseTab(key.id.clone()), 1, cx);
+                                }
+                            }))
+                    })
+                    .child(
+                        svg()
+                            .path("close.svg")
+                            .size(px(size::ICON_XS))
+                            .flex_shrink_0()
+                            .text_color(rgb(t.icon))
+                            .group_hover("workspace-tab-close", move |s| {
+                                s.text_color(rgb(t.danger))
+                            }),
+                    );
+                if reduced {
+                    if can_close {
+                        node = node.child(close_el.top(px(slot_top)));
+                    }
+                } else {
+                    node = node.child(
+                        close_el.with_spring(
+                            SharedString::from(format!("{id}-close-fade")),
+                            SpringAnimation::new(crate::design::motion::SPRING_TONE)
+                                .to(close_target)
+                                .with_epsilon(0.01),
+                            move |d, amount| {
+                                let a = amount.clamp(0., 1.);
+                                d.top(px(slot_top + (1. - a) * 2.)).opacity(a)
+                            },
+                        ),
+                    );
+                }
+            }
+        } else if can_close {
             let label = format!("关闭 {}", tab.title);
             node = node.child(
                 div()
@@ -505,6 +737,7 @@ impl Workbench {
                     .right(px(space::XXS))
                     .top(px(space::XXS))
                     .size(px(size::CONTROL_XS))
+                    .rounded(px(radius::SM))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -526,13 +759,25 @@ impl Workbench {
                     })),
             );
         }
-        if tab.unread && (tab.icon_color.is_some() || (!current && !can_close)) {
+        if tab.unread
+            && if side {
+                !can_close
+            } else {
+                tab.icon_color.is_some() || (!current && !can_close)
+            }
+        {
             node = node.child(
                 div()
                     .absolute()
-                    .left(px(19.))
-                    .top(px(4.))
-                    .size(px(5.))
+                    .when_else(
+                        side,
+                        |d| {
+                            d.right(px(space::LG))
+                                .top(px((size::WORKSPACE_ROW - space::SM) / 2. - 1.))
+                                .size(px(space::SM))
+                        },
+                        |d| d.left(px(19.)).top(px(4.)).size(px(5.)),
+                    )
                     .rounded_full()
                     .bg(rgb(t.danger)),
             );
@@ -543,7 +788,7 @@ impl Workbench {
     fn tab_editor(&self, field: &Field, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme();
         let mut line = self.field_line(field, true);
-        line.centered = true;
+        line.centered = !self.tab_ui.is_sidebar();
         line.show_caret = self.cursor_blink_visible(cx);
         line.caret_color = t.focus;
         div()
@@ -551,7 +796,11 @@ impl Workbench {
             .role(Role::TextInput)
             .aria_label("重命名工作区")
             .aria_value(field.value().to_string())
-            .mx(px(TITLE_INSET))
+            .mx(px(if self.tab_ui.is_sidebar() {
+                SIDEBAR_TITLE_START
+            } else {
+                TITLE_INSET
+            }))
             .h(px(size::CONTROL_XS))
             .flex_1()
             .min_w_0()

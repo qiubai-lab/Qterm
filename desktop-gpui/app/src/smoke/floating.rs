@@ -266,7 +266,20 @@ pub(super) async fn exercise(
         child.update(cx, |v, w, _| -> Result<()> {
             #[cfg(windows)]
             check_floating_frame(w)?;
-            let grid = v.env.pane().unwrap().grid.unwrap().bounds;
+            let detached = v.env.pane().unwrap().grid.unwrap();
+            let original = grids[index];
+            let grid = detached.bounds;
+            let tolerance = px(1. / w.scale_factor());
+            ensure!(
+                (grid.size.width - original.bounds.size.width).abs() <= tolerance
+                    && (grid.size.height - original.bounds.size.height).abs() <= tolerance
+                    && detached.size() == original.size(),
+                "detaching pane {index} changed the terminal from {:?} ({:?}) to {:?} ({:?})",
+                original.bounds.size,
+                original.size(),
+                grid.size,
+                detached.size()
+            );
             let panel = v.content_bounds(w);
             // GPUI snaps padding, header and border separately at fractional scales.
             let snap = |value| w.pixel_snap(px(value));

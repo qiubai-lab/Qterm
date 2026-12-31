@@ -3,7 +3,13 @@ use super::*;
 #[test]
 fn only_environment_settings_have_remote_requests() {
     for setting in [
-        Setting::Appearance(AppTheme::Light, SwitchEffect::Float),
+        Setting::Appearance(
+            AppTheme::Light,
+            WorkspacePreferences {
+                effect: SwitchEffect::Float,
+                layout: WorkspaceTabLayout::Sidebar,
+            },
+        ),
         Setting::Typography(Default::default(), FontPreset::Studio),
         Setting::Updates(Default::default()),
     ] {
@@ -54,16 +60,28 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
         ..Default::default()
     };
     // The font draft was created before the theme save finished.
-    Setting::Appearance(AppTheme::Light, SwitchEffect::Float)
-        .save_local(&host, &mut app)
-        .unwrap();
+    Setting::Appearance(
+        AppTheme::Light,
+        WorkspacePreferences {
+            effect: SwitchEffect::Float,
+            layout: WorkspaceTabLayout::Sidebar,
+        },
+    )
+    .save_local(&host, &mut app)
+    .unwrap();
     Setting::Typography(sizes, FontPreset::Studio)
         .save_local(&host, &mut app)
         .unwrap();
     assert_eq!(app.appearance.theme, AppTheme::Light);
-    Setting::Appearance(AppTheme::Dark, SwitchEffect::Float)
-        .save_local(&host, &mut app)
-        .unwrap();
+    Setting::Appearance(
+        AppTheme::Dark,
+        WorkspacePreferences {
+            effect: SwitchEffect::Float,
+            layout: WorkspaceTabLayout::Sidebar,
+        },
+    )
+    .save_local(&host, &mut app)
+    .unwrap();
     assert_eq!(
         app.appearance,
         AppearanceSettings {
@@ -72,7 +90,8 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
         }
     );
     assert_eq!(app.font_preset, FontPreset::Studio);
-    assert_eq!(app.switch_effect, SwitchEffect::Float);
+    assert_eq!(app.workspace.effect, SwitchEffect::Float);
+    assert_eq!(app.workspace.layout, WorkspaceTabLayout::Sidebar);
     assert!(host.security.load().unwrap().is_none());
     assert!(host.terminal.load().unwrap().is_none());
     let backup = host.backup(dir.path()).unwrap();
@@ -113,6 +132,7 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
                 app.appearance
             );
             assert_eq!(editor.font_preset, app.font_preset);
+            assert_eq!(editor.workspace, app.workspace);
             assert_eq!(editor.parse_security().unwrap(), security);
         }
     }
@@ -125,6 +145,62 @@ async fn failed_font_preset_write_does_not_activate_it() {
     std::fs::create_dir(host.root.join("device/font-preset-gpui.json")).unwrap();
     let mut app = AppPreferences::default();
     let setting = Setting::Typography(app.appearance, FontPreset::Classic);
+    assert!(setting.save_local(&host, &mut app).is_err());
+    assert_eq!(app, AppPreferences::default());
+}
+
+#[test]
+fn workspace_preference_reads_legacy_files_and_falls_back_per_field() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let device = root.join("device");
+    fs::create_dir(&device).unwrap();
+    let path = device.join(WORKSPACE_FILE);
+    assert_eq!(
+        WorkspacePreferences::load(root),
+        WorkspacePreferences::default()
+    );
+    for (bytes, effect, layout) in [
+        (
+            r#"{"effect":"float"}"#,
+            SwitchEffect::Float,
+            WorkspaceTabLayout::Top,
+        ),
+        (
+            r#"{"effect":"float","layout":"future"}"#,
+            SwitchEffect::Float,
+            WorkspaceTabLayout::Top,
+        ),
+        (
+            r#"{"effect":"future","layout":"sidebar"}"#,
+            SwitchEffect::Slide,
+            WorkspaceTabLayout::Sidebar,
+        ),
+        ("bad", SwitchEffect::Slide, WorkspaceTabLayout::Top),
+    ] {
+        fs::write(&path, bytes).unwrap();
+        let prefs = WorkspacePreferences { effect, layout };
+        assert_eq!(WorkspacePreferences::load(root), prefs);
+        assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+        prefs.save(root).unwrap();
+        assert_eq!(WorkspacePreferences::load(root), prefs);
+        assert!(prefs.save(&path).is_err());
+    }
+}
+
+#[tokio::test]
+async fn failed_workspace_write_keeps_layout_and_animation() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Desktop::open(root.path().to_owned(), tokio::runtime::Handle::current()).unwrap();
+    fs::create_dir(host.root.join("device").join(WORKSPACE_FILE)).unwrap();
+    let mut app = AppPreferences::default();
+    let setting = Setting::Appearance(
+        app.appearance.theme,
+        WorkspacePreferences {
+            effect: SwitchEffect::Float,
+            layout: WorkspaceTabLayout::Sidebar,
+        },
+    );
     assert!(setting.save_local(&host, &mut app).is_err());
     assert_eq!(app, AppPreferences::default());
 }

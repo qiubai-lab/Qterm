@@ -5,7 +5,7 @@ mod placeholder;
 
 use super::Pane;
 use crate::{
-    design::{size as geometry, space},
+    design::{self, size as geometry, space},
     platform::window::{needs_floating_close_button, titlebar_drag_region},
     ui::tool_with_hint,
     workbench::{Environment, WindowSetup, Workbench},
@@ -18,19 +18,44 @@ use uuid::Uuid;
 
 type Handle = WindowHandle<Workbench>;
 
-fn placement(area: Bounds<Pixels>, count: usize) -> Bounds<Pixels> {
-    // Preserve the visible size and cascade position, including the first
-    // window's distance from the work area edges.
-    let shadow = geometry::FLOAT_SHADOW_INSET;
-    let width = px(geometry::FLOAT_WIDTH + 2. * shadow).min(area.size.width);
-    let height = px(geometry::FLOAT_HEIGHT + 2. * shadow).min(area.size.height);
-    let inset = px(space::XL - shadow + (count % 8) as f32 * geometry::TITLEBAR);
+fn minimum_size() -> Size<Pixels> {
+    let shadow = 2. * geometry::FLOAT_SHADOW_INSET;
+    size(
+        px(geometry::FLOAT_MIN_WIDTH + shadow),
+        px(geometry::FLOAT_MIN_HEIGHT + shadow),
+    )
+}
+
+fn placement(
+    area: Bounds<Pixels>,
+    count: usize,
+    grid: Option<Size<Pixels>>,
+    snap: impl Fn(f32) -> Pixels,
+) -> Bounds<Pixels> {
+    // Preserve the measured content, including unused fractions of a cell.
+    // The floating header can be taller than the original split's header.
+    let panel = if let Some(grid) = grid {
+        let border = snap(design::TERMINAL_BORDER);
+        size(
+            grid.width + (border + snap(design::TERMINAL_PADDING)) * 2.,
+            grid.height
+                + (border + snap(super::GRID_PADDING_Y)) * 2.
+                + snap(geometry::FLOAT_HEADER_HEIGHT),
+        )
+    } else {
+        size(px(geometry::FLOAT_WIDTH), px(geometry::FLOAT_HEIGHT))
+    };
+    let shadow = snap(geometry::FLOAT_SHADOW_INSET);
+    let outer = size(panel.width + shadow * 2., panel.height + shadow * 2.)
+        .max(&minimum_size())
+        .min(&area.size);
+    let inset = snap(space::XL + (count % 8) as f32 * geometry::TITLEBAR) - shadow;
     Bounds::new(
         point(
-            (area.right() - width - inset).max(area.left()),
-            (area.bottom() - height - inset).max(area.top()),
+            (area.right() - outer.width - inset).max(area.left()),
+            (area.bottom() - outer.height - inset).max(area.top()),
         ),
-        size(width, height),
+        outer,
     )
 }
 
@@ -113,13 +138,13 @@ impl Workbench {
         let area = display
             .as_ref()
             .map_or_else(|| window.bounds(), |d| d.visible_bounds());
+        let bounds = placement(area, count, pane.grid.map(|g| g.bounds.size), |value| {
+            window.pixel_snap(px(value))
+        });
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(placement(area, count))),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id: display.map(|d| d.id()),
-            window_min_size: Some(size(
-                px(geometry::FLOAT_MIN_WIDTH + 2. * geometry::FLOAT_SHADOW_INSET),
-                px(geometry::FLOAT_MIN_HEIGHT + 2. * geometry::FLOAT_SHADOW_INSET),
-            )),
+            window_min_size: Some(minimum_size().min(&area.size)),
             titlebar: Some(TitlebarOptions {
                 title: Some(
                     format!("{} · {}", self.env.label(profile_id), crate::APP_TITLE).into(),
@@ -498,14 +523,43 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{geometry, placement, space};
+    use super::{design, geometry, minimum_size, placement, space};
     use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn floating_window_preserves_the_measured_grid_at_each_scale() {
+        let area = Bounds::new(point(px(-1800.), px(30.)), size(px(1800.), px(1100.)));
+        for scale in [1., 1.25, 1.5, 1.6, 2.] {
+            let snap = |v: f32| px((v * scale).round() / scale);
+            let grid = size(snap(759.5), snap(573.5));
+            let bounds = placement(area, 0, Some(grid), snap);
+            assert!(bounds.right() <= area.right() && bounds.bottom() <= area.bottom());
+            let panel = bounds.inset(snap(geometry::FLOAT_SHADOW_INSET));
+            let body = panel.inset(snap(design::TERMINAL_BORDER));
+            let width = body.size.width - snap(design::TERMINAL_PADDING) * 2.;
+            let height = body.size.height
+                - snap(geometry::FLOAT_HEADER_HEIGHT)
+                - snap(crate::terminal::GRID_PADDING_Y) * 2.;
+            assert_eq!(size(snap(width.into()), snap(height.into())), grid);
+        }
+    }
+
+    #[test]
+    fn clamps_each_axis_to_minimum_and_screen_independently() {
+        let area = Bounds::new(point(px(40.), px(30.)), size(px(960.), px(700.)));
+        let tall = placement(area, 0, Some(size(px(110.), px(900.))), px);
+        assert_eq!(tall.size, size(minimum_size().width, area.size.height));
+        assert_eq!(tall.top(), area.top());
+        let wide = placement(area, 7, Some(size(px(1200.), px(64.))), px);
+        assert_eq!(wide.size, size(area.size.width, minimum_size().height));
+        assert_eq!(wide.left(), area.left());
+    }
 
     #[test]
     fn windows_cascade_within_the_selected_display() {
         let area = Bounds::new(point(px(-1800.), px(30.)), size(px(1800.), px(1100.)));
-        let first = placement(area, 0);
-        let second = placement(area, 1);
+        let first = placement(area, 0, None, px);
+        let second = placement(area, 1, None, px);
         let panel = first.inset(px(geometry::FLOAT_SHADOW_INSET));
         assert_eq!(
             panel.size,
@@ -515,11 +569,11 @@ mod tests {
         assert_eq!(area.bottom() - panel.bottom(), px(space::XL));
         assert!(second.left() < first.left() && second.top() < first.top());
         for n in 0..16 {
-            let bounds = placement(area, n);
+            let bounds = placement(area, n, None, px);
             assert!(bounds.left() >= area.left() && bounds.top() >= area.top());
             assert!(bounds.right() <= area.right() && bounds.bottom() <= area.bottom());
         }
         let small = Bounds::new(point(px(40.), px(30.)), size(px(420.), px(280.)));
-        assert_eq!(placement(small, 7), small);
+        assert_eq!(placement(small, 7, None, px), small);
     }
 }

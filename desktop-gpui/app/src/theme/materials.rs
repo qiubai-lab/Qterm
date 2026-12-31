@@ -540,6 +540,236 @@ impl Theme {
         }
     }
 
+    /// Subtle specular top highlight and contact shadow for active sidebar workspace cards.
+    pub fn sidebar_active_row_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => vec![
+                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x00000080))).blur_radius(px(10.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xfcee0a38))).inset(),
+            ],
+            AppTheme::Dark => vec![
+                BoxShadow::new(px(0.), px(3.), Hsla::from(rgba(0x00000061))).blur_radius(px(10.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffff24))).inset(),
+            ],
+            AppTheme::Light => vec![
+                BoxShadow::new(px(0.), px(2.), Hsla::from(rgba(0x1b262217))).blur_radius(px(6.)),
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0xffffffff))).inset(),
+            ],
+        }
+    }
+
+    /// Unified top chrome gradient (Anodized Obsidian) that hands off seamlessly
+    /// into the docked workspace sidebar and right utility rail.
+    pub fn chrome_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.chrome).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x182130ff), 0.),
+                linear_color_stop(rgba(0x111824ff), 1.),
+            ),
+            AppTheme::Dark => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x1d222bff), 0.),
+                linear_color_stop(rgba(0x161a21ff), 1.),
+            ),
+            AppTheme::Light => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0xecefecff), 0.),
+                linear_color_stop(rgba(0xe4e9e6ff), 1.),
+            ),
+        }
+    }
+
+    /// Crisp 1 px top specular rim on the window titlebar.
+    pub fn chrome_top_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        let highlight = match self.kind() {
+            AppTheme::Cyberpunk => rgba(0x00ddeb26),
+            AppTheme::Dark => rgba(0xffffff17),
+            AppTheme::Light => rgba(0xfffffff2),
+        };
+        vec![BoxShadow::new(px(0.), px(1.), Hsla::from(highlight)).inset()]
+    }
+
+    /// Continuous vertical depth gradient shared by the workspace sidebar and
+    /// right utility rail, starting at the exact bottom stop of [`Self::chrome_bg`].
+    pub fn sidebar_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.surface).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x111824ff), 0.),
+                linear_color_stop(rgba(0x090d14ff), 1.),
+            ),
+            AppTheme::Dark => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x161a21ff), 0.),
+                linear_color_stop(rgba(0x0d1015ff), 1.),
+            ),
+            AppTheme::Light => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0xe4e9e6ff), 0.),
+                linear_color_stop(rgba(0xeff3f1ff), 1.),
+            ),
+        }
+    }
+
+    /// Soft inner depth shadow for the borderless 6 px recessed stage well.
+    pub fn stage_well_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00000099)))
+                    .blur_radius(px(7.))
+                    .inset(),
+            ],
+            AppTheme::Dark => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x00000080)))
+                    .blur_radius(px(6.))
+                    .inset(),
+            ],
+            AppTheme::Light => vec![
+                BoxShadow::new(px(0.), px(1.), Hsla::from(rgba(0x1b262210)))
+                    .blur_radius(px(4.))
+                    .inset(),
+            ],
+        }
+    }
+
+    /// Top 1 px inner specular highlight for the docked workspace sidebar.
+    pub fn sidebar_panel_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        let highlight = match self.kind() {
+            AppTheme::Cyberpunk => rgba(0x00ddeb1a),
+            AppTheme::Dark => rgba(0xffffff0f),
+            AppTheme::Light => rgba(0xfffffff2),
+        };
+        vec![BoxShadow::new(px(0.), px(1.), Hsla::from(highlight)).inset()]
+    }
+
+    /// Quiet frosted glass gradient for the gliding active workspace capsule.
+    pub fn sidebar_active_pill_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.selection_surface).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0xffffff1a), 0.),
+                linear_color_stop(rgba(0xffffff0b), 1.),
+            ),
+            AppTheme::Dark => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0xffffff1b), 0.),
+                linear_color_stop(rgba(0xffffff0c), 1.),
+            ),
+            AppTheme::Light => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0xffffffff), 0.),
+                linear_color_stop(rgba(0xf8fbfaff), 1.),
+            ),
+        }
+    }
+
+    /// Crisp 1 px outline for the gliding active workspace capsule.
+    pub fn sidebar_active_pill_border(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.selection_marker, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0xfcee0a42),
+            AppTheme::Dark => rgba(0xffffff1d),
+            AppTheme::Light => rgba(0x1b26221a),
+        }
+    }
+
+    /// Subtle translucent fill for the gliding hover capsule.
+    pub fn sidebar_hover_pill_bg(&self) -> Background {
+        if self.high_contrast {
+            return rgb(self.hover).into();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x00ddeb13), 0.),
+                linear_color_stop(rgba(0x00ddeb06), 1.),
+            ),
+            AppTheme::Dark => linear_gradient(
+                180.,
+                linear_color_stop(rgba(0xffffff0e), 0.),
+                linear_color_stop(rgba(0xffffff06), 1.),
+            ),
+            AppTheme::Light => rgba(0x1b26220c).into(),
+        }
+    }
+
+    /// Hairline border for the gliding hover capsule.
+    pub fn sidebar_hover_pill_border(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.border, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0x00ddeb29),
+            AppTheme::Dark => rgba(0xffffff0e),
+            AppTheme::Light => rgba(0x1b26220c),
+        }
+    }
+
+    /// 1 px architectural vertical rail line connecting an origin group's workspaces.
+    pub fn sidebar_rail_line(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.border, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk | AppTheme::Dark => rgba(0xffffff16),
+            AppTheme::Light => rgba(0x1b26221a),
+        }
+    }
+
+    /// Subtle hover tick along the architectural vertical rail.
+    pub fn sidebar_hover_rail(&self) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.text, 0xff);
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => rgba(0x00ddeb6b),
+            AppTheme::Dark => rgba(0xffffff3d),
+            AppTheme::Light => rgba(0x1b262238),
+        }
+    }
+
+    /// Tight glow on the active 2 px rail accent segment.
+    pub fn sidebar_active_rail_shadow(&self) -> Vec<BoxShadow> {
+        if self.high_contrast {
+            return Vec::new();
+        }
+        match self.kind() {
+            AppTheme::Cyberpunk => vec![
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0xfcee0a85))).blur_radius(px(9.)),
+            ],
+            AppTheme::Dark => vec![
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x75e6cf73))).blur_radius(px(8.)),
+            ],
+            AppTheme::Light => vec![
+                BoxShadow::new(px(0.), px(0.), Hsla::from(rgba(0x167b693d))).blur_radius(px(6.)),
+            ],
+        }
+    }
+
     /// Theme-tinted hover surface for list & menu rows.
     pub fn row_hover_bg(&self) -> Background {
         if self.high_contrast {
@@ -702,6 +932,11 @@ mod tests {
             assert!(!t.floating_window_shadow().is_empty());
             assert!(!t.tooltip_shadow().is_empty());
             assert!(!t.block_active_shadow().is_empty());
+            assert!(!t.sidebar_active_row_shadow().is_empty());
+            assert!(!t.chrome_top_shadow().is_empty());
+            assert!(!t.stage_well_shadow().is_empty());
+            assert!(!t.sidebar_panel_shadow().is_empty());
+            assert!(!t.sidebar_active_rail_shadow().is_empty());
             assert!(t.scrim_bg().a > 0.);
             let thumb = t.scrollbar_thumb();
             let accent = rgb(t.accent);
@@ -713,6 +948,11 @@ mod tests {
             assert!(hc.floating_window_shadow().is_empty());
             assert!(hc.tooltip_shadow().is_empty());
             assert!(hc.block_active_shadow().is_empty());
+            assert!(hc.sidebar_active_row_shadow().is_empty());
+            assert!(hc.chrome_top_shadow().is_empty());
+            assert!(hc.stage_well_shadow().is_empty());
+            assert!(hc.sidebar_panel_shadow().is_empty());
+            assert!(hc.sidebar_active_rail_shadow().is_empty());
         }
     }
 }

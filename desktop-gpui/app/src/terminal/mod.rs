@@ -357,7 +357,7 @@ impl Workbench {
         };
         pane.grid = Some(grid);
         let Some(session) = pane.viewer() else { return };
-        if !session.needs_resize(size) {
+        if self.tab_ui.sidebar_animating() || !session.needs_resize(size) {
             if pane.debounce.take().is_some() {
                 pane.resize_token = pane.resize_token.wrapping_add(1);
             }

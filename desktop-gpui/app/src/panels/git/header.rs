@@ -2,13 +2,90 @@
 use super::*;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
-    theme::{mono, tabular_figures},
-    ui::{ButtonTone, HoverTipExt, action_button, icon},
+    theme::{Theme, mono, tabular_figures},
+    ui::{self, ButtonTone, HoverTipExt, icon},
 };
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, Role, SharedString, div, prelude::*, px,
-    rgb, transparent_black,
+    AnyElement, ClickEvent, Context, Div, FontWeight, IntoElement, Role, SharedString, Window,
+    container_query, div, prelude::*, px, rgb, transparent_black,
 };
+
+/// Minimum width to show both labeled Git empty-state buttons side by side.
+const EMPTY_ACTIONS_WIDTH: f32 = 264.;
+
+/// Layered miniature diagram matching the floating terminal placeholder,
+/// pairing a quiet repository card with an elevated Git accent badge.
+fn git_empty_preview(t: Theme) -> Div {
+    let back = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right(px(space::XL))
+        .bottom(px(space::LG))
+        .rounded(px(radius::LG))
+        .border_1()
+        .border_color(rgb(t.border))
+        .bg(rgb(t.surface))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .h(px(space::XL))
+                .px(px(space::MD))
+                .gap(px(space::XS))
+                .border_b_1()
+                .border_color(rgb(t.subtle))
+                .children(
+                    [t.dim, t.border, t.border]
+                        .map(|ink| div().size(px(space::XS)).rounded_full().bg(rgb(ink))),
+                ),
+        )
+        .child(
+            div()
+                .p(px(space::MD))
+                .flex()
+                .flex_col()
+                .gap(px(space::XS))
+                .children([space::XXXL, space::XL].map(|width| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(space::XS))
+                        .child(div().size(px(space::XS)).rounded_full().bg(rgb(t.dim)))
+                        .child(
+                            div()
+                                .h(px(space::XXS))
+                                .w(px(width))
+                                .rounded_full()
+                                .bg(rgb(t.border)),
+                        )
+                })),
+        );
+    let front = div()
+        .absolute()
+        .bottom_0()
+        .right_0()
+        .w(px(size::FLOAT_PREVIEW_WIDTH / 2.))
+        .h(px(size::CONTROL_LG))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgb(t.accent_bg))
+        .border_1()
+        .border_color(rgb(t.accent))
+        .rounded(px(radius::MD))
+        .shadow(t.tooltip_shadow())
+        .child(ui::icon("git", size::ICON_LG, t.accent));
+    div()
+        .relative()
+        .flex_shrink_0()
+        .w(px(size::FLOAT_PREVIEW_WIDTH))
+        .h(px(size::FLOAT_PREVIEW_HEIGHT))
+        .child(back)
+        .child(front)
+}
 
 pub(super) struct SectionHeader {
     pub id: SharedString,
@@ -17,6 +94,16 @@ pub(super) struct SectionHeader {
     pub collapsed: bool,
     pub top_border: bool,
     pub actions: Vec<AnyElement>,
+}
+
+type EmptyClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui::App)>;
+
+struct EmptyAction {
+    id: SharedString,
+    icon: &'static str,
+    label: &'static str,
+    tone: ButtonTone,
+    on_click: EmptyClick,
 }
 
 impl Workbench {
@@ -29,114 +116,165 @@ impl Workbench {
             .tools
             .get(id)
             .and_then(|tool| tool.git.uninitialized_path.clone());
-        let (title, subtitle_el, actions) = if let Some(path) = uninit_path {
+        let (title, subtitle, mono_subtitle, primary, secondary) = if let Some(path) = uninit_path {
             let init_path = path.clone();
             (
                 "尚未初始化存储库",
-                div()
-                    .max_w(px(360.))
-                    .truncate()
-                    .font_family(mono())
-                    .typo(Type::CAPTION)
-                    .text_color(rgb(t.dim))
-                    .child(path),
-                div()
-                    .mt(px(space::XS))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .child(
-                        action_button(
-                            format!("init-{id}"),
-                            "git",
-                            "初始化存储库",
-                            ButtonTone::Primary,
-                            t,
-                            false,
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.git_operation(
-                                &key_init,
-                                Action::Initialize {
-                                    path: init_path.clone(),
-                                },
-                                cx,
-                            );
-                        })),
-                    )
-                    .child(
-                        action_button(
-                            format!("change-{id}"),
-                            "files",
-                            "更换文件夹",
-                            ButtonTone::Default,
-                            t,
-                            false,
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.open_git_folder_browser(key_open.clone(), false, cx);
-                        })),
-                    ),
+                path,
+                true,
+                EmptyAction {
+                    id: SharedString::from(format!("init-{id}")),
+                    icon: "git",
+                    label: "初始化存储库",
+                    tone: ButtonTone::Primary,
+                    on_click: Box::new(cx.listener(move |v, _, _, cx| {
+                        v.git_operation(
+                            &key_init,
+                            Action::Initialize {
+                                path: init_path.clone(),
+                            },
+                            cx,
+                        );
+                    })),
+                },
+                EmptyAction {
+                    id: SharedString::from(format!("change-{id}")),
+                    icon: "files",
+                    label: "更换文件夹",
+                    tone: ButtonTone::Default,
+                    on_click: Box::new(cx.listener(move |v, _, _, cx| {
+                        v.open_git_folder_browser(key_open.clone(), false, cx);
+                    })),
+                },
             )
         } else {
             (
                 "选择工作区仓库",
-                div()
-                    .max_w(px(300.))
-                    .text_center()
-                    .typo(Type::CAPTION)
-                    .text_color(rgb(t.dim))
-                    .child("Git Block 一次管理一个本机或 SSH 工作区仓库。"),
-                div()
-                    .mt(px(space::XS))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::MD))
-                    .child(
-                        action_button(
-                            format!("choose-{id}"),
-                            "files",
-                            "选择文件夹",
-                            ButtonTone::Primary,
-                            t,
-                            false,
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.open_git_folder_browser(key_open.clone(), false, cx);
-                        })),
-                    )
-                    .child(
-                        action_button(
-                            format!("init-choose-{id}"),
-                            "git",
-                            "初始化仓库",
-                            ButtonTone::Default,
-                            t,
-                            false,
-                        )
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.open_git_folder_browser(key_init.clone(), true, cx);
-                        })),
-                    ),
+                "管理本机或 SSH 工作区仓库".to_owned(),
+                false,
+                EmptyAction {
+                    id: SharedString::from(format!("choose-{id}")),
+                    icon: "files",
+                    label: "选择文件夹",
+                    tone: ButtonTone::Primary,
+                    on_click: Box::new(cx.listener(move |v, _, _, cx| {
+                        v.open_git_folder_browser(key_open.clone(), false, cx);
+                    })),
+                },
+                EmptyAction {
+                    id: SharedString::from(format!("init-choose-{id}")),
+                    icon: "git",
+                    label: "初始化仓库",
+                    tone: ButtonTone::Default,
+                    on_click: Box::new(cx.listener(move |v, _, _, cx| {
+                        v.open_git_folder_browser(key_init.clone(), true, cx);
+                    })),
+                },
             )
         };
+        let subtitle_id = SharedString::from(format!("git-empty-sub-{id}"));
         div()
-            .flex()
             .flex_1()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(space::MD))
-            .p(px(space::XXL))
-            .child(icon("git", 28., t.accent))
-            .child(
+            .min_w_0()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .child(container_query(move |bounds, _, _| {
+                let wide = bounds.width >= px(EMPTY_ACTIONS_WIDTH);
+                let stack = bounds.width < px(2. * size::CONTROL_MD + space::MD + 2. * space::MD);
+                let actions_height = if stack {
+                    2. * size::CONTROL_MD + space::MD
+                } else {
+                    size::CONTROL_MD
+                };
+                let available = f32::from(bounds.height);
+                let show_title = bounds.width >= px(size::FLOAT_PREVIEW_WIDTH)
+                    && available >= actions_height + Type::TITLE.line + 2. * space::XL;
+                let show_subtitle = show_title
+                    && bounds.width >= px(size::FLOAT_PREVIEW_WIDTH + 2. * space::LG)
+                    && available
+                        >= actions_height
+                            + Type::TITLE.line
+                            + Type::CAPTION.line
+                            + space::XS
+                            + 3. * space::XL;
+                let text_height = Type::TITLE.line
+                    + if show_subtitle {
+                        Type::CAPTION.line + space::XS
+                    } else {
+                        0.
+                    };
+                let show_illustration = show_title
+                    && available
+                        >= size::FLOAT_PREVIEW_HEIGHT
+                            + text_height
+                            + actions_height
+                            + 4. * space::XL;
+                let subtitle_max = px((f32::from(bounds.width) - 2. * space::LG).clamp(0., 320.));
+                let render_action = |action: EmptyAction| {
+                    let btn = if wide {
+                        ui::action_button(
+                            action.id,
+                            action.icon,
+                            action.label,
+                            action.tone,
+                            t,
+                            false,
+                        )
+                    } else {
+                        ui::ghost_icon_button(action.id, action.icon, action.label, t)
+                    };
+                    btn.on_click(action.on_click)
+                };
+                let actions = div()
+                    .flex()
+                    .when(stack, |d| d.flex_col())
+                    .gap(px(space::MD))
+                    .child(render_action(primary))
+                    .child(render_action(secondary));
                 div()
-                    .typo(Type::BODY_STRONG)
-                    .text_color(rgb(t.text_strong))
-                    .child(title),
-            )
-            .child(subtitle_el)
-            .child(actions)
+                    .size_full()
+                    .px(px(space::LG))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::XL))
+                    .when(show_illustration, |d| d.child(git_empty_preview(t)))
+                    .when(show_title, |d| {
+                        d.child(
+                            div()
+                                .max_w_full()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(px(space::XS))
+                                .child(
+                                    div()
+                                        .max_w_full()
+                                        .truncate()
+                                        .typo(Type::TITLE)
+                                        .text_color(rgb(t.text_strong))
+                                        .child(title),
+                                )
+                                .when(show_subtitle, |col| {
+                                    col.child(
+                                        div()
+                                            .id(subtitle_id)
+                                            .max_w(subtitle_max)
+                                            .truncate()
+                                            .when(mono_subtitle, |s| {
+                                                s.font_family(mono()).hover_tip(subtitle.clone(), t)
+                                            })
+                                            .typo(Type::CAPTION)
+                                            .text_color(rgb(t.dim))
+                                            .child(subtitle),
+                                    )
+                                }),
+                        )
+                    })
+                    .child(actions)
+            }))
             .into_any_element()
     }
 

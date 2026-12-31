@@ -23,7 +23,7 @@ impl ScrollReveal {
     }
 }
 
-type SeekHistory = Rc<dyn Fn(usize, &mut App)>;
+type Seek<T> = Rc<dyn Fn(T, &mut App)>;
 
 #[derive(Clone)]
 pub enum ScrollMetrics {
@@ -33,7 +33,12 @@ pub enum ScrollMetrics {
         rows: usize,
         history: usize,
         offset: usize,
-        seek: SeekHistory,
+        seek: Seek<usize>,
+    },
+    Pixels {
+        range: f32,
+        offset: f32,
+        seek: Seek<f32>,
     },
 }
 
@@ -55,6 +60,7 @@ impl ScrollMetrics {
                 f32::from(l.max_offset_for_scrollbar().y),
                 -f32::from(l.scroll_px_offset_for_scrollbar().y),
             ),
+            Self::Pixels { range, offset, .. } => (f32::from(bounds.size.height), *range, *offset),
             Self::Terminal {
                 rows,
                 history,
@@ -74,6 +80,7 @@ impl ScrollMetrics {
             Self::Handle(h) => h.set_offset(point(h.offset().x, -h.max_offset().y * progress)),
             Self::List(l) if progress >= 1. => l.scroll_to_end(),
             Self::List(l) => l.set_offset_from_scrollbar(l.max_offset_for_scrollbar() * -progress),
+            Self::Pixels { range, seek, .. } => seek(progress * range, cx),
             Self::Terminal { history, seek, .. } => {
                 seek(((1. - progress) * *history as f32).round() as usize, cx)
             }
