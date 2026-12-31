@@ -611,6 +611,9 @@ impl Workbench {
                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {
                     v.switch(menu.env, cx);
                     if v.env.id == menu.env && !v.env.locked {
+                        if v.env.doc.active_workspace_id != menu.id {
+                            v.change(Action::Switch(menu.id.clone()), cx);
+                        }
                         v.last_pointer = e.position;
                         v.tab_menu(menu.id.clone(), cx);
                     }

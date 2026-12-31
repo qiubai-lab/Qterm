@@ -9,9 +9,9 @@ use crate::{
 use gpui::{prelude::*, *};
 use qterm_core::domain::workspace::SplitDirection;
 
-// Critically damped fast spring (~80 ms settle) so rapid sweeps across rail
-// buttons feel immediate with a crisp emerge/fade and zero chase lag.
-const RAIL_HOVER_SPRING: SpringConfig = SpringConfig::new(1400.0, 74.0, 1.0);
+// Ultra-snappy critically damped spring (~45 ms settle) so hover boxes, icons,
+// and labels respond immediately with a crisp micro-fade and zero perceived lag.
+const RAIL_HOVER_SPRING: SpringConfig = SpringConfig::new(3200.0, 113.0, 1.0);
 
 fn brand_plate(t: Theme) -> Div {
     let right_padding = if cfg!(qterm_dev) {

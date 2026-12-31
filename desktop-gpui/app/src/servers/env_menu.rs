@@ -546,11 +546,16 @@ impl Workbench {
                 );
             for (idx, entry) in recent.into_iter().enumerate() {
                 let origin = entry.origin.clone();
+                let host = entry
+                    .origin
+                    .trim_start_matches("https://")
+                    .trim_start_matches("http://")
+                    .to_owned();
                 sec = sec.child(
                     div()
                         .id(("env-recent", idx))
                         .role(Role::Button)
-                        .h(px(size::CONTROL_LG))
+                        .h(px(size::MENU_ROW_DETAIL))
                         .flex_shrink_0()
                         .px(px(space::MD))
                         .rounded(px(radius::MD))
@@ -571,13 +576,30 @@ impl Workbench {
                                 .items_center()
                                 .gap(px(space::MD))
                                 .min_w_0()
-                                .child(icon("server", size::ICON_XS, t.dim))
+                                .flex_1()
+                                .child(icon("server", size::ICON_SM, t.dim))
                                 .child(
                                     div()
-                                        .typo(Type::BODY_SM)
-                                        .text_color(rgb(t.text))
-                                        .truncate()
-                                        .child(entry.name.clone()),
+                                        .flex()
+                                        .flex_col()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .gap(px(1.))
+                                        .child(
+                                            div()
+                                                .typo(Type::BODY_SM)
+                                                .text_color(rgb(t.text))
+                                                .truncate()
+                                                .child(entry.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .font_family(mono())
+                                                .typo(Type::MICRO)
+                                                .text_color(rgb(t.dim))
+                                                .truncate()
+                                                .child(host),
+                                        ),
                                 ),
                         )
                         .child(
