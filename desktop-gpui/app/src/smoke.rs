@@ -117,6 +117,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "public-key" => Some(public_key::exercise(handle, &this, cx).await),
         "parity" => Some(parity::exercise(handle, &this, cx).await),
         "panel-ime" => Some(panel_ime::exercise(handle, &this, cx).await),
+        "terminal-ime" => Some(panel_ime::terminal(handle, &this, cx).await),
         "file-filter" => Some(parity::file_filter(handle, &this, cx).await),
         "file-selection" => Some(parity::file_selection(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),

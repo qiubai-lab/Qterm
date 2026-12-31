@@ -135,7 +135,7 @@ async fn check(view: &View, cx: &mut AsyncApp, name: &str) -> Result<Position> {
             let caret = v.caret?;
             let pane = v.env.pane()?;
             if pane.search.is_none() {
-                let (pos, _) = pane.frame.as_ref()?.cursor?;
+                let pos = pane.frame.as_ref()?.cursor_position?;
                 let grid = pane.grid?;
                 if caret != grid.cell(pos, 1) {
                     return None;

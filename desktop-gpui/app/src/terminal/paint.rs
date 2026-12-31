@@ -206,12 +206,12 @@ impl Paint<'_> {
     }
 
     fn cursor(&self, window: &mut Window, cx: &mut App, face: Font) {
-        let Some((pos, shape)) = self.frame.cursor else {
-            return;
-        };
         let g = self.grid;
-        let mut rect = g.cell(pos, 1);
         if !self.marked.is_empty() && self.focused {
+            let Some(pos) = self.frame.cursor_position else {
+                return;
+            };
+            let mut rect = g.cell(pos, 1);
             let text = self.marked.replace(['\r', '\n'], " ");
             let style = Style {
                 fg: self.theme.text,
@@ -236,10 +236,11 @@ impl Paint<'_> {
                 .max(g.bounds.left());
             window.paint_quad(fill(rect, rgb(style.bg)));
             let _ = line.paint(rect.origin, g.height, TextAlign::Left, None, window, cx);
-        } else {
+        } else if let Some((pos, shape)) = self.frame.cursor {
             if self.focused && !self.cursor_visible {
                 return;
             }
+            let mut rect = g.cell(pos, 1);
             match (self.focused, shape) {
                 (true, Cursor::Block) => return,
                 (true, Cursor::Bar) => rect.size.width = px(2.),

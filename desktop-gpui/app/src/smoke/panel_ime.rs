@@ -45,6 +45,52 @@ fn caret(view: &View, w: &mut Window, cx: &mut App) -> Result<Bounds<Pixels>> {
     })?
 }
 
+/// Replay a self-drawn TUI cursor without requiring a particular editor or IME.
+pub(super) async fn terminal(
+    handle: AnyWindowHandle,
+    view: &View,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    use qterm_terminal::{Position, Role, Screen};
+
+    let size = super::tui::until(view, cx, "terminal IME", |_| true).await?;
+    handle.update(cx, |_, w, cx| {
+        ensure!(w.is_window_active(), "terminal IME needs an active window");
+        let mut screen = Screen::new(Role::Desktop, size);
+        screen.write(b"\x1b[?25l");
+        for (output, row, col) in [
+            ("\x1b[3;6H\x1b[7m \x1b[0m\x1b[6G", 2, 5),
+            ("你好\x1b[7m \x1b[0m\x1b[10G", 2, 9),
+            ("\x1b[8G", 2, 7),
+            ("\r\n\x1b[6G", 3, 5),
+        ] {
+            screen.write(output.as_bytes());
+            let frame = screen.frame();
+            ensure!(frame.cursor.is_none());
+            let expected = view
+                .update(cx, |v, cx| {
+                    let id = v.env.active().to_owned();
+                    let pane = v.env.panes.get_mut(&id)?;
+                    pane.frame = Some(frame.into());
+                    pane.damaged = false;
+                    cx.notify();
+                    Some(pane.grid?.cell(Position { row, col }, 1))
+                })?
+                .context("missing terminal grid")?;
+            ensure!(
+                caret(view, w, cx)? == expected,
+                "wrong anchor at {row},{col}"
+            );
+            view.update(cx, |v, cx| {
+                v.replace_and_mark_text_in_range(None, "ni hao", None, w, cx)
+            })?;
+            ensure!(caret(view, w, cx)? == expected, "preedit moved the anchor");
+            view.update(cx, |v, cx| v.unmark_text(w, cx))?;
+        }
+        Ok(())
+    })?
+}
+
 fn compose(view: &View, w: &mut Window, cx: &mut App, label: &str) -> Result<()> {
     // An occluded test window may not receive activation from the OS.
     view.update(cx, |v, cx| {

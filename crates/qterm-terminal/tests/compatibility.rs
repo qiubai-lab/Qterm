@@ -51,6 +51,11 @@ fn xterm6_streams_produce_same_cells_modes_cursor_and_query_replies() {
             let restored = fresh.frame();
             assert_eq!(restored.modes, f.modes);
             assert_eq!(restored.cursor, f.cursor, "{} cursor", case["name"]);
+            assert_eq!(
+                restored.cursor_position, f.cursor_position,
+                "{}",
+                case["name"]
+            );
             assert_eq!(restored.history, f.history, "{} history", case["name"]);
             for row in 0..f.size.rows {
                 for col in 0..f.size.columns {
@@ -72,6 +77,40 @@ fn xterm6_streams_produce_same_cells_modes_cursor_and_query_replies() {
             );
         }
     }
+}
+
+#[test]
+fn hidden_cursor_tracks_a_tui_insertion_point_only_inside_the_viewport() {
+    let mut screen = Screen::new(Role::Desktop, Size::new(20, 3));
+    // Draw an inverse space and park the hidden cursor on it, as Kimi Code does.
+    screen.write(b"\x1b[?25l\x1b[2;6H\x1b[7m \x1b[0m\x1b[6G");
+    let frame = screen.frame();
+    assert!(frame.row(1)[5].inverse);
+    assert_eq!(frame.cursor, None);
+    assert_eq!(frame.cursor_position, Some(Position { row: 1, col: 5 }));
+
+    screen.write("中文".as_bytes());
+    assert_eq!(
+        screen.frame().cursor_position,
+        Some(Position { row: 1, col: 9 })
+    );
+    screen.write(b"\x1b[2D");
+    assert_eq!(
+        screen.frame().cursor_position,
+        Some(Position { row: 1, col: 7 })
+    );
+    screen.write(b"\r\n\r\n");
+    assert_eq!(
+        screen.frame().cursor_position,
+        Some(Position { row: 2, col: 0 })
+    );
+    screen.scroll(1);
+    assert_eq!(screen.frame().cursor_position, None);
+    assert!(screen.live());
+    assert_eq!(screen.frame().cursor, None);
+    screen.write(b"\x1b[?25h");
+    let frame = screen.frame();
+    assert_eq!(frame.cursor.unwrap().0, frame.cursor_position.unwrap());
 }
 
 #[test]

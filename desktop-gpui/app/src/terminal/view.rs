@@ -183,7 +183,7 @@ impl Workbench {
             String::new()
         };
         let cursor_visible = !terminal_focus || self.cursor_blink_visible(cx);
-        let cursor = frame.as_ref().and_then(|f| f.cursor);
+        let cursor_position = frame.as_ref().and_then(|f| f.cursor_position);
         let background = frame.as_ref().map_or(t.canvas, |f| f.colors.background);
         // Only materialize rendered cells when the platform has an active
         // accessibility client. No scrollback, unfocused panes or dialogs.
@@ -224,7 +224,7 @@ impl Workbench {
             self.dialogs.is_empty() && self.popover.is_none() && self.selection.is_none();
         let measure = move |grid: GridBox, cx: &mut App| {
             let _ = view.update(cx, |v, cx| {
-                if terminal_focus && let Some((p, _)) = cursor {
+                if terminal_focus && let Some(p) = cursor_position {
                     v.caret = Some(grid.cell(p, 1));
                 }
                 v.measured(&block, grid, cx);

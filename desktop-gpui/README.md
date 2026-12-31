@@ -23,6 +23,8 @@
 
 在图形桌面执行 `QTERM_SMOKE_SCENE=panel-ime cargo run --locked -p qterm-desktop -- --smoke` 可检查 Git 提交框、文件路径、文件名筛选、正文编辑和文内搜索。测试使用临时仓库，通过 GPUI 输入接口模拟拼音预编辑和中文上屏，核对每次输入和工作台重绘后的光标与候选窗定位。
 
+将场景替换为 `terminal-ime` 并保持测试窗口在前台，可检查终端程序隐藏原生光标时的输入法定位。测试回放自绘光标、中文上屏、左移和换行，核对拼音预编辑前后 GPUI 返回的候选窗坐标，无需安装特定编辑器或输入法。
+
 在图形桌面执行 `QTERM_SMOKE_SCENE=scrollbar cargo run --locked -p qterm-desktop -- --smoke` 可检查终端回滚、文件列表和编辑器的滚动条。测试使用临时目录，覆盖边缘悬停、点击轨道、跨区域拖动和松手。
 
 在图形桌面执行 `QTERM_SMOKE_SCENE=links cargo run --locked -p qterm-desktop -- --smoke` 可检查链接悬停、跨行网址、拖选、取消和确认。测试在临时目录记录浏览器请求，不访问网址或系统剪贴板。

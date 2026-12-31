@@ -123,6 +123,9 @@ pub struct Frame {
     pub colors: Arc<crate::Colors>,
     pub size: Size,
     pub cells: Vec<Cell>,
+    /// Logical position in the viewport, even when a TUI draws its own cursor.
+    pub cursor_position: Option<Position>,
+    /// Cursor to draw when the application enables DECTCEM.
     pub cursor: Option<(Position, Cursor)>,
     pub modes: Modes,
     pub offset: usize,
@@ -213,14 +216,13 @@ impl Screen {
             CursorShape::Underline => Cursor::Underline,
             _ => Cursor::Block,
         };
-        let cursor = (self.term.mode().contains(TermMode::SHOW_CURSOR) && row < self.size.rows)
-            .then_some((
-                Position {
-                    row,
-                    col: point.column.0,
-                },
-                shape,
-            ));
+        let cursor_position = (row < self.size.rows).then_some(Position {
+            row,
+            col: point.column.0,
+        });
+        let cursor = cursor_position
+            .filter(|_| self.term.mode().contains(TermMode::SHOW_CURSOR))
+            .map(|position| (position, shape));
         Frame {
             colors: self.frame_colors(),
             size: self.size,
@@ -229,6 +231,7 @@ impl Screen {
             history: grid.history_size(),
             wrapped,
             modes: self.modes(),
+            cursor_position,
             cursor,
             selection: self.term.selection_to_string(),
         }
