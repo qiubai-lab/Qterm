@@ -13,6 +13,7 @@ use std::{
 };
 use tokio::sync::watch;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 mod status;
 pub(crate) use status::Status;
@@ -27,6 +28,23 @@ impl Drop for Flight {
     fn drop(&mut self) {
         self.cancel.cancel();
     }
+}
+
+pub(crate) fn confirmation_dialog(id: Uuid, text: Zeroizing<String>) -> Dialog {
+    let lines = text.replace("\r\n", "\n").split(['\r', '\n']).count();
+    let msg = format!(
+        "剪贴板包含 {lines} 行、{} 个字符。确认后发送到当前终端。",
+        text.encode_utf16().count()
+    );
+    Dialog::new("确认粘贴")
+        .description(msg)
+        .footer()
+        .require_explicit_choice(lines > 1)
+        .action("close", "取消", |v, _, _, _| v.pasting = None)
+        .primary_action("copy", "粘贴到终端", move |v, _, _, cx| {
+            v.commit_paste(id, &text, cx);
+        })
+        .cancel(|v, _, _, _| v.pasting = None)
 }
 
 impl Workbench {
@@ -78,22 +96,7 @@ impl Workbench {
                         v.message("一次最多粘贴 4 MiB", cx)
                     }
                     Ok(Payload::Text(text)) if input::confirm_paste(&text) => {
-                        let msg = format!(
-                            "剪贴板包含 {} 行、{} 个字符。确认后发送到当前终端。",
-                            text.replace("\r\n", "\n").split(['\r', '\n']).count(),
-                            text.encode_utf16().count()
-                        );
-                        v.show(
-                            Dialog::new("确认粘贴")
-                                .description(msg)
-                                .footer()
-                                .action("close", "取消", |v, _, _, _| v.pasting = None)
-                                .primary_action("copy", "粘贴到终端", move |v, _, _, cx| {
-                                    v.commit_paste(id, &text, cx);
-                                })
-                                .cancel(|v, _, _, _| v.pasting = None),
-                            cx,
-                        )
+                        v.show(confirmation_dialog(id, text), cx)
                     }
                     Ok(Payload::Text(text)) => {
                         v.commit_paste(id, &text, cx);

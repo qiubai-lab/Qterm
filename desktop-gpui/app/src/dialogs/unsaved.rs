@@ -294,12 +294,15 @@ mod tests {
     fn enter_cancels_and_navigation_follows_the_visible_actions() {
         let env = environment();
         let mut d = Dialog::unsaved_workspace(&env, "写入失败", env.id, 1);
-        assert_eq!(d.choices[d.enter_choice()].label, "取消");
+        assert_eq!(d.choices[d.enter_choice().unwrap()].label, "取消");
         assert!(d.navigate("right", false, false));
-        assert_eq!(d.choices[d.enter_choice()].label, "重试保存");
+        assert_eq!(d.choices[d.enter_choice().unwrap()].label, "重试保存");
         assert!(d.navigate("left", false, false));
         assert!(d.navigate("tab", true, false));
-        assert_eq!(d.choices[d.enter_choice()].tone, ButtonTone::Danger);
+        assert_eq!(
+            d.choices[d.enter_choice().unwrap()].tone,
+            ButtonTone::Danger
+        );
         let mut form = Dialog::new("重命名").field("名称", "布局");
         assert!(!form.navigate("left", false, false));
     }
@@ -316,7 +319,7 @@ mod tests {
         assert_eq!(d.choices[2].label, "切换到该环境");
         let d = Dialog::unsaved_workspace(&env, "写入失败", env.id, 1);
         assert_eq!(d.choices.len(), 2);
-        assert_eq!(d.choices[d.enter_choice()].label, "取消退出");
+        assert_eq!(d.choices[d.enter_choice().unwrap()].label, "取消退出");
     }
 
     #[test]

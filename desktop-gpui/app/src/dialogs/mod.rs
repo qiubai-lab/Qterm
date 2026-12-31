@@ -42,6 +42,7 @@ pub struct Dialog {
     choices: Vec<Choice>,
     pending: Option<(usize, &'static str)>,
     pub selected: usize,
+    awaiting_choice: bool,
     cancel: Option<Callback>,
     pub error: Option<String>,
     pub persistent: bool,
@@ -86,6 +87,7 @@ impl Dialog {
             choices: Vec::new(),
             pending: None,
             selected: 0,
+            awaiting_choice: false,
             cancel: None,
             error: None,
             persistent: false,
@@ -938,8 +940,9 @@ impl Workbench {
             "escape" => self.dismiss(window, cx),
             "enter" | "return" if dialog.picker_selected() => self.submit_top_dialog(window, cx),
             "enter" | "return" => {
-                let index = dialog.enter_choice();
-                self.finish(Some(index), window, cx);
+                if let Some(index) = dialog.enter_choice() {
+                    self.finish(Some(index), window, cx);
+                }
             }
             _ if dialog.navigate_picker(key) => {}
             _ if dialog.navigate(key, m.shift, self.notice.is_some()) => self.marked.abandon(),

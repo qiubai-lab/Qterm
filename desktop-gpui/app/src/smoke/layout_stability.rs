@@ -7,7 +7,7 @@ use crate::dialogs::Dialog;
 use crate::popover::Popover;
 use crate::settings::editor::{FONT_ROWS, SettingsTab};
 use anyhow::{Context, Result, ensure};
-use gpui::{AnyWindowHandle, AsyncApp, Bounds, Pixels, WeakEntity, point, px, size};
+use gpui::{AnyWindowHandle, AsyncApp, Bounds, Keystroke, Pixels, WeakEntity, point, px, size};
 use qterm_core::domain::settings::AppTheme;
 use std::time::Duration;
 
@@ -101,13 +101,30 @@ pub(super) async fn exercise(
     });
     check_bounds!("pin-off");
 
-    // 4. Switch across all three themes.
+    // 4. Switch themes with a multiline paste pending, without reading the clipboard.
+    this.update(cx, |v, cx| {
+        let dialog = crate::terminal::paste::confirmation_dialog(
+            uuid::Uuid::nil(),
+            "one\ntwo".to_owned().into(),
+        );
+        v.show(dialog, cx);
+    })?;
+    let key = |key, cx: &mut AsyncApp| {
+        handle.update(cx, |_, w, cx| {
+            w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+        })
+    };
     for theme in [AppTheme::Light, AppTheme::Cyberpunk, AppTheme::Dark] {
         let _ = this.update(cx, |v, cx| {
             v.app_settings.appearance.theme = theme;
             cx.notify();
         });
         check_bounds!(format!("theme-{theme:?}"));
+        key("enter", cx)?;
+        ensure!(
+            this.update(cx, |v, _| v.dialogs.len() == 1)?,
+            "Enter activated a paste action without a selection"
+        );
         // Check the cached frame that GPUI actually paints. Palette updates
         // cross the parser thread and may arrive on the next render.
         let mut applied = false;
@@ -143,6 +160,9 @@ pub(super) async fn exercise(
             ensure!(native == expected, "{theme:?} has {native:?} window chrome");
         }
     }
+    key("escape", cx)?;
+    ensure!(this.update(cx, |v, _| v.dialogs.is_empty())?);
+    check_bounds!("paste-dismissed");
 
     // The font presets, size controls and preview must fit even at minimum window size.
     let scroll = this

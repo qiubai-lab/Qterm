@@ -364,7 +364,7 @@ impl Workbench {
                 body = body.child(feedback_slot(error.map(String::as_str), true, t));
             }
             for (i, choice) in d.choices.iter().enumerate() {
-                let active = i + d.fields.len() == d.selected;
+                let active = d.focused_choice() == Some(i);
                 let primary = choice.tone == ButtonTone::Primary
                     || (choice.tone == ButtonTone::Default && i == 0 && !d.fields.is_empty());
                 let danger = matches!(choice.tone, ButtonTone::Danger | ButtonTone::DangerFilled);
@@ -567,7 +567,7 @@ impl Workbench {
             });
         for (i, choice) in d.choices.iter().enumerate() {
             // The login form's last tab stop is the trust switch.
-            let active = d.server_login_dialog.is_none() && i + d.fields.len() == d.selected;
+            let active = d.server_login_dialog.is_none() && d.focused_choice() == Some(i);
             let prominent = matches!(choice.tone, ButtonTone::Primary | ButtonTone::DangerFilled);
             let status = d.pending_status(i);
             let disabled = (invalid_color && choice.tone == ButtonTone::Primary)

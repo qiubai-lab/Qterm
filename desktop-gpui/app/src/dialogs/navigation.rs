@@ -16,15 +16,28 @@ impl Dialog {
             && self.selected == self.fields.len() + self.choices.len()
     }
 
-    pub(super) fn enter_choice(&self) -> usize {
-        self.selected
-            .checked_sub(self.fields.len())
-            .unwrap_or_else(|| {
+    pub(crate) fn require_explicit_choice(mut self, required: bool) -> Self {
+        self.awaiting_choice = required;
+        self
+    }
+
+    pub(super) fn focused_choice(&self) -> Option<usize> {
+        if self.awaiting_choice {
+            return None;
+        }
+        self.selected.checked_sub(self.fields.len())
+    }
+
+    pub(super) fn enter_choice(&self) -> Option<usize> {
+        if self.selected < self.fields.len() {
+            return Some(
                 self.choices
                     .iter()
                     .position(|c| c.tone == ButtonTone::Primary)
-                    .unwrap_or(0)
-            })
+                    .unwrap_or(0),
+            );
+        }
+        self.focused_choice()
     }
 
     pub(super) fn navigate_picker(&mut self, key: &str) -> bool {
@@ -53,7 +66,12 @@ impl Dialog {
         if count == 0 {
             return false;
         }
-        self.selected = (self.selected + if previous { count - 1 } else { 1 }) % count;
+        self.selected = if self.awaiting_choice {
+            self.awaiting_choice = false;
+            if previous { count - 1 } else { 0 }
+        } else {
+            (self.selected + if previous { count - 1 } else { 1 }) % count
+        };
         if picker {
             if self.picker_selected() {
                 self.scroll.scroll_to_item(0);
@@ -69,5 +87,49 @@ impl Dialog {
             self.scroll.scroll_to_item(self.selected + offset);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Dialog;
+    use crate::terminal::paste::confirmation_dialog;
+    use uuid::Uuid;
+
+    #[test]
+    fn multiline_paste_waits_for_keyboard_selection() {
+        for text in ["one\ntwo", "one\r\ntwo", "one\r", "one\n"] {
+            let mut dialog = confirmation_dialog(Uuid::nil(), text.to_owned().into());
+            assert_eq!(dialog.focused_choice(), None);
+            assert_eq!(dialog.enter_choice(), None);
+            assert!(dialog.navigate("tab", false, false));
+            assert_eq!(dialog.focused_choice(), Some(0));
+            assert_eq!(dialog.choices[dialog.enter_choice().unwrap()].label, "取消");
+            assert!(dialog.navigate("tab", false, false));
+            assert_eq!(
+                dialog.choices[dialog.enter_choice().unwrap()].label,
+                "粘贴到终端"
+            );
+        }
+    }
+
+    #[test]
+    fn reverse_navigation_starts_at_the_last_choice() {
+        let mut dialog = confirmation_dialog(Uuid::nil(), "one\ntwo".to_owned().into());
+        assert!(dialog.navigate("tab", true, false));
+        assert_eq!(dialog.focused_choice(), Some(1));
+        assert_eq!(dialog.enter_choice(), Some(1));
+    }
+
+    #[test]
+    fn single_line_paste_and_forms_keep_their_default_actions() {
+        let dialog = confirmation_dialog(Uuid::nil(), "x".repeat(1001).into());
+        assert_eq!(dialog.enter_choice(), Some(0));
+        let form = Dialog::new("重命名")
+            .field("名称", "")
+            .action("close", "取消", |_, _, _, _| {})
+            .primary_action("check", "确定", |_, _, _, _| {});
+        assert_eq!(form.focused_choice(), None);
+        assert_eq!(form.enter_choice(), Some(1));
     }
 }
