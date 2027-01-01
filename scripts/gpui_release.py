@@ -58,6 +58,13 @@ def tested_image(image, sha):
     return refs[0]
 
 
+def publish_image(source, destination):
+    run("docker", "buildx", "imagetools", "create", "--prefer-index=false", "--tag", destination, source)
+    manifest = output("docker", "buildx", "imagetools", "inspect", destination)
+    check(re.search(r"(?m)^Digest:\s+" + re.escape(source.split("@")[1]) + r"\s*$", manifest),
+          f"{destination} digest differs from the tested image")
+
+
 def main():
     tag = os.environ["GITHUB_REF_NAME"]
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -96,13 +103,10 @@ def main():
     release = json.loads(output("gh", "api", f"repos/{repo}/releases/{draft['databaseId']}"))
     verify_draft(release, tag, files)
 
-    destination = f"{image}:{tag}"
-    run("docker", "buildx", "imagetools", "create", "--prefer-index=false", "--tag", destination, source)
-    manifest = output("docker", "buildx", "imagetools", "inspect", destination)
-    check(re.search(r"(?m)^Digest:\s+" + re.escape(source.split("@")[1]) + r"\s*$", manifest),
-          "Published container digest differs from the tested image")
+    publish_image(source, f"{image}:{tag}")
+    publish_image(source, f"{image}:latest")
     run("gh", "release", "edit", tag, "--notes-file", notes, "--draft=false", "--latest")
-    print(f"Published {tag} with {len(files)} assets and {destination} ({source})")
+    print(f"Published {tag} with {len(files)} assets and {image}:{tag}, {image}:latest ({source})")
 
 
 if __name__ == "__main__":

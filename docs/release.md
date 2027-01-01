@@ -1,6 +1,6 @@
 # 构建和发布
 
-桌面和服务端分别构建。正式版本将同一提交的两个桌面平台和容器一起发布。
+`main` 推送用于开发验证，服务端通过检查和容器验收后推送 `:main` 和 `:sha-<完整提交 SHA>`。推送与项目版本一致的 `vX.Y.Z` 标签时，流水线打包桌面客户端，给同一提交的已验收镜像添加 `:vX.Y.Z` 和 `:latest`，并发布 GitHub Release。
 
 | 工作流 | 目标 | 产物 |
 | --- | --- | --- |
@@ -32,23 +32,24 @@ gh run watch RUN_ID --exit-status
 
 ## 自动触发范围
 
-分支推送和 PR 按文件路径筛选，手动运行与桌面版本标签不受路径限制。
+`main` 每次推送都会运行[服务端检查](../.github/workflows/check-server.yml)，成功后构建、验收并推送开发镜像。即使只修改桌面代码，发布时也能按提交 SHA 找到对应镜像。`main` 的桌面和站点检查、开发分支推送和 PR 仍按文件路径筛选。
 
 | 改动 | PR 和开发分支 | `main` 推送 |
 | --- | --- | --- |
-| 原生桌面、打包脚本和图标 | PR 和 `dev` 运行双平台检查 | 同样检查 |
-| 服务端、Dockerfile 和 Compose | PR、`dev` 和 `dev-webruntime` 验证服务 | 验证服务、构建并验收镜像，成功后发布 |
-| 共享 `crates/` | 同时触发适用的桌面与服务端检查 | 同时执行上述两项 |
-| 官网、浏览器演示和相关配置 | 面向 `main` 的 PR 验证站点 | 验证并发布 Pages |
+| 原生桌面、打包脚本和图标 | PR 和 `dev` 运行双平台检查 | 额外运行双平台检查 |
+| 服务端、Dockerfile 和 Compose | PR、`dev` 和 `dev-webruntime` 验证服务 | 验证服务并推送开发镜像 |
+| 共享 `crates/` | 同时触发适用的桌面与服务端检查 | 额外运行双平台检查 |
+| 官网、浏览器演示和相关配置 | 面向 `main` 的 PR 验证站点 | 额外验证站点，不上传或部署 Pages |
 
-每条工作流的 YAML 改动也会触发对应检查。普通桌面检查包含格式、Clippy、工作区测试、原生 API 与远程会话集成测试。依赖审计覆盖 `desktop-gpui/Cargo.lock` 和 `crates/Cargo.lock`。只有手动运行和版本标签需要额外编译桌面 release 包。
+工作流 YAML 改动也会触发站点任务中的工作流回归测试。普通桌面检查包含格式、Clippy、工作区测试、原生 API 与远程会话集成测试。依赖审计覆盖 `desktop-gpui/Cargo.lock` 和 `crates/Cargo.lock`。只有手动运行和版本标签需要额外编译桌面 release 包。发布官网请在 `main` 上手动运行 `site.yml`。
 
 ## 发布桌面和版本化容器
 
 1. 将 [desktop-gpui/Cargo.toml](../desktop-gpui/Cargo.toml) 和 [crates/Cargo.toml](../crates/Cargo.toml) 的 `[workspace.package].version` 同步为 `X.Y.Z`，在两个工作区分别运行 `cargo metadata --format-version 1`，一并提交两个 `Cargo.lock`。
 2. 在目标提交上完成分支验证。检查两个平台的下载、升级、卸载与回退。GPUI 仍使用独立的 `dev.qterm.gpui` 和 `~/.qterm-gpui`，先备份，再用副本验证迁移。不要让两个客户端同时写入同一配置目录。
-3. 合并至 `main`，等待目标提交的检查和镜像验收通过，确认 GHCR 已有对应的 `sha-<完整提交 SHA>`。若路径过滤跳过了镜像构建，在同一 `main` 提交上手动运行 `server.yml` 并启用 `publish_image`。
-4. 从该提交推送 `vX.Y.Z` 标签。工作流检查标签、桌面和服务端版本一致，依赖审计和双平台构建成功后，核验三个安装包及同名校验文件，生成 `SHA256SUMS`。只有 GitHub 草稿中七份文件的名称和 SHA-256 全部匹配，才会给已验收的 Linux AMD64 镜像添加 `vX.Y.Z` 标签，并在确认镜像摘要不变后公开 Release。镜像摘要也写入发布说明。
+3. 合并至 `main`，等待目标提交的检查和镜像推送成功。在 **Remote API server** 的任务摘要中确认 `sha-<完整提交 SHA>`。连续推送可能取消较早的运行，请选取已完成镜像验收和推送的提交。
+4. 从该提交推送 `vX.Y.Z` 标签。工作流检查标签、桌面和服务端版本一致，依赖审计和双平台构建成功后，核验三个安装包及同名校验文件，生成 `SHA256SUMS`。发布脚本按完整提交 SHA 拉取镜像，核对平台和提交号。缺少对应镜像会停止发布，不会回退到 `:main`。
+5. GitHub 草稿中七份文件的名称和 SHA-256 全部匹配后，发布脚本按同一个镜像摘要依次推送 `:vX.Y.Z` 和 `:latest`。两个标签的摘要都验证通过后才会公开 Release。发布说明中包含该摘要。
 
 上传或镜像校验中断时，检查失败任务并从同一标签重跑。发布脚本可继续未发布的草稿，拒绝替换已公开的 Release。
 
@@ -68,4 +69,11 @@ CI、`make package` 和 `mise run install-local` 从 [macos 目录](../desktop-g
 
 如需在 `main` 手动发布，勾选 `publish_image` 或执行 `gh workflow run server.yml --ref main -f publish_image=true`。容器任务用仓库的 `GITHUB_TOKEN` 写入 GHCR。若同名包已有独立权限，在 **Manage Actions access** 中为仓库授权。匿名拉取需要将包可见性设为 public。
 
-成功后在 **Container (linux/amd64)** 的 Summary 查看 `main`、`latest`、`sha-<完整提交 SHA>` 和 digest。重建时基础镜像可能变化，固定部署请使用 `QTERM_IMAGE=ghcr.io/qiubai-lab/qterm@sha256:…`。详见[容器部署与回退](container-deployment.md)。
+成功后在 **Container (linux/amd64)** 的 Summary 查看 `main`、`sha-<完整提交 SHA>` 和 digest。开发测试可在部署目录的 `.env` 中设置 `QTERM_IMAGE=ghcr.io/qiubai-lab/qterm:main`，然后运行以下命令。
+
+```sh
+docker compose pull qterm
+docker compose up -d --no-build --wait
+```
+
+默认的 `:latest` 仅在版本发布流程中更新。重建时基础镜像可能变化，固定部署请使用 `QTERM_IMAGE=ghcr.io/qiubai-lab/qterm@sha256:…`。详见[容器部署与回退](container-deployment.md)。

@@ -2,21 +2,8 @@ name: Remote API server
 
 on:
   push:
-    branches: [main, dev, dev-webruntime]
-    paths: &server_paths
-      - "crates/**"
-      - "desktop-gpui/Cargo.toml"
-      - "rust-toolchain.toml"
-      - "rustfmt.toml"
-      - "Dockerfile"
-      - ".dockerignore"
-      - "compose*.yaml"
-      - "scripts/*server*"
-      - "scripts/native_package.py"
-      - "scripts/gpui_release.py"
-      - ".github/workflows/server.yml"
-  pull_request:
-    paths: *server_paths
+    # A release can tag any main commit, including a desktop-only change.
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish_image:
@@ -31,63 +18,9 @@ concurrency:
   group: api-server-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   verify:
-    name: Linux quality and runtime acceptance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install Rust check components
-        shell: bash
-        run: |
-          rustup component add rustfmt clippy
-          cargo fmt --version
-          cargo clippy --version
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Install acceptance dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes openssh-server
-          sudo mkdir -p /run/sshd
-          python -m pip install websockets==13.1
-      - name: Test local server setup and acceptance fixtures
-        run: |
-          python scripts/test-dev-server.py
-          python scripts/test-server-fixtures.py
-      - name: Check API runtime dependencies
-        run: python scripts/package-server.py --check-graphs
-      - name: Check the headless Rust workspace
-        working-directory: crates
-        run: |
-          cargo fmt --all -- --check
-          cargo test --workspace --all-targets --all-features --locked
-          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo build --manifest-path crates/Cargo.toml --locked -p qterm-server
-      - name: Verify HTTP, WebSocket, local PTY and SSH behavior
-        run: |
-          python scripts/test-server-live.py
-          python scripts/test-server-local.py
-          python scripts/test-server-retention.py
-          python scripts/test-server-screen-recovery.py
-          python scripts/test-server-takeover.py
-          python scripts/test-server-blocks.py
-          python scripts/test-server-blocks-ssh.py
-          python scripts/test-server-clipboard.py
-          python scripts/test-server-clipboard.py --ssh
-          python scripts/test-server-observation.py
-          python scripts/test-server-observation-ssh.py
-          python scripts/test-server-access-log.py
+    uses: ./.github/workflows/check-server.yml
 
   container:
     name: Container (linux/amd64)
@@ -121,9 +54,8 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
           tags: |
-            type=ref,event=branch
             type=sha,format=long
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
       - name: Build and load the image for acceptance
         uses: docker/build-push-action@v7
         with:

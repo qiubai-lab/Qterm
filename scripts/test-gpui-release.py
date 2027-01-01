@@ -1,9 +1,11 @@
 """Release validation with disposable packages and simulated GitHub/GHCR responses."""
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import gpui_release as release
 from native_package import digest
@@ -13,7 +15,8 @@ class ReleaseTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name) / "packages"
+        self.root.mkdir()
         self.packages = []
         for suffix in ("macos-arm64.zip", "windows-x64.msi", "windows-x64.zip"):
             path = self.root / ("Qterm-GPUI-1.0.0-" + suffix)
@@ -77,6 +80,56 @@ class ReleaseTest(unittest.TestCase):
                 output.return_value = json.dumps([{**info, **change}])
                 with self.assertRaises(ValueError):
                     release.tested_image(image, sha)
+
+    def simulate_release(self, bad_tag=None):
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root.parent)
+        tag, sha = "v1.0.0", "a" * 40
+        image = "ghcr.io/test/qterm"
+        source = image + "@sha256:" + "b" * 64
+        env = dict(GITHUB_REF_NAME=tag, GITHUB_SHA=sha, GITHUB_REPOSITORY="Test/Qterm")
+        draft = subprocess.CompletedProcess([], 0, json.dumps(dict(isDraft=True, databaseId=1)))
+
+        def output(*args):
+            if args == ("gh", "api", "repos/Test/Qterm/releases/1"):
+                assets = [dict(state="uploaded", name=p.name, digest="sha256:" + digest(p))
+                          for p in self.root.iterdir()]
+                return json.dumps(dict(draft=True, tag_name=tag, assets=assets))
+            self.assertEqual(args[:-1], ("docker", "buildx", "imagetools", "inspect"))
+            value = "c" * 64 if args[-1] == f"{image}:{bad_tag}" else "b" * 64
+            return f"Digest: sha256:{value}"
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(release.subprocess, "run", return_value=draft),
+            patch.object(release, "tested_image", return_value=source) as tested,
+            patch.object(release, "output", side_effect=output),
+            patch.object(release, "run") as run,
+            patch("builtins.print"),
+        ):
+            if bad_tag:
+                with self.assertRaisesRegex(ValueError, "digest differs"):
+                    release.main()
+            else:
+                release.main()
+            tested.assert_called_once_with(image, sha)
+        tags = [tag] if bad_tag == tag else [tag, "latest"]
+        expected = [call("docker", "buildx", "imagetools", "create", "--prefer-index=false",
+                         "--tag", f"{image}:{label}", source) for label in tags]
+        if not bad_tag:
+            expected.append(call("gh", "release", "edit", tag, "--notes-file", Path("release-notes.md"),
+                                 "--draft=false", "--latest"))
+        self.assertEqual(run.call_args_list[0].args[:4], ("gh", "release", "upload", tag))
+        self.assertEqual(run.call_args_list[1:], expected)
+
+    def test_release_promotes_one_tested_digest_to_version_and_latest(self):
+        self.simulate_release()
+
+    def test_wrong_version_digest_stops_before_latest_and_publication(self):
+        self.simulate_release("v1.0.0")
+
+    def test_wrong_latest_digest_leaves_release_in_draft(self):
+        self.simulate_release("latest")
 
 
 if __name__ == "__main__":

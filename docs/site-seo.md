@@ -36,7 +36,7 @@ Vite 插件为每页生成 canonical、OG/Twitter 元信息、实际存在的双
 
 ## 首次发布与搜索平台设置
 
-1. 将经审阅的变更合入 main；现有 Product site 工作流验证成功后发布 GitHub Pages。网站发布不需要创建桌面版本 tag。
+1. 将经审阅的变更合入 `main`。推送只触发验证。发布时在 `main` 上手动运行 **Product site** 工作流，验证成功后部署 GitHub Pages。网站发布不需要创建桌面版本标签。
 2. 检查线上首页、英文页、教程、下载页和 `sitemap.xml`，确认 canonical 使用正式地址、内链无 404。不要把本地预览结果当作已上线。
 3. 在 Google Search Console 添加 URL 前缀资源 `https://qiubai-lab.github.io/Qterm/`，选择 HTML 标签验证，将 content 值写入 `QTERM_GOOGLE_SITE_VERIFICATION`；重新部署后点击验证。独立域名也可使用 DNS 验证。
 4. 验证后提交 `https://qiubai-lab.github.io/Qterm/sitemap.xml`，对首页和两篇核心教程进行 URL 检查，查看抓取、规范页与索引状态。

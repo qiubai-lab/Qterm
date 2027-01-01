@@ -44,7 +44,7 @@ GPUI 直接连接每个服务，分别持有客户端 ID、访问凭据、内存
 
 ## 容器启动
 
-基础 `compose.yaml` 从 GHCR 拉取镜像，默认使用 `ghcr.io/qiubai-lab/qterm:latest`。仅 `main` 的 push 在质量与容器验收通过后自动发布，也支持在 `main` 手动发布；开发分支只做质量与运行时检查。首次部署需等待镜像发布成功。仅发布 Linux AMD64 镜像。完整的准备、权限、源码构建、升级回滚与备份步骤见 [本地容器部署](container-deployment.md)。
+基础 `compose.yaml` 从 GHCR 拉取 Linux AMD64 镜像，默认使用 `ghcr.io/qiubai-lab/qterm:latest`。版本发布流程同时更新 `:vX.Y.Z` 和 `:latest`。开发测试可设置 `QTERM_IMAGE=ghcr.io/qiubai-lab/qterm:main`，跟随 `main` 上通过服务端检查和容器验收的提交。完整的准备、权限、源码构建、升级回滚与备份步骤见 [本地容器部署](container-deployment.md)。
 
 ```sh
 cp .env.example .env

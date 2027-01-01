@@ -32,7 +32,7 @@ pnpm preview:site
 
 ## GitHub Pages 发布
 
-[站点工作流](../.github/workflows/site.yml)验证相关改动。指向 main 的 PR 只验证，main 上通过检查后发布到 Pages。仓库需将 Pages 来源设为 GitHub Actions。域名、子路径和回退操作见[站点维护](site-seo.md)。
+[站点工作流](../.github/workflows/site.yml)对 `main` 推送和指向 `main` 的 PR 只验证相关改动。发布时在 Actions 中手动运行 **Product site** 并选择 `main`，或执行 `gh workflow run site.yml --ref main`。验证通过后才会上传站点并部署到 Pages。仓库需将 Pages 来源设为 GitHub Actions。域名、子路径和回退操作见[站点维护](site-seo.md)。
 
 ## 人工验收
 

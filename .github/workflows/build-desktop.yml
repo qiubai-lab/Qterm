@@ -170,6 +170,10 @@ jobs:
     name: Publish verified desktop packages and versioned container
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [audit, build]
+    # Serialize updates to the shared latest image and GitHub Release.
+    concurrency:
+      group: gpui-release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -188,7 +192,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Check SHA-256 files, verify draft uploads and promote the tested image
+      - name: Verify packages and draft uploads, then publish the version and latest tags
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/gpui_release.py
