@@ -839,6 +839,28 @@ impl Theme {
             AppTheme::Dark | AppTheme::Light => self.accent,
         }
     }
+
+    /// Crisp square pixel star color for the workspace running-activity overlay.
+    /// `highlight` in `0.0..=1.0` blends toward a bright luminous crest tint;
+    /// high-contrast mode drops translucency and keeps full-opacity accent pixels.
+    pub fn tab_running_star_color(&self, highlight: f32, alpha: f32) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.accent, 0xff);
+        }
+        let peak = match self.kind() {
+            AppTheme::Cyberpunk => 0xc3fcff,
+            AppTheme::Dark => 0xd7fdf5,
+            AppTheme::Light => 0x0c5649,
+        };
+        let scale = if self.kind() == AppTheme::Light {
+            1.16
+        } else {
+            1.0
+        };
+        let mut color = blend_rgb(self.accent, peak, highlight.clamp(0., 1.));
+        color.a = (alpha.clamp(0., 1.) * scale).clamp(0., 0.90);
+        color
+    }
 }
 
 /// Blend two sRGB colors linearly without traversing unrelated hues on the color wheel.
@@ -940,8 +962,11 @@ mod tests {
             let accent = rgb(t.accent);
             assert_eq!((thumb.r, thumb.g, thumb.b), (accent.r, accent.g, accent.b));
             assert!(thumb.a > 0.);
+            let star = t.tab_running_star_color(0.5, 0.6);
+            assert!(star.a > 0. && star.a <= 0.901);
             let hc = t.contrasting(t.contrast_palette());
             assert_eq!(hc.scrollbar_thumb(), rgb(hc.accent));
+            assert_eq!(hc.tab_running_star_color(0.5, 0.2), rgb(hc.accent));
             assert_eq!(hc.success_ink(), hc.accent);
             assert!(hc.segmented_thumb_shadow().is_empty());
             assert!(hc.floating_shadow().is_empty());

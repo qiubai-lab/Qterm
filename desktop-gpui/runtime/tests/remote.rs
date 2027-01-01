@@ -154,12 +154,42 @@ async fn viewer_replays_retained_screen_and_waits_for_explicit_termination() {
         };
         s.write(cmd).unwrap();
         ready(&s, true).await;
+        // Hold an application open while the viewer is detached. Wait for
+        // text following the OSC so we know the server processed the report.
+        std::fs::write(
+            server.tmp.path().join("activity.txt"),
+            b"\x1b]7501;state=working:id=ses_a\x07\x1b]7501;state=idle\x07task-active\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            server.tmp.path().join("idle.txt"),
+            b"\x1b]7501;state=clear:id=ses_a\x07",
+        )
+        .unwrap();
+        s.write(if cfg!(windows) {
+            "type activity.txt & set /p QTERM_WAIT=wait & type idle.txt\r"
+        } else {
+            "cat activity.txt; read QTERM_WAIT; cat idle.txt\r"
+        })
+        .unwrap();
+        while !s
+            .try_frame()
+            .is_some_and(|f| (0..f.size.rows).any(|i| f.text(i).trim() == "task-active"))
+        {
+            sleep(Duration::from_millis(20)).await;
+        }
+        assert!(s.task_running());
         drop(s);
         let again = connect(Open::Attach {
             session_id: initial.clone(),
         });
         ready(&again, true).await;
         assert_eq!(again.try_frame().unwrap().size, Size::new(123, 31));
+        assert!(again.task_running());
+        again.write("done\r").unwrap();
+        while again.task_running() {
+            sleep(Duration::from_millis(20)).await;
+        }
         again.terminate().unwrap().await.unwrap().unwrap();
         assert!(client.sessions().await.unwrap().is_empty());
         let new = connect(local());

@@ -32,6 +32,7 @@ use qterm_core::{
     },
 };
 use qterm_runtime::Desktop;
+use qterm_terminal::ActivityProtocol;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -40,17 +41,40 @@ use std::{
 };
 
 // Keep the original {"effect":"…"} format readable in both directions.
-// Layout and animation are a single atomic, device-local preference.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+// Workspace tab preferences are stored together on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct WorkspacePreferences {
     pub effect: SwitchEffect,
     pub layout: WorkspaceTabLayout,
+    pub osc7501_enabled: bool,
+    pub osc133_enabled: bool,
+    pub osc9_4_enabled: bool,
+}
+
+impl Default for WorkspacePreferences {
+    fn default() -> Self {
+        Self {
+            effect: SwitchEffect::default(),
+            layout: WorkspaceTabLayout::default(),
+            osc7501_enabled: true,
+            osc133_enabled: true,
+            osc9_4_enabled: true,
+        }
+    }
 }
 
 const WORKSPACE_FILE: &str = "workspace-switch-gpui.json";
 
 impl WorkspacePreferences {
+    pub(crate) fn activity_enabled(self, protocol: ActivityProtocol) -> bool {
+        match protocol {
+            ActivityProtocol::Osc7501 => self.osc7501_enabled,
+            ActivityProtocol::Osc133 => self.osc133_enabled,
+            ActivityProtocol::Osc9_4 => self.osc9_4_enabled,
+        }
+    }
+
     pub(crate) fn load(root: &Path) -> Self {
         fs::File::open(root.join("device").join(WORKSPACE_FILE))
             .ok()
@@ -165,6 +189,7 @@ impl EnvironmentPreferences {
 #[derive(Clone, Copy)]
 pub(crate) enum Setting {
     Appearance(AppTheme, WorkspacePreferences),
+    Activity(ActivityProtocol, bool),
     Typography(AppearanceSettings, FontPreset),
     Security(SecuritySettings),
     Terminal(TerminalSettings),
@@ -188,7 +213,9 @@ impl Setting {
                     "historyFreeBashEnabled": t.history_free_bash_enabled
                 }),
             ),
-            Self::Appearance(..) | Self::Typography(..) | Self::Updates(_) => return None,
+            Self::Appearance(..) | Self::Activity(..) | Self::Typography(..) | Self::Updates(_) => {
+                return None;
+            }
         })
     }
 
@@ -196,7 +223,13 @@ impl Setting {
     fn save_local(self, host: &Desktop, app: &mut AppPreferences) -> Result<(), &'static str> {
         const FAILED: &str = "设置保存失败，请检查本机配置目录";
         match self {
-            Self::Appearance(theme, workspace) => {
+            Self::Appearance(theme, draft) => {
+                // The appearance draft may predate an Advanced page save.
+                let workspace = WorkspacePreferences {
+                    effect: draft.effect,
+                    layout: draft.layout,
+                    ..app.workspace
+                };
                 if theme != app.appearance.theme {
                     host.appearance
                         .save(AppearanceSettingsPatch {
@@ -212,6 +245,16 @@ impl Setting {
                         .map_err(|_| "无法保存工作区外观，请检查本机配置目录")?;
                     app.workspace = workspace;
                 }
+            }
+            Self::Activity(protocol, enabled) => {
+                let mut workspace = app.workspace;
+                match protocol {
+                    ActivityProtocol::Osc7501 => workspace.osc7501_enabled = enabled,
+                    ActivityProtocol::Osc133 => workspace.osc133_enabled = enabled,
+                    ActivityProtocol::Osc9_4 => workspace.osc9_4_enabled = enabled,
+                }
+                workspace.save(&host.root).map_err(|_| FAILED)?;
+                app.workspace = workspace;
             }
             Self::Typography(mut sizes, preset) => {
                 // A theme save may have completed while this edit was queued.
@@ -299,6 +342,15 @@ impl Workbench {
                 v.settings_queue.pop_front();
                 let (app, outcome) = result.unwrap_or((v.app_settings, Err("本机设置保存失败")));
                 if v.app_settings != app {
+                    if let Setting::Activity(protocol, enabled) = setting {
+                        for env in std::iter::once(&v.env).chain(&v.parked) {
+                            for pane in env.panes.values() {
+                                if let Some(session) = &pane.session {
+                                    session.set_activity_enabled(protocol, enabled);
+                                }
+                            }
+                        }
+                    }
                     v.app_settings = app;
                     crate::theme::set_font_preset(app.font_preset);
                     cx.notify();

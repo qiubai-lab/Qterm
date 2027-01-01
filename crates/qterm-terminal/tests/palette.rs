@@ -33,6 +33,7 @@ fn pi_system_theme_gets_the_real_ansi_palette_and_default_colors() {
                     "\x1b[>7u\x1b[?u\x1b]7501;?\x1b\\\x1b[c\x1b[?2031h\x1b]10;?{end}\x1b]11;?{end}"
                 );
                 let mut expected = vec![
+                    "\x1b]7501;?\x1b\\".into(),
                     "\x1b[?6c".into(),
                     response("10", 0xf1f3f5, end),
                     response("11", 0x090a0c, end),

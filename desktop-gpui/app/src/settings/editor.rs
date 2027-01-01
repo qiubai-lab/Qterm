@@ -74,7 +74,7 @@ impl SettingsTab {
                 "高级",
                 "终端集成",
                 "高级",
-                "终端行为仅适用于当前环境，通知设置适用于本机所有环境。",
+                "目录跟踪与 Bash 历史设置适用于当前环境，任务状态与通知设置适用于本机所有环境。",
             ),
             Self::About => (
                 "help",
@@ -388,7 +388,7 @@ impl SettingsEditor {
                 self.set_field_value(3, &fmt_opt(s.credential_auto_lock_after_seconds));
                 self.set_field_value(4, &fmt_opt(s.terminal_auto_lock_after_seconds));
             }
-            Setting::Terminal(_) | Setting::Updates(_) => {}
+            Setting::Activity(..) | Setting::Terminal(_) | Setting::Updates(_) => {}
         }
     }
 

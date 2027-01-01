@@ -4,6 +4,7 @@ use gpui::{prelude::*, *};
 
 pub(super) struct ProtocolTooltip {
     pub osc7_enabled: bool,
+    pub workspace: crate::settings::WorkspacePreferences,
     pub directory: Option<String>,
     pub notifications_enabled: bool,
     pub theme: Theme,
@@ -48,6 +49,15 @@ impl Render for ProtocolTooltip {
                     .pt(px(5.))
                     .border_t_1()
                     .border_color(rgb(t.subtle))
+            })
+            .when(self.workspace.osc7501_enabled, |d| {
+                d.child(row("OSC 7501", "程序上报的任务状态"))
+            })
+            .when(self.workspace.osc133_enabled, |d| {
+                d.child(row("OSC 133", "Shell 命令执行状态"))
+            })
+            .when(self.workspace.osc9_4_enabled, |d| {
+                d.child(row("OSC 9;4", "根据应用进度判断任务是否运行"))
             })
             .child(row("OSC 52", "应用复制到本机剪贴板 · 只写，不读取"))
             .child(row("OSC 8", "HTTP(S) 超链接，确认后打开"));

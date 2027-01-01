@@ -77,6 +77,7 @@ impl Screen {
         if self.mouse_pixels {
             out.push_str("\x1b[?1016h");
         }
+        self.activity.snapshot(&mut out);
         if mode.contains(Mode::APP_KEYPAD) {
             out.push_str("\x1b=");
         }

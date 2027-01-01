@@ -145,7 +145,7 @@ fn title(env: &Environment, id: &str) -> String {
 }
 
 impl Workbench {
-    pub(super) fn consume_alerts(
+    pub(super) fn consume_session_events(
         &mut self,
         env_id: Uuid,
         id: &str,
@@ -168,6 +168,13 @@ impl Workbench {
             return;
         }
         pane.damaged = true;
+        // A parked environment or hidden split has no visible grid to
+        // invalidate. Only wake its tab on a change of activity.
+        let running = session.task_running();
+        if pane.task_running != running {
+            pane.task_running = running;
+            cx.notify();
+        }
         let mut alerts = session.alerts().peekable();
         if alerts.peek().is_none() {
             return;

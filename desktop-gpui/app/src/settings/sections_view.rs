@@ -12,6 +12,7 @@ use crate::{
 use gpui::{prelude::*, *};
 use qterm_core::domain::settings::TerminalSettings;
 use qterm_runtime::notifications::Change as NotificationChange;
+use qterm_terminal::ActivityProtocol;
 
 impl Workbench {
     pub(super) fn settings_security_stage(
@@ -296,6 +297,40 @@ impl Workbench {
                         }),
                     )),
             )
+            .children(ActivityProtocol::ALL.map(|protocol| {
+                let (id, label, description) = match protocol {
+                    ActivityProtocol::Osc7501 => (
+                        "settings-osc7501",
+                        "OSC 7501 任务状态",
+                        "根据程序上报的任务状态，在工作区标签上显示运行标记。",
+                    ),
+                    ActivityProtocol::Osc133 => (
+                        "settings-osc133",
+                        "OSC 133 命令状态",
+                        "当 Shell 报告命令开始执行时，在工作区标签上显示运行标记。",
+                    ),
+                    ActivityProtocol::Osc9_4 => (
+                        "settings-osc9-4",
+                        "OSC 9;4 应用进度",
+                        "根据应用上报的进度，在工作区标签上显示运行标记，不显示百分比。",
+                    ),
+                };
+                let enabled = self.app_settings.workspace.activity_enabled(protocol);
+                div()
+                    .border_t_1()
+                    .border_color(rgb(t.subtle))
+                    .child(self.toggle_setting_row(
+                        id,
+                        label,
+                        None,
+                        description,
+                        enabled,
+                        false,
+                        cx.listener(move |v, _, _, cx| {
+                            v.save_settings(Setting::Activity(protocol, !enabled), cx);
+                        }),
+                    ))
+            }))
             .child(
                 div()
                     .border_t_1()

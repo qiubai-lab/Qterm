@@ -81,6 +81,7 @@ impl Workbench {
         };
         let osc_enabled = self.env.settings.terminal.remote_shell_integration_enabled;
         let notifications_enabled = self.notifications.preferences.enabled;
+        let workspace = self.app_settings.workspace;
         let block = id.to_owned();
         let connection = heading
             .connection(t)
@@ -132,6 +133,7 @@ impl Workbench {
                                 osc7_enabled: osc_enabled,
                                 directory: directory.clone(),
                                 notifications_enabled,
+                                workspace,
                                 theme: t,
                             })
                             .into()

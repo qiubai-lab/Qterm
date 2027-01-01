@@ -1,7 +1,9 @@
 //! One handle per connection attempt. Dropping it invalidates the entire generation,
 //! including late handshakes. Producers never call into GPUI.
 use async_channel::{Receiver, Sender};
-use qterm_terminal::{Effect, Frame, Palette, Position, Role, Screen, SelectionKind, Size};
+use qterm_terminal::{
+    ActivityProtocol, Effect, Frame, Palette, Position, Role, Screen, SelectionKind, Size,
+};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -43,6 +45,7 @@ pub struct Status {
     pub cwd: Option<String>,
     pub search: (usize, usize),
     pub warning: Option<String>,
+    pub(crate) task_running: bool,
     // Size used to open this transport, or the latest resize it accepted.
     // A new remote attachment resets this even if the Session survives.
     pub(crate) requested_size: Size,
@@ -68,7 +71,7 @@ pub enum Edit {
 }
 
 pub(crate) enum Grid {
-    Palette,
+    Preferences,
     Data(Vec<u8>),
     Remote(qterm_client::Packet, tokio::sync::oneshot::Sender<()>),
     Resize {
@@ -98,9 +101,9 @@ pub(crate) struct Shared {
     pub active: AtomicBool,
     pub dirty: Sender<()>,
     alerts: Sender<(u64, Alert)>,
-    // Odd values mean off. Tag queued effects so an off/on transition cannot
-    // resurrect a notification still waiting for the UI thread.
+    // Odd values mean off. Even a quick off/on must retire previous reports.
     notifications: AtomicU64,
+    activity: [AtomicU64; ActivityProtocol::ALL.len()],
     pub controls: Sender<Slot>,
     pub grid: Sender<Grid>,
     pub cancel: Sender<()>,
@@ -137,6 +140,14 @@ impl std::ops::Deref for Session {
     }
 }
 
+fn set_enabled(epoch: &AtomicU64, enabled: bool) -> bool {
+    epoch
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            ((value & 1 == 0) != enabled).then_some(value.wrapping_add(1))
+        })
+        .is_ok()
+}
+
 impl Session {
     #[cfg(test)]
     pub(crate) fn create(role: Role, size: Size) -> std::io::Result<(Self, Driver)> {
@@ -162,6 +173,7 @@ impl Session {
                 cwd: None,
                 search: (0, 0),
                 warning: None,
+                task_running: false,
                 requested_size: size,
             }),
             screen: Mutex::new(Screen::with_palette(role, size, initial)),
@@ -169,6 +181,7 @@ impl Session {
             dirty: dirty_tx,
             alerts: alert_tx,
             notifications: AtomicU64::new(0),
+            activity: Default::default(),
             controls: control_tx,
             grid: grid_tx,
             cancel: cancel_tx,
@@ -211,16 +224,16 @@ impl Session {
         }) {
             // A full queue already guarantees the parser will check the latest
             // value. Never block GPUI on a large search or terminal reflow.
-            let _ = self.shared.grid.try_send(Grid::Palette);
+            let _ = self.shared.grid.try_send(Grid::Preferences);
+        }
+    }
+    pub fn set_activity_enabled(&self, protocol: ActivityProtocol, enabled: bool) {
+        if set_enabled(&self.shared.activity[protocol as usize], enabled) {
+            let _ = self.shared.grid.try_send(Grid::Preferences);
         }
     }
     pub fn set_notifications(&self, enabled: bool) {
-        let _ =
-            self.shared
-                .notifications
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |epoch| {
-                    ((epoch & 1 == 0) != enabled).then_some(epoch.wrapping_add(1))
-                });
+        set_enabled(&self.shared.notifications, enabled);
     }
     pub fn alerts(&self) -> impl Iterator<Item = Alert> + '_ {
         std::iter::from_fn(|| self.alerts.try_recv().ok())
@@ -252,6 +265,13 @@ impl Session {
 }
 
 impl SessionView {
+    /// Background tabs need the activity flag without cloning a frame or
+    /// waiting for the grid thread. Ignore output from a closing transport.
+    pub fn task_running(&self) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        state.phase == Phase::Ready && state.task_running
+    }
+
     pub fn status(&self) -> Status {
         self.shared.state.lock().unwrap().clone()
     }
@@ -328,6 +348,9 @@ impl Drop for Session {
 }
 
 impl Shared {
+    pub(crate) fn activity_epoch(&self, protocol: ActivityProtocol) -> u64 {
+        self.activity[protocol as usize].load(Ordering::Acquire)
+    }
     pub fn notify(&self) {
         let _ = self.dirty.try_send(());
     }
@@ -389,6 +412,7 @@ impl Shared {
 
     fn parse(&self, receiver: Receiver<Grid>, mut colors: tokio::sync::watch::Receiver<Palette>) {
         let mut previous = 0;
+        let mut activity = [0; ActivityProtocol::ALL.len()];
         while let Ok(packet) = receiver.recv_blocking() {
             if !self.active() {
                 break;
@@ -397,6 +421,18 @@ impl Shared {
             if previous != epoch {
                 self.screen.lock().unwrap().discard_pending_attention();
                 previous = epoch;
+            }
+            for protocol in ActivityProtocol::ALL {
+                let next = self.activity_epoch(protocol);
+                let previous = &mut activity[protocol as usize];
+                if *previous != next {
+                    let mut screen = self.screen.lock().unwrap();
+                    screen.reset_activity(protocol, next & 1 == 0);
+                    let running = screen.task_running();
+                    drop(screen);
+                    self.change(|s| s.task_running = running);
+                    *previous = next;
+                }
             }
             let palette_changed = colors.has_changed().unwrap_or(false);
             if palette_changed {
@@ -407,7 +443,7 @@ impl Shared {
                 }
             }
             match packet {
-                Grid::Palette => {}
+                Grid::Preferences => {}
                 Grid::Remote(packet, done) => {
                     self.remote_packet(packet, epoch);
                     let _ = done.send(());
@@ -434,7 +470,14 @@ impl Shared {
     }
 
     pub(crate) fn live_bytes(&self, bytes: &[u8], epoch: u64) {
-        let effects = self.screen.lock().unwrap().write(bytes);
+        let mut screen = self.screen.lock().unwrap();
+        let previous = screen.task_running();
+        let effects = screen.write(bytes);
+        let activity = screen.task_running();
+        drop(screen);
+        if activity != previous {
+            self.change(|s| s.task_running = activity);
+        }
         let mut replies = String::new();
         for effect in effects {
             match effect {
@@ -494,6 +537,22 @@ impl Shared {
         }
         true
     }
+}
+
+#[test]
+fn activity_is_independent_of_notifications_and_ends_with_the_session() {
+    let (session, driver) = Session::create(Role::Desktop, Size::new(80, 24)).unwrap();
+    driver.shared.phase(Phase::Ready);
+    session.set_notifications(false);
+    driver.shared.live_bytes(b"\x1b]7501;state=working\x07", 1);
+    assert!(session.task_running());
+    driver.shared.live_bytes(b"\x1b]7501;state=blocked\x07", 1);
+    assert!(!session.task_running());
+    driver.shared.live_bytes(b"\x1b]7501;state=working\x07", 1);
+    assert!(session.task_running());
+    assert!(session.alerts().next().is_none());
+    driver.shared.phase(Phase::Closed);
+    assert!(!session.task_running());
 }
 
 #[test]

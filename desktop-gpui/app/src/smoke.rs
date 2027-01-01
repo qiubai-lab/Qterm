@@ -9,6 +9,7 @@ use qterm_core::domain::{settings::AppTheme, workspace::SplitDirection};
 use qterm_runtime::Phase;
 use std::time::Duration;
 mod accessibility;
+mod activity;
 mod auth_progress;
 mod closing;
 mod drag;
@@ -124,6 +125,7 @@ async fn drive(handle: AnyWindowHandle, this: gpui::WeakEntity<Workbench>, cx: &
         "file-filter" => Some(parity::file_filter(handle, &this, cx).await),
         "file-selection" => Some(parity::file_selection(handle, &this, cx).await),
         "notifications" => Some(notifications::exercise(&this, cx).await),
+        "activity" => Some(activity::exercise(&this, cx).await),
         "picker" | "picker-error" => {
             Some(picker::exercise(handle, &this, cx, mode == "picker-error").await)
         }

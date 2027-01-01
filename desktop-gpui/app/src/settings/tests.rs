@@ -8,10 +8,14 @@ fn only_environment_settings_have_remote_requests() {
             WorkspacePreferences {
                 effect: SwitchEffect::Float,
                 layout: WorkspaceTabLayout::Sidebar,
+                ..Default::default()
             },
         ),
         Setting::Typography(Default::default(), FontPreset::Studio),
         Setting::Updates(Default::default()),
+        Setting::Activity(ActivityProtocol::Osc7501, false),
+        Setting::Activity(ActivityProtocol::Osc133, false),
+        Setting::Activity(ActivityProtocol::Osc9_4, false),
     ] {
         assert!(setting.request().is_none());
     }
@@ -59,12 +63,21 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
         git_font_size: 17.try_into().unwrap(),
         ..Default::default()
     };
-    // The font draft was created before the theme save finished.
+    for protocol in ActivityProtocol::ALL {
+        Setting::Activity(protocol, false)
+            .save_local(&host, &mut app)
+            .unwrap();
+    }
+    Setting::Activity(ActivityProtocol::Osc133, true)
+        .save_local(&host, &mut app)
+        .unwrap();
+    // Both appearance drafts predate the protocol toggles.
     Setting::Appearance(
         AppTheme::Light,
         WorkspacePreferences {
             effect: SwitchEffect::Float,
             layout: WorkspaceTabLayout::Sidebar,
+            ..Default::default()
         },
     )
     .save_local(&host, &mut app)
@@ -78,6 +91,7 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
         WorkspacePreferences {
             effect: SwitchEffect::Float,
             layout: WorkspaceTabLayout::Sidebar,
+            ..Default::default()
         },
     )
     .save_local(&host, &mut app)
@@ -92,6 +106,10 @@ async fn shared_appearance_survives_page_saves_restart_and_backup() {
     assert_eq!(app.font_preset, FontPreset::Studio);
     assert_eq!(app.workspace.effect, SwitchEffect::Float);
     assert_eq!(app.workspace.layout, WorkspaceTabLayout::Sidebar);
+    assert!(!app.workspace.osc7501_enabled);
+    assert!(app.workspace.osc133_enabled);
+    assert!(!app.workspace.osc9_4_enabled);
+    assert!(WorkspacePreferences::load(&host.root).osc133_enabled);
     assert!(host.security.load().unwrap().is_none());
     assert!(host.terminal.load().unwrap().is_none());
     let backup = host.backup(dir.path()).unwrap();
@@ -179,13 +197,26 @@ fn workspace_preference_reads_legacy_files_and_falls_back_per_field() {
         ("bad", SwitchEffect::Slide, WorkspaceTabLayout::Top),
     ] {
         fs::write(&path, bytes).unwrap();
-        let prefs = WorkspacePreferences { effect, layout };
+        let prefs = WorkspacePreferences {
+            effect,
+            layout,
+            ..Default::default()
+        };
+        assert!(
+            ActivityProtocol::ALL
+                .iter()
+                .all(|&p| prefs.activity_enabled(p))
+        );
         assert_eq!(WorkspacePreferences::load(root), prefs);
         assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
         prefs.save(root).unwrap();
         assert_eq!(WorkspacePreferences::load(root), prefs);
         assert!(prefs.save(&path).is_err());
     }
+    fs::write(&path, r#"{"layout":"sidebar","osc7501_enabled":false}"#).unwrap();
+    let prefs = WorkspacePreferences::load(root);
+    assert_eq!(prefs.layout, WorkspaceTabLayout::Sidebar);
+    assert!(!prefs.osc7501_enabled && prefs.osc133_enabled && prefs.osc9_4_enabled);
 }
 
 #[tokio::test]
@@ -199,8 +230,16 @@ async fn failed_workspace_write_keeps_layout_and_animation() {
         WorkspacePreferences {
             effect: SwitchEffect::Float,
             layout: WorkspaceTabLayout::Sidebar,
+            ..Default::default()
         },
     );
     assert!(setting.save_local(&host, &mut app).is_err());
+    for protocol in ActivityProtocol::ALL {
+        assert!(
+            Setting::Activity(protocol, false)
+                .save_local(&host, &mut app)
+                .is_err()
+        );
+    }
     assert_eq!(app, AppPreferences::default());
 }

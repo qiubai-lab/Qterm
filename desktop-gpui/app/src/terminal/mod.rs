@@ -20,7 +20,7 @@ use paint::GridBox;
 pub use pointer::Selection;
 use qterm_core::domain::workspace::LayoutNode;
 use qterm_runtime::{Edit, Session, SessionView, Target};
-use qterm_terminal::{Frame, Modes, Size};
+use qterm_terminal::{ActivityProtocol, Frame, Modes, Size};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -43,6 +43,7 @@ pub struct Pane {
     pub grid: Option<GridBox>,
     pub frame: Option<Arc<Frame>>,
     pub unread: bool,
+    pub(crate) task_running: bool,
     pub search: Option<crate::dialogs::Field>,
     pub(crate) search_motion: crate::ui::transition::Presence<SearchDisplay>,
     pub(crate) paste_motion: crate::ui::transition::Presence<paste::Status>,
@@ -231,6 +232,12 @@ impl Workbench {
         match result {
             Ok(session) => {
                 session.set_notifications(self.notifications.preferences.enabled);
+                for protocol in ActivityProtocol::ALL {
+                    session.set_activity_enabled(
+                        protocol,
+                        self.app_settings.workspace.activity_enabled(protocol),
+                    );
+                }
                 let updates = session.updates();
                 let block = id.to_owned();
                 let generation = session.generation;
@@ -245,7 +252,7 @@ impl Workbench {
                         while updates.try_recv().is_ok() {}
                         if this
                             .update(cx, |view, cx| {
-                                view.consume_alerts(env_id, &block, generation, cx);
+                                view.consume_session_events(env_id, &block, generation, cx);
                                 view.refresh_floating(env_id, &block, generation, cx);
                                 if view.env.id == env_id {
                                     view.receive(&block, generation, cx);

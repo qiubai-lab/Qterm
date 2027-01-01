@@ -1,5 +1,6 @@
 //! Window-independent terminal state. One owner advances the parser and
 //! publishes visible cells. The server owns replies for remote sessions.
+mod activity;
 mod conpty;
 mod links;
 mod palette;
@@ -18,6 +19,7 @@ use alacritty_terminal::{
 use std::sync::{Arc, Mutex, OnceLock};
 use stream::Stream;
 
+pub use activity::ActivityProtocol;
 pub use links::{Link, LinkSource};
 pub use palette::{Colors, Palette};
 pub use protocol::http_link;
@@ -96,6 +98,9 @@ pub struct Screen {
     region: Option<(usize, usize)>,
     mouse_pixels: bool,
     cwd: Option<String>,
+    activity: activity::Activity,
+    activity_disabled: [bool; ActivityProtocol::ALL.len()],
+    ignore_activity_prefix: [bool; ActivityProtocol::ALL.len()],
     replay_prefix: bool,
     muted_prefix: bool,
     selection_anchor: Option<(
@@ -131,6 +136,9 @@ impl Screen {
             region: None,
             mouse_pixels: false,
             cwd: None,
+            activity: Default::default(),
+            activity_disabled: Default::default(),
+            ignore_activity_prefix: Default::default(),
             replay_prefix: false,
             muted_prefix: false,
             selection_anchor: None,
@@ -142,6 +150,15 @@ impl Screen {
     }
     pub fn cwd(&self) -> Option<&str> {
         self.cwd.as_deref()
+    }
+    pub fn task_running(&self) -> bool {
+        self.activity.running()
+    }
+    /// Discard old tasks, including a report split across a preference change.
+    pub fn reset_activity(&mut self, protocol: ActivityProtocol, enabled: bool) {
+        self.activity.clear(protocol);
+        self.activity_disabled[protocol as usize] = !enabled;
+        self.ignore_activity_prefix[protocol as usize] = !self.stream.pending().is_empty();
     }
     pub fn pending(&self) -> &[u8] {
         self.stream.pending()
@@ -163,7 +180,9 @@ impl Screen {
     }
 
     pub fn reset(&mut self) {
+        let disabled = self.activity_disabled;
         *self = Self::with_palette(self.role, self.size, self.palette);
+        self.activity_disabled = disabled;
     }
 
     pub fn clear(&mut self) {
@@ -214,6 +233,7 @@ impl Screen {
             let suppress = replay || (self.replay_prefix && self.role != Role::Server);
             self.replay_prefix = false;
             self.sequence(chunk, &mut effects, suppress);
+            self.ignore_activity_prefix.fill(false);
             // Only the first complete sequence can have begun before the change.
             if std::mem::take(&mut self.muted_prefix) {
                 effects.retain(|effect| !matches!(effect, Effect::Attention(_)));
@@ -231,6 +251,21 @@ impl Screen {
             let Some((body, end)) = protocol::osc_body(data) else {
                 return;
             };
+            if let Some((protocol, report)) = ActivityProtocol::parse(body) {
+                if self.activity_disabled[protocol as usize]
+                    || self.ignore_activity_prefix[protocol as usize]
+                {
+                    return;
+                }
+                if protocol == ActivityProtocol::Osc7501 && report == "?" {
+                    if !replay && self.role != Role::Viewer {
+                        effects.push(Effect::Reply("\x1b]7501;?\x1b\\".into()));
+                    }
+                } else if bytes.len() <= 4096 {
+                    self.activity.report(protocol, report);
+                }
+                return;
+            }
             if let Some(effect) = protocol::osc_effect(body) {
                 if let Effect::Cwd(path) = &effect {
                     self.cwd = Some(path.clone());
@@ -271,6 +306,7 @@ impl Screen {
                 return;
             }
             b"\x1bc" => {
+                self.activity = Default::default();
                 self.reset_colors();
                 self.mouse_pixels = false;
                 self.region = None;
@@ -294,6 +330,11 @@ impl Screen {
                 }
             }
             _ => {}
+        }
+        // Interactive programs can wait for input for the life of a shell
+        // command. Only the program itself can report work between turns.
+        if matches!(data, b"\x1b[?1049h" | b"\x1b[?2004h") {
+            self.activity.clear(ActivityProtocol::Osc133);
         }
         self.advance_vte(data, effects, replay);
     }

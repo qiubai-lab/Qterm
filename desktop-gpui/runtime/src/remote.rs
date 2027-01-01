@@ -5,7 +5,7 @@ use crate::{
     session::{Control, Driver, Grid, Shared},
 };
 use qterm_client::{Channel, Client, Error, Open, Packet, Result};
-use qterm_terminal::{Palette, Role, Screen, Size};
+use qterm_terminal::{ActivityProtocol, Palette, Role, Screen, Size};
 use serde_json::Value;
 use std::{fmt::Write, sync::Arc, time::Duration};
 use tokio::{
@@ -100,7 +100,10 @@ impl Shared {
                 // dimensions passed to open (which attach does not negotiate).
                 let size = Size::new(columns as _, rows as _);
                 let palette = *self.palette.borrow();
-                let screen = Screen::with_palette(Role::Viewer, size, palette);
+                let mut screen = Screen::with_palette(Role::Viewer, size, palette);
+                for protocol in ActivityProtocol::ALL {
+                    screen.reset_activity(protocol, self.activity_epoch(protocol) & 1 == 0);
+                }
                 *self.screen.lock().unwrap() = screen;
                 self.change(|s| {
                     s.phase = Phase::Connecting("正在恢复画面".into());
@@ -108,6 +111,7 @@ impl Shared {
                     s.session_id = Some(session_id);
                     s.cwd = cwd;
                     s.search = (0, 0);
+                    s.task_running = false;
                 })
             }
             Packet::Geometry { columns, rows } => self
@@ -124,7 +128,11 @@ impl Shared {
                 snapshot: false,
             } => self.live_bytes(&bytes, epoch),
             Packet::Event(event) => self.remote_event(&event),
-            Packet::Restored | Packet::Resync => {}
+            Packet::Restored => {
+                let running = self.screen.lock().unwrap().task_running();
+                self.change(|s| s.task_running = running);
+            }
+            Packet::Resync => {}
         }
     }
 
@@ -333,6 +341,47 @@ mod tests {
     use super::*;
     use crate::session::Slot;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn attachment_replaces_stale_activity_with_the_retained_screen() {
+        let (session, driver) = Session::create(Role::Viewer, Size::new(80, 24)).unwrap();
+        let packet = async |packet| {
+            let (tx, rx) = oneshot::channel();
+            driver
+                .shared
+                .grid
+                .send(Grid::Remote(packet, tx))
+                .await
+                .unwrap();
+            rx.await.unwrap();
+        };
+        for (enabled, running) in [(true, true), (true, false), (false, true), (true, true)] {
+            session.set_activity_enabled(ActivityProtocol::Osc7501, enabled);
+            packet(Packet::Ready {
+                session_id: "retained".into(),
+                columns: 80,
+                rows: 24,
+                cwd: None,
+                status: "connected".into(),
+            })
+            .await;
+            assert!(!session.task_running());
+            if running {
+                packet(Packet::Data {
+                    bytes: b"\x1b]7501;state=working\x07".to_vec(),
+                    snapshot: true,
+                })
+                .await;
+            }
+            packet(Packet::Restored).await;
+            driver.shared.phase(Phase::Ready);
+            assert_eq!(session.task_running(), enabled && running);
+        }
+        session.set_activity_enabled(ActivityProtocol::Osc7501, false);
+        session.set_activity_enabled(ActivityProtocol::Osc7501, true);
+        packet(Packet::Restored).await;
+        assert!(!session.task_running());
+    }
 
     #[test]
     fn each_attachment_uses_the_retained_grid_until_the_terminal_is_ready() {

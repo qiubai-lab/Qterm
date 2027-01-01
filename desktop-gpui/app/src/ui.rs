@@ -353,6 +353,21 @@ pub fn action_button(
         .child(label)
 }
 
+pub fn spinner(side: f32, color: u32, cx: &App) -> impl IntoElement {
+    let reduced = cx.reduce_motion();
+    svg()
+        .path("spinner.svg")
+        .size(px(side))
+        .flex_shrink_0()
+        .text_color(rgb(color))
+        .when(!reduced, |svg| {
+            svg.with_timed_transformation(TimedTransformation::rotation(
+                motion::duration(motion::SPINNER, reduced),
+                Transformation::default(),
+            ))
+        })
+}
+
 /// Keep the original icon and label in flow so the button still sizes to them.
 /// The status only paints over the primary button's interior.
 pub fn primary_progress(
@@ -361,18 +376,6 @@ pub fn primary_progress(
     t: Theme,
     cx: &App,
 ) -> Stateful<Div> {
-    let reduced = cx.reduce_motion();
-    let spinner = svg()
-        .path("spinner.svg")
-        .size(px(size::ICON_SM))
-        .flex_shrink_0()
-        .text_color(rgb(t.primary_action_contrast))
-        .when(!reduced, |svg| {
-            svg.with_timed_transformation(TimedTransformation::rotation(
-                motion::duration(motion::SPINNER, reduced),
-                Transformation::default(),
-            ))
-        });
     button
         .relative()
         .aria_label(status)
@@ -387,7 +390,7 @@ pub fn primary_progress(
                 .items_center()
                 .justify_center()
                 .gap(px(space::XS))
-                .child(spinner)
+                .child(spinner(size::ICON_SM, t.primary_action_contrast, cx))
                 .child(status),
         )
 }
