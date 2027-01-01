@@ -28,7 +28,7 @@ gh run watch RUN_ID --exit-status
 
 ## 依赖审计
 
-两个工作区分别运行 `cargo audit --file crates/Cargo.lock` 和 `cargo audit --file desktop-gpui/Cargo.lock`。从 v1.0.4 开始，Linux 桌面依赖已更新到 `zbus 5.19.1`，不再保留旧版的审计例外。
+两个工作区分别运行 `cargo audit --file crates/Cargo.lock` 和 `cargo audit --file desktop-gpui/Cargo.lock`。桌面锁文件也包含 Linux 依赖。更新时要同时检查 `zbus` 5.x 和 6.x 两条依赖链，当前没有为它们设置审计例外。
 
 ## 自动触发范围
 
