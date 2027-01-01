@@ -188,6 +188,7 @@ impl Desktop {
                     "workspace-switch-gpui.json",
                     "onboarding-gpui.json",
                     "servers-gpui.json",
+                    "remote-workspaces-gpui.json",
                 ][..],
             ),
         ] {

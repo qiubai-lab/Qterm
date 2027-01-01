@@ -14,6 +14,33 @@ struct Catalog {
     inventory: HashMap<String, Retained>,
 }
 
+// Resolve the click against the freshly validated document, before any panes
+// are opened. Another client may have renamed, moved or deleted the tab.
+fn select_requested(doc: &mut WorkspaceDocument, requested: String) -> bool {
+    if !doc.workspaces.iter().any(|w| w.id == requested) {
+        return false;
+    }
+    doc.active_workspace_id = requested;
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn reconnect_uses_workspace_id_after_rename_and_falls_back_after_deletion() {
+    use crate::workspace::model::{self, Action};
+    let mut doc = model::initial();
+    let clicked = doc.active_workspace_id.clone();
+    model::apply(&mut doc, Action::Add).unwrap();
+    let other = doc.active_workspace_id.clone();
+    model::apply(&mut doc, Action::Rename(clicked.clone(), "已改名".into())).unwrap();
+    assert!(select_requested(&mut doc, clicked.clone()));
+    assert_eq!(model::current(&doc).name, "已改名");
+    model::apply(&mut doc, Action::CloseTab(clicked.clone())).unwrap();
+    assert!(!select_requested(&mut doc, clicked));
+    assert_eq!(doc.active_workspace_id, other);
+    doc.validate().unwrap();
+}
+
 async fn load(client: &Arc<Client>) -> Result<Catalog, Error> {
     let batch = client.bootstrap().await?;
     let revision = batch.workspace.revision;
@@ -98,11 +125,26 @@ impl Workbench {
                         env.settings = catalog.settings;
                         env.profiles = catalog.profiles;
                         remote.inventory = catalog.inventory;
+                        let previous = env.doc.active_workspace_id.clone();
+                        let missing = remote
+                            .requested_workspace
+                            .take()
+                            .is_some_and(|id| !select_requested(&mut env.doc, id));
+                        let switched = env.doc.active_workspace_id != previous;
                         env.locked = false;
                         env.sync_visible_blocks(active);
+                        v.remember_remote_tabs(id, cx);
+                        if switched
+                            && let Some(env) = v.environment(id)
+                            && let Some(queue) = &mut env.queue
+                        {
+                            queue.enqueue(&env.doc);
+                        }
                         if active && (pending || edits) && !discard && !same {
                             v.notice =
                                 Some("工作区有未提交的更改，请重试保存或重新加载服务端版本".into());
+                        } else if active && missing {
+                            v.message("所选工作区已被移除，已打开服务器当前工作区", cx);
                         }
                     }
                     Err(error) => {

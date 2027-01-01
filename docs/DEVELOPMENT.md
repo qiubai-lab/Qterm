@@ -93,7 +93,7 @@ cargo test --locked -p qterm-runtime --test accounts --test files --test git --t
 
 在 Unix 上验证旧服务端时，从 `desktop-gpui/` 运行 `QTERM_TEST_BINARY=/path/to/v1.0.3/qterm-server cargo test --locked -p qterm-runtime --test terminal_palette server_host_pty_reports_the_viewers_palette -- --ignored`。测试将临时配色命令发送到测试专用的 Shell，并读取实际的 OSC 回复。
 
-在图形桌面上，从 `desktop-gpui/` 运行 `cargo test --locked -p qterm-desktop --test server real_window -- --ignored --nocapture`。测试会在远程工作区锁定时调整窗口，解锁后检查原会话的内容、终端画面和服务端行列数是否与当前分屏一致。
+在图形桌面上，从 `desktop-gpui/` 运行 `cargo test --locked -p qterm-desktop --test server real_window -- --ignored --nocapture`。测试会在远程工作区锁定时调整窗口，解锁后检查原会话的内容、终端画面和服务端行列数是否与当前分屏一致。它还会在断开后从临时目录重新读取远程标签，点击侧栏中非默认的工作区，检查解锁后的目标和取消登录后的记录。
 
 需要验证历史服务的画面格式时，安装站点依赖后，在根目录运行 `python3 scripts/test-gpui-legacy-server.py`。它从 Git 基线提取服务，在临时目录校验并构建旧版 xterm 画面进程。该检查需要访问 npm 仓库。
 

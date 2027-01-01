@@ -13,6 +13,7 @@ struct Tab {
     leaf_count: usize,
     glyph: &'static str,
     icon_color: Option<u32>,
+    disconnected: bool,
     locked: bool,
     closable: bool,
     unread: bool,
@@ -35,54 +36,76 @@ impl Environment {
 
 impl Workbench {
     fn tab_list(&self) -> Vec<Tab> {
-        self.origins()
+        self.tab_rows()
             .into_iter()
-            .flat_map(|env| {
+            .map(|row| {
+                let key = row.key();
+                let (env, w) = match row {
+                    TabRow::Live(env, w) => (env, w),
+                    TabRow::Cached(group, w, access) => {
+                        let (glyph, status) = match access {
+                            Some(state) => origin_status(Some(state), true),
+                            None => ("disconnect", "已断开"),
+                        };
+                        return Tab {
+                            key,
+                            title: w.name.clone(),
+                            origin: self
+                                .server_names
+                                .get(&group.origin)
+                                .unwrap_or(&group.origin)
+                                .clone(),
+                            status,
+                            detail: String::new(),
+                            leaf_count: 0,
+                            glyph,
+                            icon_color: self.server_icon_color(&group.origin),
+                            disconnected: access.is_none(),
+                            locked: true,
+                            closable: false,
+                            unread: false,
+                            running: false,
+                        };
+                    }
+                };
                 let (glyph, status) =
                     origin_status(env.remote.as_ref().map(|r| r.access), env.locked);
                 let origin_key = env.title();
                 let icon_color = self.server_icon_color(&origin_key);
                 let origin = self.env_display_name(env);
                 let side = self.tab_ui.is_sidebar();
-                env.doc.workspaces.iter().map(move |w| {
-                    let nodes = model::all(&w.layout);
-                    Tab {
-                        key: TabKey {
-                            env: env.id,
-                            id: w.id.clone(),
-                        },
-                        title: w.name.clone(),
-                        origin: origin.clone(),
-                        status,
-                        detail: if side && !env.locked {
-                            sidebar::summary(&nodes)
-                        } else {
-                            String::new()
-                        },
-                        leaf_count: if side && !env.locked {
-                            sidebar::leaf_count(&nodes)
-                        } else {
-                            0
-                        },
-                        glyph,
-                        icon_color,
-                        locked: env.locked,
-                        closable: !env.locked && env.doc.workspaces.len() > 1,
-                        running: env.has_running_task(&nodes),
-                        unread: nodes
-                            .iter()
-                            .any(|node| env.panes.get(model::key(node)).is_some_and(|p| p.unread)),
-                    }
-                })
+                let nodes = model::all(&w.layout);
+                Tab {
+                    key,
+                    title: w.name.clone(),
+                    origin,
+                    status,
+                    detail: if side && !env.locked {
+                        sidebar::summary(&nodes)
+                    } else {
+                        String::new()
+                    },
+                    leaf_count: if side && !env.locked {
+                        sidebar::leaf_count(&nodes)
+                    } else {
+                        0
+                    },
+                    glyph,
+                    icon_color,
+                    disconnected: false,
+                    locked: env.locked,
+                    closable: !env.locked && env.doc.workspaces.len() > 1,
+                    running: env.has_running_task(&nodes),
+                    unread: nodes
+                        .iter()
+                        .any(|node| env.panes.get(model::key(node)).is_some_and(|p| p.unread)),
+                }
             })
             .collect()
     }
 
     pub(super) fn sync_tabs(&mut self, keys: Vec<TabKey>, extent: f32) -> (bool, bool) {
-        let active = keys
-            .iter()
-            .position(|k| k.env == self.env.id && k.id == self.env.doc.active_workspace_id)
-            .unwrap_or(0);
+        let active = self.current_tab_index(&keys).unwrap_or(0);
         let ui = &mut self.tab_ui;
         let changed = ui.active.as_ref() != Some(&keys[active]);
         let resized = ui.extent != extent || ui.keys != keys;
@@ -275,6 +298,14 @@ impl Workbench {
         let mut lifted = None;
         for (i, (tab, mut card)) in tabs.into_iter().zip(deck.cards).enumerate() {
             card.start -= visual_offset;
+            if side && tab.unread && !tab.locked && i != active {
+                strip = strip.child(running::unread_rail(
+                    card.start,
+                    card.extent,
+                    cx.reduce_motion(),
+                    t,
+                ));
+            }
             let top = lifting && i == active;
             let node = self.tab_card(tab, card, i == active, deck.stacked || top, cx);
             if top {

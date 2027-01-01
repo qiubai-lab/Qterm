@@ -861,6 +861,41 @@ impl Theme {
         color.a = (alpha.clamp(0., 1.) * scale).clamp(0., 0.90);
         color
     }
+
+    /// Borderless left-to-right coral wash for unread OSC notification tabs.
+    /// Intentionally omits any outline so inactive unread tabs never look focused.
+    pub fn tab_unread_wash(&self, presence: f32) -> Option<Background> {
+        if self.high_contrast {
+            return None;
+        }
+        let max_alpha = match self.kind() {
+            AppTheme::Light => 0.08,
+            AppTheme::Dark | AppTheme::Cyberpunk => 0.09,
+        };
+        let alpha = (presence.clamp(0., 1.) * max_alpha * 255.).round() as u8;
+        if alpha == 0 {
+            return None;
+        }
+        Some(linear_gradient(
+            90.,
+            linear_color_stop(with_alpha(self.danger, alpha), 0.),
+            linear_color_stop(with_alpha(self.danger, 0), 0.58),
+        ))
+    }
+
+    /// Breathing coral indicator color for the short sidebar rail marker on unread tabs.
+    pub fn tab_unread_rail_color(&self, breath: f32) -> Rgba {
+        if self.high_contrast {
+            return with_alpha(self.danger, 0xff);
+        }
+        let a = (0.48 + 0.52 * breath.clamp(0., 1.)).clamp(0., 1.);
+        with_alpha(self.danger, (a * 255.).round() as u8)
+    }
+
+    /// Compact pill fill for the `新通知` badge on the workspace title row.
+    pub fn tab_unread_badge_bg(&self) -> Rgba {
+        rgb(self.danger_bg)
+    }
 }
 
 /// Blend two sRGB colors linearly without traversing unrelated hues on the color wheel.
@@ -964,9 +999,13 @@ mod tests {
             assert!(thumb.a > 0.);
             let star = t.tab_running_star_color(0.5, 0.6);
             assert!(star.a > 0. && star.a <= 0.901);
+            assert!(t.tab_unread_wash(1.0).is_some());
+            assert!(t.tab_unread_rail_color(0.5).a > 0.);
             let hc = t.contrasting(t.contrast_palette());
             assert_eq!(hc.scrollbar_thumb(), rgb(hc.accent));
             assert_eq!(hc.tab_running_star_color(0.5, 0.2), rgb(hc.accent));
+            assert!(hc.tab_unread_wash(1.0).is_none());
+            assert_eq!(hc.tab_unread_rail_color(0.0), rgb(hc.danger));
             assert_eq!(hc.success_ink(), hc.accent);
             assert!(hc.segmented_thumb_shadow().is_empty());
             assert!(hc.floating_shadow().is_empty());

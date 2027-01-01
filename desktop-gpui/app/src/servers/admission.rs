@@ -128,7 +128,12 @@ impl Workbench {
         );
     }
 
-    pub(super) fn login_form(&mut self, address: String, cx: &mut Context<Self>) {
+    pub(super) fn login_form(
+        &mut self,
+        address: String,
+        workspace: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let address_locked = !address.is_empty();
         let remember = Rc::new(Cell::new(false));
         let mut dialog = Dialog::new("连接 Qterm Server")
@@ -156,7 +161,14 @@ impl Workbench {
                     move |v, f, submission, cx| {
                         let address = f[0].take();
                         let password = Zeroizing::new(f[1].take());
-                        v.initialize_server(address, password, remember.get(), submission, cx);
+                        v.initialize_server(
+                            address,
+                            password,
+                            remember.get(),
+                            submission,
+                            workspace.clone(),
+                            cx,
+                        );
                     },
                 ),
             cx,
@@ -521,9 +533,14 @@ impl Workbench {
             Access::Ready => self.load_server(self.env.id, false, cx),
             Access::Expired | Access::Closed | Access::Replaced => {
                 let address = client.origin();
+                let requested = self
+                    .env
+                    .remote
+                    .as_ref()
+                    .and_then(|r| r.requested_workspace.clone());
                 self.leave_server(false, cx);
                 if self.env.remote.is_none() {
-                    self.connect_saved_server(address, cx);
+                    self.connect_server_workspace(address, requested, cx);
                 }
             }
             _ => self.servers(cx),

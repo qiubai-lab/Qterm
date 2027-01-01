@@ -389,6 +389,12 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     return Some("restored");
                 }
                 5 if ready && v.terminal().unwrap().status().session_id != retained && saved => {
+                    v.change(Action::Add, cx);
+                    step = 22;
+                }
+                22 if ready && saved => {
+                    assert_eq!(v.env.doc.workspaces.len(), 2);
+                    assert_eq!(v.env.doc.active_workspace_id, v.env.doc.workspaces[1].id);
                     v.leave_server(false, cx);
                     step = 6;
                 }
@@ -397,18 +403,55 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     && Some(v.terminal().unwrap().generation) == original
                     && access == Some(Access::Closed) =>
                 {
+                    // Reload the device index with no live server. Allow the
+                    // background writer to finish before checking the rows.
+                    v.restore_remote_tabs();
+                    let [group] = &v.remote_tabs.groups[..] else {
+                        return None;
+                    };
+                    if group.workspaces.len() != 2 {
+                        return None;
+                    }
                     client = None;
-                    v.connect_saved_server(address.to_string(), cx);
+                    assert_eq!(group.origin, *address);
+                    assert_eq!(group.workspaces[0].name, "API workspace");
+                    assert!(v.parked.is_empty() && v.dialogs.is_empty());
+                    v.app_settings.workspace.layout =
+                        crate::workspace::tabs::WorkspaceTabLayout::Sidebar;
+                    cx.notify();
                     step = 17;
+                    return Some("click-disconnected");
                 }
                 17 if access == Some(Access::Locked) && v.env.locked => {
                     assert!(client.as_ref().unwrap().device_trusted());
                     assert!(v.dialogs.iter().all(|d| d.server_login_dialog.is_none()));
+                    assert_eq!(v.tab_ui.active_index(), 1);
+                    v.unlock(cx);
+                    step = 23;
+                }
+                23 if v
+                    .dialogs
+                    .last()
+                    .is_some_and(|d| d.title == "解锁服务端工作区") =>
+                {
+                    v.dialogs
+                        .last_mut()
+                        .unwrap()
+                        .current_field()
+                        .unwrap()
+                        .insert(master);
+                    step = 24;
+                    return Some("enter");
+                }
+                24 if ready && saved && !v.env.locked => {
+                    assert_eq!(v.env.doc.active_workspace_id, v.env.doc.workspaces[0].id);
+                    assert_eq!(v.remote_tabs.groups.len(), 1);
+                    assert_eq!(v.tab_ui.active_index(), 1);
                     v.exit_server(false, true, cx);
                     step = 18;
                 }
                 18 if access == Some(Access::Closed) && Some(v.env.id) == local => {
-                    v.connect_saved_server(address.to_string(), cx);
+                    v.select_workspace_number(2, cx);
                     step = 19;
                 }
                 19 if v
@@ -417,6 +460,10 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
                     .is_some_and(|d| d.server_login_dialog.is_some()) =>
                 {
                     assert!(v.device_store.lookup(address).unwrap().is_none());
+                    assert_eq!(v.dialogs.last().unwrap().fields[0].value(), *address);
+                    v.close_top_dialog(cx);
+                    assert_eq!(v.remote_tabs.groups[0].workspaces.len(), 2);
+                    assert!(v.parked.is_empty());
                     eprintln!("GPUI HTTP device trust, locked reconnect and logout passed");
                     std::fs::write(v.host.root.join("smoke.ok"), "server").unwrap();
                     step = 7;
@@ -429,6 +476,31 @@ pub async fn run(handle: AnyWindowHandle, this: WeakEntity<Workbench>, cx: &mut 
             break;
         }
         if let Ok(Some(key)) = result {
+            if key == "click-disconnected" {
+                use super::password::{press, release};
+                use crate::design::{size, space};
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                let p = gpui::point(
+                    px(size::WORKSPACE_SIDEBAR / 2.),
+                    px(size::TITLEBAR
+                        + size::ROW_DETAIL
+                        + size::WORKSPACE_LIST_TOP
+                        + 2. * (size::WORKSPACE_GROUP + space::SM)
+                        + size::WORKSPACE_ROW
+                        + size::WORKSPACE_ROW_GAP
+                        + size::WORKSPACE_GROUP_GAP
+                        + size::WORKSPACE_ROW / 2.),
+                );
+                handle
+                    .update(cx, |_, w, cx| {
+                        w.dispatch_event(press(p), cx);
+                        w.dispatch_event(release(p), cx);
+                    })
+                    .unwrap();
+                continue;
+            }
             if key == "resize-logs" {
                 handle
                     .update(cx, |_, w, _| w.resize(size(px(940.), px(640.))))

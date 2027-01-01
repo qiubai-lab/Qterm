@@ -4,7 +4,8 @@
 
 - 默认 Compose 使用 host 网络并传入 `QTERM_ALLOW_INSECURE_HTTP=true`，允许受信任内网 HTTP；HTTPS 部署应绑定回环地址并显式设置为 `false`。直接运行二进制时仍默认要求 HTTPS（回环 HTTP 除外）。此开关不关闭登录、主密码、精确 Origin 校验、客户端所有权凭证或会话所有权校验。
 - HTTP 不提供传输加密，登录密码、Cookie、文件和终端内容可被网络上的观察者读取或篡改。HTTPS Cookie 使用 Secure / `__Host-`；HTTP Cookie 保留 HttpOnly、SameSite=Strict，使用非 Secure 名称。
-- GPUI 每个服务器环境单独持有登录状态、Cookie、客户端 UUID 和所有权凭证，拒绝重定向。锁定、断开或接管会取消原访问范围内的请求。重连先恢复授权状态，再读取会话清单。已保存的服务器仅记录名称和来源，不保存密码或 Cookie。
+- GPUI 每个服务器环境单独持有登录状态、Cookie、客户端 UUID 和所有权凭证，拒绝重定向。锁定、断开或接管会取消原访问范围内的请求。重连先恢复授权状态，再读取会话清单。服务器地址簿记录名称、来源和图标颜色。
+- 本机的 `device/remote-workspaces-gpui.json` 按显示顺序记录服务器来源、工作区 ID 和名称，配置备份包含该文件。断开后工作区名称仍可见。记录不含密码、Cookie、会话标识、终端内容或面板布局。右键点击已断开的标签可移除该服务器的工作区记录。
 - 服务仅返回健康状态和 API。停用页面不会撤销已签发的凭证。代理清理和升级步骤见[部署说明](container-deployment.md#4-升级与回滚)。旧浏览器缓存的处理见[迁移说明](../desktop-gpui/README.md#旧版数据)。官网演示只使用模拟数据。
 
 ## 凭据边界

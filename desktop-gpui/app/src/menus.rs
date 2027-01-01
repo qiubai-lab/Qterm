@@ -13,6 +13,25 @@ use qterm_core::domain::{
 use qterm_runtime::Target;
 
 impl Workbench {
+    pub(crate) fn disconnected_tab_menu(&mut self, id: uuid::Uuid, cx: &mut Context<Self>) {
+        let Some(group) = self.remote_tabs.groups.iter().find(|g| g.id == id) else {
+            return;
+        };
+        let origin = group.origin.clone();
+        let menu = Popover::new(self.last_pointer)
+            .title(self.server_names.get(&origin).unwrap_or(&origin).clone())
+            .item(
+                "close",
+                "移除此服务器的工作区记录",
+                move |v, _, cx| {
+                    if !v.server_origin_connected(&origin) {
+                        v.remove_remote_tabs(&origin, cx);
+                    }
+                },
+            );
+        self.open_popover(menu, cx);
+    }
+
     pub fn tab_menu(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(w) = self.env.doc.workspaces.iter().find(|w| w.id == id) else {
             return;

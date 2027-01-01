@@ -192,6 +192,7 @@ impl Workbench {
                 locked: false,
                 remote: self.env.remote.as_ref().map(|r| crate::servers::Remote {
                     client: r.client.clone(),
+                    requested_workspace: None,
                     access: r.access,
                     inventory: Default::default(),
                     revision: 0,

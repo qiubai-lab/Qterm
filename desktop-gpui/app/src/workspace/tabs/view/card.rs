@@ -130,7 +130,15 @@ impl Workbench {
                 cx.notify();
             }))
             .when(!tab.locked, |d| {
+                let corner_radius = if side { radius::LG } else { radius::MD };
                 d.child(running::starfield(&id, star_seed, tab.running, reduced, t))
+                    .child(running::unread_wash(
+                        &id,
+                        tab.unread,
+                        corner_radius,
+                        reduced,
+                        t,
+                    ))
             })
             .when(!side, |d| {
                 let slot = div().absolute().left(px(space::MD));
@@ -164,7 +172,11 @@ impl Workbench {
             .min_w_0()
             .truncate()
             .when(side, |d| d.typo(Type::BODY_STRONG))
-            .child(tab.title.clone())
+            .child(if !side && tab.disconnected {
+                format!("{} · 已断开", tab.title)
+            } else {
+                tab.title.clone()
+            })
             .with_spring(
                 SharedString::from(format!("{id}-tone")),
                 SpringAnimation::new(TAB_TONE_SPRING)
@@ -190,21 +202,49 @@ impl Workbench {
                 .flex_1()
                 .min_w_0()
                 .pl(px(SIDEBAR_TITLE_START))
-                .pr(px(SIDEBAR_TITLE_END))
-                .child(title_label)
-                .child(if tab.locked {
+                .pr(px(space::SM))
+                .child(
                     div()
                         .flex()
                         .items_center()
-                        .h(px(Type::CAPTION.line))
-                        .typo(Type::CAPTION)
-                        .font_features(tabular_figures())
-                        .text_color(rgb(if current { t.muted } else { t.dim }))
-                        .child(div().min_w_0().truncate().child(tab.status.to_owned()))
-                        .into_any_element()
-                } else {
-                    running::subtitle(&id, tab.running, current, reduced, tab.detail, t)
-                })
+                        .justify_between()
+                        .gap(px(space::XS))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .flex_1()
+                                .min_w_0()
+                                .when(!tab.locked, |d| {
+                                    d.child(running::unread_title_icon(&id, tab.unread, reduced, t))
+                                })
+                                .child(title_label),
+                        )
+                        .when(!tab.locked, |d| {
+                            d.child(running::unread_title_pill(
+                                &id, tab.unread, can_close, reduced, t,
+                            ))
+                        }),
+                )
+                .child(
+                    div()
+                        .pr(px(SIDEBAR_TITLE_END - space::SM))
+                        .min_w_0()
+                        .child(if tab.locked {
+                            div()
+                                .flex()
+                                .items_center()
+                                .h(px(Type::CAPTION.line))
+                                .typo(Type::CAPTION)
+                                .font_features(tabular_figures())
+                                .text_color(rgb(if current { t.muted } else { t.dim }))
+                                .child(div().min_w_0().truncate().child(tab.status.to_owned()))
+                                .into_any_element()
+                        } else {
+                            running::subtitle(&id, tab.running, current, reduced, tab.detail, t)
+                        }),
+                )
         } else {
             div()
                 .absolute()
@@ -227,7 +267,8 @@ impl Workbench {
             .cursor_pointer()
             .when(
                 !dragging
-                    && (tab.running
+                    && (tab.disconnected
+                        || tab.running
                         || !card.expanded
                         || (!side && card.extent < 110.)
                         || tab.title.chars().count() > 12),
@@ -254,7 +295,16 @@ impl Workbench {
                     }
                 }),
             );
-        if !tab.locked {
+        if tab.disconnected {
+            target = target.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                    v.last_pointer = e.position;
+                    v.disconnected_tab_menu(menu.env, cx);
+                    cx.stop_propagation();
+                }),
+            );
+        } else if !tab.locked {
             target = target.on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {
@@ -422,25 +472,16 @@ impl Workbench {
                     })),
             );
         }
-        if tab.unread
-            && if side {
-                !can_close
-            } else {
-                tab.running || tab.icon_color.is_some() || (!current && !can_close)
-            }
+        if !side
+            && tab.unread
+            && (tab.running || tab.icon_color.is_some() || (!current && !can_close))
         {
             node = node.child(
                 div()
                     .absolute()
-                    .when_else(
-                        side,
-                        |d| {
-                            d.right(px(space::LG))
-                                .top(px((size::WORKSPACE_ROW - space::SM) / 2. - 1.))
-                                .size(px(space::SM))
-                        },
-                        |d| d.left(px(19.)).top(px(4.)).size(px(5.)),
-                    )
+                    .left(px(19.))
+                    .top(px(4.))
+                    .size(px(5.))
                     .rounded_full()
                     .bg(rgb(t.danger)),
             );

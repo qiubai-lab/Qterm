@@ -1,4 +1,5 @@
 //! Workspace running-activity pixel starfield, 2x2 pixel pulse icon, and buoyant subtitle slot.
+use super::sidebar;
 use crate::{
     design::{Type, Typography, space},
     theme::Theme,
@@ -23,6 +24,9 @@ const STAR_ROWS: usize = 3;
 
 /// Running subtitle label shown while a workspace has an active task.
 const RUNNING_LABEL: &str = "任务运行中";
+const UNREAD_LABEL: &str = "新通知";
+const UNREAD_ICON_SLOT_WIDTH: f32 = 15.0;
+const UNREAD_ICON_SIZE: f32 = 11.0;
 const RUNNING_ICON_SIZE: f32 = 9.0;
 const REDUCED_STATIC_TIME: f32 = 1.6;
 
@@ -332,9 +336,212 @@ pub(super) fn subtitle(
         .into_any_element()
 }
 
+/// Evaluate the breathing phase (`0.0..=1.0`) for the short unread rail bar.
+fn sample_unread_rail_breath(time: f32, reduced: bool) -> f32 {
+    if reduced {
+        1.0
+    } else {
+        0.5 + 0.5 * (time * TAU / 2.2).sin()
+    }
+}
+
+/// Short breathing coral rail bar on the sidebar guide line for inactive unread tabs.
+pub(super) fn unread_rail(y: f32, height: f32, reduced: bool, t: Theme) -> AnyElement {
+    let inset = 13.0;
+    let rail_h = (height - 2. * inset).max(12.);
+    canvas(
+        move |_, window, _| {
+            if !reduced {
+                window.request_animation_frame();
+            }
+        },
+        move |bounds, _, window, _| {
+            let breath = sample_unread_rail_breath(elapsed_secs(reduced), reduced);
+            let scale_y = if reduced { 1.0 } else { 0.84 + 0.16 * breath };
+            let full_h: f32 = bounds.size.height.into();
+            let h = (full_h * scale_y).max(6.);
+            let dy = (full_h - h) * 0.5;
+            let mut quad = fill(
+                Bounds::new(
+                    point(bounds.left(), bounds.top() + px(dy)),
+                    size(bounds.size.width, px(h)),
+                ),
+                t.tab_unread_rail_color(breath),
+            );
+            quad.corner_radii = Corners::all(px(1.));
+            window.paint_quad(quad);
+        },
+    )
+    .absolute()
+    .left(px(sidebar::RAIL_X - 0.5))
+    .top(px(y + inset))
+    .w(px(2.))
+    .h(px(rail_h))
+    .into_any_element()
+}
+
+/// Borderless left-to-right coral tint wash for unread OSC notification tabs.
+pub(super) fn unread_wash(
+    id: &str,
+    unread: bool,
+    corner_radius: f32,
+    reduced: bool,
+    t: Theme,
+) -> AnyElement {
+    if reduced {
+        if !unread {
+            return div().into_any_element();
+        }
+        return match t.tab_unread_wash(1.0) {
+            Some(bg) => div()
+                .absolute()
+                .inset_0()
+                .rounded(px(corner_radius))
+                .bg(bg)
+                .into_any_element(),
+            None => div().into_any_element(),
+        };
+    }
+    let target = if unread { 1.0_f32 } else { 0.0 };
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(px(corner_radius))
+        .with_spring(
+            SharedString::from(format!("{id}-unread-wash")),
+            SpringAnimation::new(RUNNING_EMERGE_SPRING)
+                .to(target)
+                .with_epsilon(0.005),
+            move |el, amount| match t.tab_unread_wash(amount) {
+                Some(bg) if amount > 0.005 => el.bg(bg),
+                _ => el,
+            },
+        )
+        .into_any_element()
+}
+
+/// Buoyant notification bell icon that emerges before the workspace title on unread tabs.
+pub(super) fn unread_title_icon(id: &str, unread: bool, reduced: bool, t: Theme) -> AnyElement {
+    let build_inner = move |progress: f32| {
+        let p = progress.clamp(0., 1.);
+        let rise = (1.0 - p) * 5.0;
+        let alpha = p * p.sqrt();
+        div()
+            .flex()
+            .items_center()
+            .pr(px(space::XS))
+            .mt(px(rise))
+            .opacity(alpha)
+            .child(
+                svg()
+                    .path("bell.svg")
+                    .size(px(UNREAD_ICON_SIZE))
+                    .flex_shrink_0()
+                    .text_color(rgb(t.danger)),
+            )
+    };
+
+    if reduced {
+        if !unread {
+            return div().into_any_element();
+        }
+        return div()
+            .w(px(UNREAD_ICON_SLOT_WIDTH))
+            .h(px(Type::BODY_STRONG.line))
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .child(build_inner(1.0))
+            .into_any_element();
+    }
+
+    let target = if unread { 1.0_f32 } else { 0.0 };
+    div()
+        .h(px(Type::BODY_STRONG.line))
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .with_spring(
+            SharedString::from(format!("{id}-unread-icon")),
+            SpringAnimation::new(RUNNING_EMERGE_SPRING)
+                .to(target)
+                .with_epsilon(0.005),
+            move |el, amount| {
+                let p = amount.clamp(0., 1.);
+                if p <= 0.01 {
+                    el.w(px(0.))
+                } else {
+                    el.w(px(UNREAD_ICON_SLOT_WIDTH * p)).child(build_inner(p))
+                }
+            },
+        )
+        .into_any_element()
+}
+
+/// Compact `新通知` pill placed at the right end of the workspace title row,
+/// cleanly yielding to the hover close button and staying clear of `任务运行中`.
+pub(super) fn unread_title_pill(
+    id: &str,
+    unread: bool,
+    hidden_by_close: bool,
+    reduced: bool,
+    t: Theme,
+) -> AnyElement {
+    let visible = unread && !hidden_by_close;
+    let badge = move || {
+        div()
+            .px(px(5.))
+            .py(px(1.))
+            .rounded_full()
+            .bg(t.tab_unread_badge_bg())
+            .typo(Type::MICRO)
+            .text_color(rgb(t.danger))
+            .whitespace_nowrap()
+            .child(UNREAD_LABEL)
+    };
+
+    if reduced {
+        if !visible {
+            return div().into_any_element();
+        }
+        return div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .child(badge())
+            .into_any_element();
+    }
+
+    let target = if visible { 1.0_f32 } else { 0.0 };
+    div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .with_spring(
+            SharedString::from(format!("{id}-unread-pill")),
+            SpringAnimation::new(crate::design::motion::SPRING_TONE)
+                .to(target)
+                .with_epsilon(0.01),
+            move |el, amount| {
+                let p = amount.clamp(0., 1.);
+                if p <= 0.01 {
+                    el
+                } else {
+                    el.mt(px((1.0 - p) * 3.0)).opacity(p).child(badge())
+                }
+            },
+        )
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{STAR_COUNT, generate_stars, sample_icon_dot, sample_star, seed_for_tab};
+    use super::{
+        STAR_COUNT, generate_stars, sample_icon_dot, sample_star, sample_unread_rail_breath,
+        seed_for_tab,
+    };
 
     #[test]
     fn starfield_is_dense_stationary_and_in_bounds() {
@@ -371,6 +578,9 @@ mod tests {
                     "icon dot {dot} out of range at t={t}: {dot_alpha}"
                 );
             }
+            let rail = sample_unread_rail_breath(t, false);
+            assert!((0.0..=1.0).contains(&rail));
         }
+        assert_eq!(sample_unread_rail_breath(0.0, true), 1.0);
     }
 }

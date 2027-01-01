@@ -132,6 +132,7 @@ impl Workbench {
             move |v, result, cx| match result {
                 Ok(entries) => {
                     if let Some(old) = old_origin {
+                        v.remove_remote_tabs(&old, cx);
                         v.forget_device(old, cx);
                     }
                     v.sync_server_colors(&entries);
@@ -203,6 +204,7 @@ impl Workbench {
                         cx,
                         move |host| host.change_server(Change::Delete(target)),
                         move |v, entries, cx| {
+                            v.remove_remote_tabs(&entry.origin, cx);
                             v.forget_device(entry.origin, cx);
                             v.sync_server_colors(&entries);
                             if let Some(d) = v.dialogs.last_mut()

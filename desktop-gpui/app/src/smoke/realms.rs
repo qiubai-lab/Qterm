@@ -203,14 +203,20 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
                     v.switch(first.unwrap(), cx);
                 }
                 5 if ready(v, &a.origin()) == retained && edited(v, "draft-alpha") => {
+                    assert_eq!(v.tab_ui.active_index(), 1);
                     v.leave_server(true, cx);
                 }
                 6 if machine == local && a.access() == Access::Closed => {
                     check_preferences(v, false);
+                    assert_eq!(v.remote_tabs.groups.len(), 2);
+                    assert_eq!(v.remote_tabs.groups[0].origin, a.origin());
+                    assert_eq!(v.remote_tabs.groups[1].origin, b.origin());
                     v.admission(again.clone(), Some(Zeroizing::new(pass_a.to_string())), cx);
                 }
                 7 if ready(v, &again.origin()) == retained && edited(v, "draft-alpha") => {
                     check_preferences(v, true);
+                    assert_eq!(v.tab_ui.active_index(), 1);
+                    assert_eq!(v.remote_tabs.groups.len(), 2);
                     assert_ne!(first, Some(v.env.id));
                     assert_eq!(
                         v.server_icon_color(&v.env.title()),
@@ -222,6 +228,7 @@ pub async fn run(this: WeakEntity<Workbench>, cx: &mut AsyncApp) {
                     v.switch(second.unwrap(), cx);
                 }
                 9 if ready(v, &b.origin()).is_some() && edited(v, "draft-bravo") => {
+                    assert_eq!(v.tab_ui.active_index(), 2);
                     v.leave_server(true, cx);
                 }
                 10 if machine == local && b.access() == Access::Closed => {

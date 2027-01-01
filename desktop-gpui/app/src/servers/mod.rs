@@ -11,6 +11,7 @@ mod login;
 pub mod manager;
 mod manager_view;
 mod password;
+pub(crate) mod workspaces;
 use crate::{
     workbench::{Environment, Workbench},
     workspace::{Results, model},
@@ -26,6 +27,7 @@ use uuid::Uuid;
 
 pub struct Remote {
     pub client: Arc<Client>,
+    pub requested_workspace: Option<String>,
     pub access: Access,
     pub inventory: HashMap<String, Retained>,
     pub revision: u64,
@@ -205,6 +207,7 @@ impl Workbench {
                             if active && let Some(error) = &queue.error {
                                 view.notice = Some(format!("工作区未保存 · {error}"))
                             }
+                            view.remember_remote_tabs(env_id, cx);
                             cx.notify();
                         }
                     })
@@ -221,9 +224,15 @@ impl Workbench {
         self.env.remote.as_ref().map(|r| r.client.clone())
     }
 
-    fn use_client(&mut self, client: Arc<Client>, cx: &mut Context<Self>) {
+    fn use_client(
+        &mut self,
+        client: Arc<Client>,
+        requested_workspace: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let id = Uuid::new_v4();
         let origin = client.origin();
+        self.remote_tabs.bind(&origin, id);
         let host = self.host.clone();
         self.host.handle.spawn_blocking(move || {
             let _ = host.change_server(qterm_runtime::servers::Change::Used(origin));
@@ -242,6 +251,7 @@ impl Workbench {
             last_input: Instant::now(),
             remote: Some(Remote {
                 client,
+                requested_workspace,
                 access,
                 inventory: HashMap::new(),
                 revision: 0,

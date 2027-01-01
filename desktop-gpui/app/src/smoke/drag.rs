@@ -639,6 +639,20 @@ pub(super) async fn scrollbar(
     anyhow::bail!("scrollable document did not load (busy, error, open) = {status:?}")
 }
 
+async fn wait_for_dock(view: &View, cx: &mut AsyncApp, open: bool) -> Result<()> {
+    for _ in 0..60 {
+        wait(cx, 25).await;
+        if view.update(cx, |v, _| {
+            v.tab_ui.sidebar_visible() == open
+                && !v.tab_ui.sidebar_animating()
+                && v.tab_ui.sidebar_visual_inset() == v.tab_ui.sidebar_inset()
+        })? {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("sidebar did not finish docking (open={open})")
+}
+
 // Exercise the same real title/row hitboxes with live PTYs, including a
 // moving terminal and a drawer over a minimum-size terminal grid.
 pub(super) async fn sidebar(handle: AnyWindowHandle, view: &View, cx: &mut AsyncApp) -> Result<()> {
@@ -711,7 +725,7 @@ pub(super) async fn sidebar(handle: AnyWindowHandle, view: &View, cx: &mut Async
     wait(cx, 180).await;
     send(press(toggle), cx)?;
     send(release(toggle), cx)?;
-    wait(cx, 220).await;
+    wait_for_dock(view, cx, false).await?;
     let wide = grid(cx)?;
     ensure!(
         wide.bounds.left() + px(size::WORKSPACE_SIDEBAR) == docked.bounds.left(),
@@ -734,7 +748,7 @@ pub(super) async fn sidebar(handle: AnyWindowHandle, view: &View, cx: &mut Async
     }
     send(press(toggle), cx)?;
     send(release(toggle), cx)?;
-    wait(cx, 500).await;
+    wait_for_dock(view, cx, true).await?;
     ensure!(grid(cx)? == docked, "reopening sidebar moved grid");
     view.update(cx, |v, cx| v.split(SplitDirection::Vertical, cx))?;
     tui::until(view, cx, "sidebar split shell", |_| true).await?;

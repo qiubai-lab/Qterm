@@ -80,6 +80,8 @@ pub struct Workbench {
     pub(crate) rail_hover: Option<&'static str>,
     pub env: Environment,
     pub parked: Vec<Environment>,
+    pub(crate) remote_tabs: crate::servers::workspaces::RemoteTabs,
+    pub(crate) server_login_seq: u64,
     pub server_icon_colors: HashMap<String, u32>,
     pub server_names: HashMap<String, String>,
     pub tab_ui: crate::workspace::tabs::TabUi,
@@ -183,6 +185,7 @@ impl Workbench {
             window,
             cx,
         );
+        view.restore_remote_tabs();
         if !smoke && view.notice.is_none() {
             let marker = view.host.root.join("device/onboarding-gpui.json");
             if !marker.exists() {
@@ -281,6 +284,8 @@ impl Workbench {
             active: window.is_window_active(),
             env,
             parked: Vec::new(),
+            remote_tabs: Default::default(),
+            server_login_seq: 0,
             server_icon_colors: HashMap::new(),
             server_names: HashMap::new(),
             notice,

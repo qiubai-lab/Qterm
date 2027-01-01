@@ -5,6 +5,7 @@ mod view;
 use crate::{
     design::{Type, Typography, opacity, radius, size, space},
     dialogs::{Dialog, Field},
+    servers::workspaces::{Group, Summary},
     theme::{mono, tabular_figures},
     ui::{ButtonTone, action_button, icon, tool},
     workbench::{Environment, Workbench},
@@ -12,6 +13,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use qterm_client::Access;
+use qterm_core::domain::workspace::Workspace;
 use std::time::Instant;
 use uuid::Uuid;
 
@@ -47,6 +49,26 @@ struct TabKey {
     id: String,
 }
 
+enum TabRow<'a> {
+    Live(&'a Environment, &'a Workspace),
+    Cached(&'a Group, &'a Summary, Option<Access>),
+}
+
+impl TabRow<'_> {
+    fn key(&self) -> TabKey {
+        match self {
+            Self::Live(env, w) => TabKey {
+                env: env.id,
+                id: w.id.clone(),
+            },
+            Self::Cached(group, w, _) => TabKey {
+                env: group.id,
+                id: w.id.clone(),
+            },
+        }
+    }
+}
+
 struct Rename {
     key: TabKey,
     field: Field,
@@ -55,7 +77,6 @@ struct Rename {
 #[derive(Default)]
 pub struct TabUi {
     pub pinned: bool,
-    order: Vec<Uuid>,
     keys: Vec<TabKey>,
     active: Option<TabKey>,
     active_index: usize,
@@ -135,17 +156,6 @@ impl TabUi {
     pub fn active_index(&self) -> usize {
         self.active_index
     }
-
-    // Switching swaps env with a parked environment; never use that physical
-    // order as the visual order or as the keyboard navigation order.
-    fn sync_order(&mut self, ids: &[Uuid]) {
-        self.order.retain(|id| ids.contains(id));
-        for id in ids {
-            if !self.order.contains(id) {
-                self.order.push(*id);
-            }
-        }
-    }
 }
 
 fn origin_status(access: Option<Access>, locked: bool) -> (&'static str, &'static str) {
@@ -216,38 +226,116 @@ impl Workbench {
         envs.sort_by_key(|e| {
             (
                 e.remote.is_some(),
-                self.tab_ui
-                    .order
+                self.remote_tabs
+                    .groups
                     .iter()
-                    .position(|id| *id == e.id)
+                    .position(|group| group.id == e.id)
                     .unwrap_or(usize::MAX),
             )
         });
         envs
     }
 
+    // Use one order for both layouts and keyboard navigation. Switching swaps
+    // the foreground and parked environments, never the device's group order.
+    fn tab_rows(&self) -> Vec<TabRow<'_>> {
+        let mut rows = Vec::new();
+        let mut envs = std::iter::once(&self.env)
+            .chain(&self.parked)
+            .collect::<Vec<_>>();
+        if let Some(i) = envs.iter().position(|e| e.remote.is_none()) {
+            let local = envs.swap_remove(i);
+            rows.extend(local.doc.workspaces.iter().map(|w| TabRow::Live(local, w)));
+        }
+        for group in &self.remote_tabs.groups {
+            let env = envs
+                .iter()
+                .position(|e| e.id == group.id)
+                .map(|i| envs.swap_remove(i));
+            // Keep the cached rows through login, lock and the first bootstrap.
+            if let Some(e) = env.filter(|e| e.queue.is_some() || group.workspaces.is_empty()) {
+                rows.extend(e.doc.workspaces.iter().map(|w| TabRow::Live(e, w)));
+            } else {
+                let access = env.and_then(|e| e.remote.as_ref()).map(|r| r.access);
+                rows.extend(
+                    group
+                        .workspaces
+                        .iter()
+                        .map(|w| TabRow::Cached(group, w, access)),
+                );
+            }
+        }
+        for e in envs {
+            rows.extend(e.doc.workspaces.iter().map(|w| TabRow::Live(e, w)));
+        }
+        rows
+    }
+
     fn tab_keys(&self) -> Vec<TabKey> {
-        self.origins()
-            .into_iter()
-            .flat_map(|e| {
-                e.doc.workspaces.iter().map(move |w| TabKey {
-                    env: e.id,
-                    id: w.id.clone(),
-                })
-            })
-            .collect()
+        self.tab_rows().iter().map(TabRow::key).collect()
+    }
+
+    fn pending_tab(&self) -> Option<&Summary> {
+        let remote = self.env.remote.as_ref()?;
+        if self.env.queue.is_some() {
+            return None;
+        }
+        let group = self
+            .remote_tabs
+            .groups
+            .iter()
+            .find(|g| g.id == self.env.id)?;
+        group
+            .workspaces
+            .iter()
+            .find(|w| remote.requested_workspace.as_ref() == Some(&w.id))
+            .or_else(|| group.workspaces.first())
+    }
+
+    fn current_tab_index(&self, keys: &[TabKey]) -> Option<usize> {
+        let id = self
+            .pending_tab()
+            .map_or(&self.env.doc.active_workspace_id, |w| &w.id);
+        keys.iter()
+            .position(|k| k.env == self.env.id && k.id == *id)
     }
 
     fn activate_tab(&mut self, key: &TabKey, cx: &mut Context<Self>) {
         if !self.dialogs.is_empty() || self.popover.is_some() {
             return;
         }
-        if !self
-            .environment(key.env)
-            .is_some_and(|env| env.doc.workspaces.iter().any(|w| w.id == key.id))
+        let cached = self
+            .remote_tabs
+            .groups
+            .iter()
+            .find(|g| g.id == key.env && g.workspaces.iter().any(|w| w.id == key.id));
+        if let Some(group) = cached
+            && !std::iter::once(&self.env)
+                .chain(&self.parked)
+                .any(|e| e.id == key.env)
         {
+            self.connect_server_workspace(group.origin.clone(), Some(key.id.clone()), cx);
+            self.tab_ui.dismiss_drawer();
+            cx.notify();
             return;
         }
+        let cached = cached.is_some();
+        let Some(env) = self.environment(key.env) else {
+            return;
+        };
+        if env.queue.is_none()
+            && cached
+            && let Some(remote) = &mut env.remote
+        {
+            remote.requested_workspace = Some(key.id.clone());
+            self.switch(key.env, cx);
+            cx.notify();
+            return;
+        }
+        if !env.doc.workspaces.iter().any(|w| w.id == key.id) {
+            return;
+        }
+        self.server_login_seq = self.server_login_seq.wrapping_add(1);
         self.switch(key.env, cx);
         if self.env.id == key.env && self.env.doc.active_workspace_id != key.id {
             self.change(Action::Switch(key.id.clone()), cx);
@@ -256,10 +344,7 @@ impl Workbench {
 
     pub fn cycle_workspace(&mut self, reverse: bool, cx: &mut Context<Self>) {
         let keys = self.tab_keys();
-        if let Some(i) = keys
-            .iter()
-            .position(|k| k.env == self.env.id && k.id == self.env.doc.active_workspace_id)
-        {
+        if let Some(i) = self.current_tab_index(&keys) {
             let step = if reverse { keys.len() - 1 } else { 1 };
             self.activate_tab(&keys[(i + step) % keys.len()], cx);
         }
@@ -810,17 +895,11 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{Access, TabKey, TabUi, Uuid, clean_name, origin_status};
+    use super::{Access, TabKey, Uuid, clean_name, origin_status};
 
     #[test]
-    fn environment_switch_does_not_renumber_tabs_or_alias_equal_ids() {
-        let [a, b, c] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
-        let mut ui = TabUi::default();
-        ui.sync_order(&[a, b, c]);
-        ui.sync_order(&[c, b, a]);
-        assert_eq!(ui.order, [a, b, c]);
-        ui.sync_order(&[c, a]);
-        assert_eq!(ui.order, [a, c]);
+    fn tab_keys_do_not_alias_equal_ids() {
+        let [a, b] = [Uuid::new_v4(), Uuid::new_v4()];
         assert_ne!(
             TabKey {
                 env: a,

@@ -359,8 +359,6 @@ impl Workbench {
         viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let origins = self.origins().into_iter().map(|e| e.id).collect::<Vec<_>>();
-        self.tab_ui.sync_order(&origins);
         self.tab_ui
             .configure_sidebar(self.app_settings.workspace.layout, viewport.width.into());
         if !self.tab_ui.is_sidebar() {
@@ -391,7 +389,9 @@ impl Workbench {
                 self.tab_ui
                     .sidebar
                     .step_dock(target, cx.reduce_motion(), Instant::now());
-            if visual_inset <= 0.5 && !open {
+            // The final animation frame clears dock_moving and lets the PTY
+            // resize. Keep scheduling frames even below half a pixel.
+            if !moving && !open {
                 self.sync_tabs(self.tab_keys(), 0.);
                 return None;
             }
@@ -554,7 +554,10 @@ impl Workbench {
         };
         let show_origin = available >= size::WORKSPACE_SIDEBAR;
         let origin = show_origin.then(|| self.env_display_name(&self.env));
-        let name = model::current(&self.env.doc).name.clone();
+        let name = self.pending_tab().map_or_else(
+            || model::current(&self.env.doc).name.clone(),
+            |w| w.name.clone(),
+        );
         let focused = self.focused_connection_label();
         let has_focused = focused.is_some();
         let measure = |text: &str, weight: FontWeight, window: &Window| -> f32 {

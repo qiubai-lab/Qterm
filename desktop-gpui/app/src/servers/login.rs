@@ -105,8 +105,19 @@ impl Workbench {
     }
 
     pub(crate) fn connect_saved_server(&mut self, origin: String, cx: &mut Context<Self>) {
+        self.connect_server_workspace(origin, None, cx);
+    }
+
+    pub(crate) fn connect_server_workspace(
+        &mut self,
+        origin: String,
+        workspace: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.server_login_seq = self.server_login_seq.wrapping_add(1);
+        let seq = self.server_login_seq;
         if !self.device_unlocked() {
-            self.login_form(origin, cx);
+            self.login_form(origin, workspace, cx);
             return;
         }
         let store = self.device_store.clone();
@@ -123,15 +134,15 @@ impl Workbench {
                 })
             },
             move |v, credential, cx| {
-                if !v.dialogs.is_empty() {
+                if seq != v.server_login_seq || !v.dialogs.is_empty() {
                     return;
                 }
                 if let Some((client, key)) = credential
                     && v.device_unlocked()
                 {
-                    v.admit_server(client, Attempt::Device(key), None, None, cx);
+                    v.admit_server(client, Attempt::Device(key), None, None, workspace, cx);
                 } else {
-                    v.login_form(origin, cx);
+                    v.login_form(origin, workspace, cx);
                 }
             },
         );
@@ -143,6 +154,7 @@ impl Workbench {
         password: Zeroizing<String>,
         remember: bool,
         submission: Submission,
+        workspace: Option<String>,
         cx: &mut Context<Self>,
     ) {
         // Initializing the OS trust store can block the UI thread.
@@ -163,6 +175,7 @@ impl Workbench {
                         Attempt::Password(password),
                         key,
                         Some(submission),
+                        workspace,
                         cx,
                     );
                 }
@@ -183,6 +196,7 @@ impl Workbench {
             password.map_or(Attempt::Takeover, Attempt::Password),
             None,
             None,
+            None,
             cx,
         );
     }
@@ -193,6 +207,7 @@ impl Workbench {
         attempt: Attempt,
         enrollment: Option<DeviceKey>,
         submission: Option<Submission>,
+        workspace: Option<String>,
         cx: &mut Context<Self>,
     ) {
         if std::iter::once(&self.env).chain(&self.parked).any(|e| {
@@ -214,6 +229,7 @@ impl Workbench {
         }
         let connecting = client.clone();
         let epoch = self.access_epoch;
+        let seq = self.server_login_seq;
         let returning = matches!(attempt, Attempt::Device(_));
         let takeover = matches!(attempt, Attempt::Takeover);
         let store = self.device_store.clone();
@@ -256,7 +272,7 @@ impl Workbench {
                 task.await.unwrap_or((Err(Error::Disconnected), None, None));
             let _ = view.update(cx, |v, cx| {
                 if epoch != v.access_epoch
-                    || (returning && !v.device_unlocked())
+                    || (returning && (seq != v.server_login_seq || !v.device_unlocked()))
                     || submission.is_some_and(|s| !s.is_current(v))
                 {
                     if let Some(submission) = submission {
@@ -296,6 +312,7 @@ impl Workbench {
                                             Attempt::Takeover,
                                             enrollment.take(),
                                             Some(submission),
+                                            workspace.clone(),
                                             cx,
                                         )
                                     },
@@ -304,7 +321,7 @@ impl Workbench {
                         )
                     }
                     Ok(Access::Ready | Access::Locked) => {
-                        v.use_client(client, cx);
+                        v.use_client(client, workspace, cx);
                         if let Some(warning) = warning {
                             v.message(warning, cx);
                         }
@@ -323,7 +340,7 @@ impl Workbench {
                         if expired {
                             v.forget_device(origin.clone(), cx);
                         }
-                        v.login_form(origin, cx);
+                        v.login_form(origin, workspace, cx);
                         if !expired {
                             v.message(error.to_string(), cx);
                         }
